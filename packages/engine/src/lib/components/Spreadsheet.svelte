@@ -122,8 +122,16 @@ let isDragging = false; // True while user is drag-selecting
          * uses this to render its own menu at `(x, y)` (viewport coords).
          */
         onContextMenu?: (context: ContextMenuContext, x: number, y: number) => void
-        /** Callback when user wants to start editing a cell (double-click or direct typing) */
-        onStartEdit?: (row: number, col: number, initialText: string) => void
+        /**
+         * Callback when user wants to start editing a cell. `mode` is Excel's:
+         * `enter` when typing began the edit, `edit` for F2 / double-click.
+         */
+        onStartEdit?: (
+            row: number,
+            col: number,
+            initialText: string,
+            mode: 'enter' | 'edit'
+        ) => void
         /** Callback when an invalid formula is entered */
         onInvalidFormula?: () => void
         /** Callback for the Save shortcut (Ctrl/⌘+S) — host decides how to persist. */
@@ -1429,7 +1437,7 @@ let isDragging = false; // True while user is drag-selecting
                     initialText = cellInfo.getText()
                 }
             }
-            onStartEdit(row, col, initialText)
+            onStartEdit(row, col, initialText, 'edit')
             return
         }
 
@@ -2350,7 +2358,7 @@ let isDragging = false; // True while user is drag-selecting
                     ? '=' + cellInfo.getFormula()
                     : cellInfo.getText()
         }
-        onStartEdit(row, col, initialText)
+        onStartEdit(row, col, initialText, 'edit')
     }
 
     async function onKeyDown(e: KeyboardEvent) {
@@ -2369,7 +2377,7 @@ let isDragging = false; // True while user is drag-selecting
             if (!sel) return
             e.preventDefault()
             e.stopPropagation()
-            onStartEdit(sel.startRow, sel.startCol, e.key)
+            onStartEdit(sel.startRow, sel.startCol, e.key, 'enter')
         }
     }
 

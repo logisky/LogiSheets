@@ -46,7 +46,17 @@ export interface SessionEventMap {
     selectionChange: SelectedData
     gridChange: Grid | null
     activeSheetChange: number
-    startEdit: {row: number; col: number; initialText: string}
+    /**
+     * The user started editing a cell. `mode` is Excel's: `enter` when typing
+     * began the edit (arrows point at cells or commit), `edit` for F2 or a
+     * double-click (arrows move the caret).
+     */
+    startEdit: {
+        row: number
+        col: number
+        initialText: string
+        mode: 'enter' | 'edit'
+    }
     invalidFormula: void
     find: void
     /**
@@ -236,9 +246,10 @@ export class Session {
                 onStartEdit: (
                     row: number,
                     col: number,
-                    initialText: string
+                    initialText: string,
+                    mode: 'enter' | 'edit'
                 ) => {
-                    this._emit('startEdit', {row, col, initialText})
+                    this._emit('startEdit', {row, col, initialText, mode})
                 },
                 onInvalidFormula: () => {
                     this._emit('invalidFormula', undefined)

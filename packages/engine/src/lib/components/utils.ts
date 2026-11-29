@@ -161,9 +161,13 @@ export interface HighlightRect extends CellRect {
 /**
  * Pixel rectangles (canvas space) for highlighting the local cell references
  * of a formula being edited — one rect per local, single-sheet ref, in order,
- * with a `colorIndex` the caller maps to its palette. Cross-workbook /
- * cross-sheet / other-sheet refs are skipped; ranges and merged single cells
- * are expanded; indices are clamped to the visible window.
+ * with a `colorIndex` the caller maps to its palette. Refs to the same cells
+ * share a color (`A1`, `$A$1`, `A1:A1` alike), handed out in order of first
+ * appearance; this is the formula editor's `refColorIndices` rule, so a
+ * ref's text and its grid range get the same color — keep the two in step.
+ * Cross-workbook / cross-sheet / other-sheet refs are skipped; ranges and
+ * merged single cells are expanded; indices are clamped to the visible
+ * window.
  */
 export const getReferenceHighlightRects = (
     cellRefs: readonly FormulaCellRef[],
@@ -175,7 +179,13 @@ export const getReferenceHighlightRects = (
     if (cellRefs.length === 0) return []
 
     const rects: HighlightRect[] = []
-    let colorIndex = 0
+    const colorOf = new Map<string, number>()
+    const span = (a?: number, b?: number) =>
+        a === undefined
+            ? '-'
+            : b === undefined
+              ? `${a}:${a}`
+              : `${Math.min(a, b)}:${Math.max(a, b)}`
     const firstCol = grid.columns[0]?.idx ?? 0
     const lastCol = grid.columns[grid.columns.length - 1]?.idx ?? firstCol
     const firstRow = grid.rows[0]?.idx ?? 0
@@ -192,9 +202,19 @@ export const getReferenceHighlightRects = (
         )
             continue
         if (cellRef.sheet1 && cellRef.sheet1 !== sheetName) continue
-        if (cellRef.row1 === undefined || cellRef.col1 === undefined) continue
 
-        const idx = colorIndex++
+        // Every local ref takes part in coloring, drawn or not (a whole
+        // column `A:A` has no rect yet still has a color in the editor).
+        const key = `${span(cellRef.row1, cellRef.row2)}/${span(
+            cellRef.col1,
+            cellRef.col2
+        )}`
+        let idx = colorOf.get(key)
+        if (idx === undefined) {
+            idx = colorOf.size
+            colorOf.set(key, idx)
+        }
+        if (cellRef.row1 === undefined || cellRef.col1 === undefined) continue
         const r1 = clampRow(cellRef.row1)
         const c1 = clampCol(cellRef.col1)
         let endRow: number

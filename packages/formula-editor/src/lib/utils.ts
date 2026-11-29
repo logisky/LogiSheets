@@ -2,7 +2,7 @@
  * Utility functions for the Formula Editor
  */
 
-import type {TokenType, FormulaDisplayInfo, CellRef} from './types'
+import type {TokenType, FormulaDisplayInfo, CellRef, FormulaArg} from './types'
 
 /**
  * Special character used to represent line breaks in the editor.
@@ -93,6 +93,7 @@ function splitAtLineBreaks(unit: DisplayUnit): DisplayUnit[] {
 /**
  * Check if a cell reference is local to the current sheet.
  * Local refs get colored backgrounds, external refs are plain text.
+ * `Sheet1:Sheet1!A1` (a 3-D span of one sheet) counts as local.
  */
 export function isLocalCellRef(
     cellRef: CellRef,
@@ -103,7 +104,11 @@ export function isLocalCellRef(
         return false
     }
     // 3D reference (Sheet1:Sheet2)
-    if (cellRef.sheet1 !== undefined && cellRef.sheet2 !== undefined) {
+    if (
+        cellRef.sheet1 !== undefined &&
+        cellRef.sheet2 !== undefined &&
+        cellRef.sheet1 !== cellRef.sheet2
+    ) {
         return false
     }
     // Different sheet reference
@@ -111,6 +116,45 @@ export function isLocalCellRef(
         return false
     }
     return true
+}
+
+/**
+ * The palette color index of each ref in `cellRefs` (parallel array), or
+ * `undefined` for a ref that is not local (not colored). Refs to the same
+ * cells share one color, as in Excel: `=A1+B1*A1` colors both `A1`s alike,
+ * and `A1`, `$A$1` and `A1:A1` are the same ref. Colors are handed out in
+ * order of first appearance.
+ *
+ * logisheets-engine's `getReferenceHighlightRects` applies the same rule to
+ * the grid overlay, so a ref's text and its range on the grid match; keep
+ * the two in step.
+ */
+export function refColorIndices(
+    cellRefs: readonly CellRef[],
+    currentSheet: string
+): (number | undefined)[] {
+    const seen = new Map<string, number>()
+    return cellRefs.map((ref) => {
+        if (!isLocalCellRef(ref, currentSheet)) return undefined
+        const key = cellRefKey(ref)
+        let idx = seen.get(key)
+        if (idx === undefined) {
+            idx = seen.size
+            seen.set(key, idx)
+        }
+        return idx
+    })
+}
+
+/** Identity of the cells a local ref covers, ignoring `$` and corner order. */
+function cellRefKey(ref: CellRef): string {
+    const span = (a?: number, b?: number) =>
+        a === undefined
+            ? '-'
+            : b === undefined
+              ? `${a}:${a}`
+              : `${Math.min(a, b)}:${Math.max(a, b)}`
+    return `${span(ref.row1, ref.row2)}/${span(ref.col1, ref.col2)}`
 }
 
 /**
@@ -239,4 +283,45 @@ export function simpleUuid(): string {
         const v = c === 'x' ? r : (r & 0x3) | 0x8
         return v.toString(16)
     })
+}
+
+/**
+ * The parameter list signature help shows, Excel style. The `startRepeated`
+ * arg and every arg after it repeat as ONE group, numbered per round:
+ * `IFS(logical_test1, value_if_true1, logical_test2, value_if_true2, ...)`,
+ * `SUMIFS(sum_range, criteria_range1, criteria1, criteria_range2, ...)`,
+ * `SUM(number1, number2, ...)`. At least two rounds are shown, more when
+ * `argIndex` (0-based, the arg the cursor is in) is further along.
+ *
+ * `argDefs[i]` is the index into `args` that `params[i]` stands for, so the
+ * caller can show the right description; the trailing `...` has none (-1).
+ */
+export function expandSignatureParams(
+    args: readonly FormulaArg[],
+    argIndex: number
+): {params: string[]; argDefs: number[]} {
+    const params: string[] = []
+    const argDefs: number[] = []
+    const groupStart = args.findIndex((a) => a.startRepeated)
+    const fixed = groupStart < 0 ? args.length : groupStart
+    for (let i = 0; i < fixed; i++) {
+        params.push(args[i].argName)
+        argDefs.push(i)
+    }
+    if (groupStart < 0) return {params, argDefs}
+
+    const groupLen = args.length - groupStart
+    const rounds = Math.max(
+        2,
+        Math.ceil((Math.max(argIndex, 0) + 1 - fixed) / groupLen)
+    )
+    for (let round = 1; round <= rounds; round++) {
+        for (let k = 0; k < groupLen; k++) {
+            params.push(`${args[groupStart + k].argName}${round}`)
+            argDefs.push(groupStart + k)
+        }
+    }
+    params.push('...')
+    argDefs.push(-1)
+    return {params, argDefs}
 }

@@ -44,7 +44,13 @@ import type {
     GetDisplayUnitsFunc,
 } from './types'
 import {getCellRefColor} from './types'
-import {isFormula, fuzzyMatch, cycleReferenceAbsolute} from './utils'
+import {
+    isFormula,
+    fuzzyMatch,
+    cycleReferenceAbsolute,
+    expandSignatureParams,
+    refColorIndices,
+} from './utils'
 
 /**
  * Build a lookup that translates a UTF-8 byte offset into `text` to the
@@ -237,28 +243,11 @@ function createSignatureTooltip(
     dom.style.cssText =
         'padding: 6px 10px; background: #fff; border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-size: 13px; max-width: 400px;'
 
-    const paramStrs: string[] = []
-    let targetParamIndex = argIndex < 0 ? 0 : argIndex
-    // Expand a repeating arg at least this far so a variadic signature shows
-    // a few numbered slots rather than collapsing straight to `...`.
-    const minParamCount = 3
-    if (targetParamIndex < minParamCount) targetParamIndex = minParamCount
-
-    let tmp = 0
-    for (let j = 0; j < func.args.length; j++) {
-        const arg = func.args[j]
-        if (tmp > targetParamIndex) break
-        paramStrs.push(arg.argName)
-        tmp++
-        if (!arg.startRepeated) continue
-        let repeatCount = 1
-        while (tmp <= targetParamIndex) {
-            paramStrs.push(`${arg.argName}${repeatCount}`)
-            repeatCount++
-            tmp++
-        }
-        paramStrs.push('...')
-    }
+    const actualArgIndex = argIndex < 0 ? 0 : argIndex
+    const {params: paramStrs, argDefs} = expandSignatureParams(
+        func.args,
+        actualArgIndex
+    )
 
     const sigLine = document.createElement('div')
     sigLine.style.cssText = 'margin-bottom: 4px; font-family: monospace;'
@@ -272,7 +261,6 @@ function createSignatureTooltip(
     parenOpen.textContent = '('
     sigLine.appendChild(parenOpen)
 
-    const actualArgIndex = argIndex < 0 ? 0 : argIndex
     paramStrs.forEach((paramStr, i) => {
         if (i > 0) {
             const comma = document.createElement('span')
@@ -295,12 +283,13 @@ function createSignatureTooltip(
 
     dom.appendChild(sigLine)
 
-    const currentArg = func.args[Math.min(actualArgIndex, func.args.length - 1)]
+    // Past a function's last arg (no repeat group) there is nothing to describe.
+    const currentArg = func.args[argDefs[actualArgIndex] ?? -1]
     if (currentArg && currentArg.description) {
         const descLine = document.createElement('div')
         descLine.style.cssText =
             'color: #666; font-size: 12px; border-top: 1px solid #eee; padding-top: 4px; margin-top: 4px;'
-        descLine.textContent = `${currentArg.argName}: ${currentArg.description}`
+        descLine.textContent = `${paramStrs[actualArgIndex]}: ${currentArg.description}`
         dom.appendChild(descLine)
     }
 
@@ -318,23 +307,8 @@ const tokenStyles = {
             },
         }),
     errorConstant: Decoration.mark({class: 'cm-formula-error'}),
+    logicalConstant: Decoration.mark({class: 'cm-formula-bool'}),
     wrongSuffix: Decoration.mark({class: 'cm-formula-wrong'}),
-}
-
-// Helper to check if cell reference is local. Same rule as the exported
-// `isLocalCellRef` in ./utils. Note logisheets-engine's
-// getReferenceHighlightRects treats `Sheet1:Sheet1!` as local and skips refs
-// without a row/col, so its color indices can differ from these.
-function isLocalCellRef(
-    cellRef: {workbook?: string; sheet1?: string; sheet2?: string},
-    currentSheet: string
-): boolean {
-    if (cellRef.workbook !== undefined) return false
-    if (cellRef.sheet1 !== undefined && cellRef.sheet2 !== undefined)
-        return false
-    if (cellRef.sheet1 !== undefined && cellRef.sheet1 !== currentSheet)
-        return false
-    return true
 }
 
 /**
@@ -349,6 +323,7 @@ function buildDecorations(
     const decorations: {from: number; to: number; decoration: Decoration}[] = []
     const offset = 1 // Account for leading '='
     let cellRefIndex = 0
+    const colorIndices = refColorIndices(displayInfo.cellRefs, currentSheet)
 
     const byteToCharIdx = makeByteToCharIdx(formulaBody)
 
@@ -362,14 +337,13 @@ function buildDecorations(
                 break
             case 'cellReference': {
                 // cellRefs is parallel to the cellReference tokens, so the
-                // running index both pairs them and picks the palette color
-                // (non-local refs still consume a color slot).
-                const cellRef = displayInfo.cellRefs[cellRefIndex]
-                if (cellRef && isLocalCellRef(cellRef, currentSheet)) {
+                // running index pairs each token with its ref's color.
+                const colorIndex = colorIndices[cellRefIndex]
+                if (colorIndex !== undefined) {
                     decorations.push({
                         from,
                         to,
-                        decoration: tokenStyles.cellReference(cellRefIndex),
+                        decoration: tokenStyles.cellReference(colorIndex),
                     })
                 }
                 cellRefIndex++
@@ -380,6 +354,13 @@ function buildDecorations(
                     from,
                     to,
                     decoration: tokenStyles.errorConstant,
+                })
+                break
+            case 'logicalConstant':
+                decorations.push({
+                    from,
+                    to,
+                    decoration: tokenStyles.logicalConstant,
                 })
                 break
             case 'wrongSuffix':
@@ -446,39 +427,43 @@ function cycleReferenceUnderCursor(v: EditorView): boolean {
 }
 
 /**
- * Whether the caret is at a position where a cell reference is expected — the
- * gate for point mode. True when the caret is on/next to a cellReference token
- * (nudging an existing ref), or the nearest non-space char before it is a
- * reference-starting delimiter (`=`, an operator, `(`, `,`, `:`). Otherwise the
- * caret is inside a name/number/text and arrows should move the caret.
+ * Whether a cell reference could be typed at the caret: the nearest non-space
+ * char before it is the leading `=`, an infix operator, `(`, `,` or `:`.
+ *
+ * Reads the text only, never the highlight tokens: those come back from the
+ * worker some time after each edit, and a gate that read them made the same
+ * key point at a cell or move the caret depending on how fast it was pressed.
  */
-function isReferenceContext(state: EditorState): boolean {
+function isReferenceSlot(state: EditorState): boolean {
     const text = state.doc.toString()
-    if (!isFormula(text)) return false
+    if (!text.startsWith('=')) return false
     const caret = state.selection.main.head
-    const hasEq = text.startsWith('=')
-    const offset = hasEq ? 1 : 0
-    if (caret < offset) return false
-
-    const byteToCharIdx = makeByteToCharIdx(hasEq ? text.slice(1) : text)
-    const tokenUnits = state.field(storedTokenUnitsField)
-    for (const tu of tokenUnits) {
-        if (tu.tokenType !== 'cellReference') continue
-        const from = byteToCharIdx(tu.start) + offset
-        const to = byteToCharIdx(tu.end) + offset
-        if (caret >= from && caret <= to) return true
-    }
-
+    if (caret < 1) return false
     let i = caret - 1
-    while (i >= offset && /\s/.test(text[i])) i--
-    if (i < offset) return true // right after the leading '='
-    return '=+-*/^&(,<>%:'.includes(text[i])
+    while (i >= 1 && /\s/.test(text[i])) i--
+    if (i < 1) return true // right after the leading '='
+    return '=+-*/^&(,<>:'.includes(text[i])
 }
+
+/**
+ * How the arrow keys behave while editing, after Excel:
+ *
+ * - `enter`: the edit began by typing over a cell. At a reference slot (see
+ *   {@link isReferenceSlot}), or right after a reference the user pointed at,
+ *   arrows point: they pick a cell and write its reference. Anywhere else
+ *   they commit the entry and move the grid selection.
+ * - `edit`: the edit began with F2 or a double-click, or the user clicked
+ *   into the text. Arrows only ever move the caret.
+ *
+ * F2 switches between the two, as in Excel.
+ */
+export type FormulaEditMode = 'enter' | 'edit'
 
 /**
  * Options for {@link createFormulaEditor}. These mirror the React component's
  * props minus the React-only bits — the React `style` prop maps to `style`
- * here (applied to the host element) — plus the core-only `onArrowKey`.
+ * here (applied to the host element) — plus the core-only `mode` and arrow
+ * callbacks.
  *
  * Text need not be a formula: plain text is edited without highlighting,
  * autocomplete or point mode. Callbacks receive the full document text,
@@ -517,17 +502,37 @@ export interface FormulaEditorOptions {
     /** Escape. The editor does not revert the text itself. */
     onCancel?: () => void
     /**
-     * Point-mode: called on an arrow / Ctrl+Arrow key while the caret sits where
-     * a cell reference is expected (after `=`, an operator, `(`, `,`, or on/next
-     * to an existing reference). Return `true` to consume the key — the host has
-     * moved the grid selection / inserted a reference; return `false` to let the
-     * arrow move the text caret instead. The editor has no grid, so the actual
-     * cell selection lives in this callback, not here.
+     * The mode the edit starts in; see {@link FormulaEditMode}. Default
+     * `edit`, where arrows only move the caret. F2 and a click into the text
+     * change it afterwards.
+     */
+    mode?: FormulaEditMode
+    /**
+     * Point mode: an arrow / Ctrl+Arrow in `enter` mode while the caret sits
+     * at a reference slot or {@link isPointing}. Return `true` to consume the
+     * key — the host has moved the grid selection / inserted a reference;
+     * return `false` to let the arrow move the text caret instead. The editor
+     * has no grid, so the actual cell selection lives in this callback.
      */
     onArrowKey?: (
         direction: 'up' | 'down' | 'left' | 'right',
         modifiers: {ctrl: boolean; shift: boolean}
     ) => boolean
+    /**
+     * Whether the text just before the caret is a reference the host wrote by
+     * pointing (an arrow or a click on a cell), so the next arrow moves that
+     * reference on rather than committing.
+     */
+    isPointing?: () => boolean
+    /**
+     * A plain arrow in `enter` mode away from any reference slot: Excel
+     * commits the entry and moves the selection that way. Without this the
+     * arrow moves the caret.
+     */
+    onArrowCommit?: (
+        direction: 'up' | 'down' | 'left' | 'right',
+        value: string
+    ) => void
     /** Fetch token / cell-ref info from the host (required). */
     getDisplayUnits: GetDisplayUnitsFunc
     /**
@@ -575,6 +580,8 @@ export interface FormulaEditorHandle {
      */
     replaceRange(from: number, to: number, text: string): void
     getCursorPosition(): number
+    getMode(): FormulaEditMode
+    setMode(mode: FormulaEditMode): void
     /**
      * The underlying CodeMirror view, for advanced use. A config change
      * replaces it, so don't hold on to it across `updateOptions`.
@@ -636,6 +643,8 @@ export function createFormulaEditor(
         onSubmitAll: options.onSubmitAll,
         onCancel: options.onCancel,
         onArrowKey: options.onArrowKey,
+        isPointing: options.isPointing,
+        onArrowCommit: options.onArrowCommit,
         getDisplayUnits: options.getDisplayUnits,
         formulaFunctions: options.formulaFunctions ?? [],
         sheetName: options.sheetName ?? '',
@@ -646,6 +655,16 @@ export function createFormulaEditor(
     }
     let controlledValue = options.value
     const initialCursorPosition = options.initialCursorPosition ?? 'end'
+
+    // Survives a config rebuild of the view. Mirrored onto the host element as
+    // `data-edit-mode` so hosts can show it (Excel's status bar does) and
+    // tests can read it.
+    let mode: FormulaEditMode = options.mode ?? 'edit'
+    function setMode(next: FormulaEditMode) {
+        mode = next
+        parent.dataset.editMode = next
+    }
+    setMode(mode)
 
     let view: EditorView | null = null
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -773,17 +792,26 @@ export function createFormulaEditor(
             }
         )
 
-        // One point-mode command per direction, in plain (single step) and
-        // Ctrl/Cmd (data-boundary jump) forms. Fires only in reference context;
-        // otherwise returns false so the arrow moves the text caret.
-        const arrowPointModeBindings = () => {
+        // One command per direction, in plain (single step) and Ctrl/Cmd
+        // (data-boundary jump) forms; see FormulaEditMode for the rule.
+        // Returning false lets the arrow move the text caret.
+        const arrowBindings = () => {
             const dirs = ['up', 'down', 'left', 'right'] as const
             const run =
                 (dir: (typeof dirs)[number], ctrl: boolean) =>
                 (v: EditorView) => {
-                    if (!live.onArrowKey) return false
-                    if (!isReferenceContext(v.state)) return false
-                    return live.onArrowKey(dir, {ctrl, shift: false})
+                    if (mode === 'edit') return false
+                    // Up/Down walk an open autocomplete list.
+                    if (completionStatus(v.state) === 'active') return false
+                    if (isReferenceSlot(v.state) || live.isPointing?.()) {
+                        return (
+                            live.onArrowKey?.(dir, {ctrl, shift: false}) ??
+                            false
+                        )
+                    }
+                    if (ctrl || !live.onArrowCommit) return false
+                    live.onArrowCommit(dir, v.state.doc.toString())
+                    return true
                 }
             const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
             return dirs.flatMap((dir) => [
@@ -874,11 +902,23 @@ export function createFormulaEditor(
                 key: 'F4',
                 run: (v) => cycleReferenceUnderCursor(v),
             },
-            // Point mode: arrows / Ctrl+Arrow pick a cell when the caret is at a
-            // reference-expected position. The handler (host) moves the grid
-            // selection; if it declines, the arrow falls through to caret move.
-            ...arrowPointModeBindings(),
+            {
+                // Excel: F2 switches between Enter and Edit mode.
+                key: 'F2',
+                run: () => {
+                    setMode(mode === 'edit' ? 'enter' : 'edit')
+                    return true
+                },
+            },
+            ...arrowBindings(),
         ])
+
+        // Clicking into the text means the user wants to edit it there.
+        const clickToEdit = EditorView.domEventHandlers({
+            mousedown: () => {
+                setMode('edit')
+            },
+        })
 
         const theme = EditorView.theme({
             '&': {
@@ -929,6 +969,9 @@ export function createFormulaEditor(
             },
             '.cm-formula-error': {
                 color: '#cc0000',
+            },
+            '.cm-formula-bool': {
+                color: '#8250df',
             },
             '.cm-formula-wrong': {
                 color: '#ff6b6b',
@@ -1036,6 +1079,7 @@ export function createFormulaEditor(
                     showTooltip.computeN([f], (state) => state.field(f)),
             }),
             customKeymap,
+            clickToEdit,
             keymap.of([...defaultKeymap, ...historyKeymap]),
             updateListener,
             theme,
@@ -1114,6 +1158,8 @@ export function createFormulaEditor(
             })
         },
         getCursorPosition: () => view?.state.selection.main.head ?? 0,
+        getMode: () => mode,
+        setMode,
         getView: () => view,
         updateOptions: (opts: Partial<FormulaEditorOptions>) => {
             if ('onChange' in opts) live.onChange = opts.onChange
@@ -1122,6 +1168,8 @@ export function createFormulaEditor(
             if ('onSubmitAll' in opts) live.onSubmitAll = opts.onSubmitAll
             if ('onCancel' in opts) live.onCancel = opts.onCancel
             if ('onArrowKey' in opts) live.onArrowKey = opts.onArrowKey
+            if ('isPointing' in opts) live.isPointing = opts.isPointing
+            if ('onArrowCommit' in opts) live.onArrowCommit = opts.onArrowCommit
             if (opts.getDisplayUnits)
                 live.getDisplayUnits = opts.getDisplayUnits
             if (opts.formulaFunctions)

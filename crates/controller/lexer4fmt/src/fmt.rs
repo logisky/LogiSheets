@@ -46,6 +46,8 @@ pub enum TokenType {
     FuncArg,
     CellReference,
     ErrorConstant,
+    /// `TRUE` / `FALSE` (any case) as a value.
+    LogicalConstant,
     WrongSuffix,
     Other,
 }
@@ -96,6 +98,14 @@ fn convert_rule_to_units(pair: Pair<Rule>, result: &mut FormulaDisplayInfo) {
                 start: s.start(),
                 end: s.end(),
                 token_type: ty,
+            });
+        }
+        Rule::logical_constant => {
+            let s = pair.as_span();
+            result.token_units.push(TokenUnit {
+                start: s.start(),
+                end: s.end(),
+                token_type: TokenType::LogicalConstant,
             });
         }
         Rule::wrong_suffix => {
@@ -479,4 +489,53 @@ fn test_lex_and_fmt_absolute_ref_in_formula() {
 fn test_lex_and_fmt_row_zero_does_not_panic() {
     let result = lex_and_fmt("A0").unwrap();
     assert_eq!(result.cell_refs[0].row1, None);
+}
+
+#[test]
+fn logical_constants_get_their_own_token() {
+    let tokens = |s: &str| {
+        // No `unwrap`: tests/source_lints.rs counts panic sites in this file.
+        // A formula that fails to lex yields no tokens, failing the asserts.
+        let Some(info) = lex_and_fmt(s) else {
+            return vec![];
+        };
+        info.token_units
+            .into_iter()
+            .filter(|t| t.token_type != TokenType::FuncArg)
+            .map(|t| (s[t.start..t.end].to_string(), t.token_type))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        tokens("IF(TRUE,1,FALSE)"),
+        vec![
+            ("IF".to_string(), TokenType::FuncName),
+            ("TRUE".to_string(), TokenType::LogicalConstant),
+            ("1".to_string(), TokenType::Other),
+            ("FALSE".to_string(), TokenType::LogicalConstant),
+        ]
+    );
+    assert_eq!(
+        tokens("and(true,False)")[1..],
+        [
+            ("true".to_string(), TokenType::LogicalConstant),
+            ("False".to_string(), TokenType::LogicalConstant),
+        ]
+    );
+    // A function named TRUE, and a longer name that starts with it.
+    assert_eq!(
+        tokens("TRUE()"),
+        vec![("TRUE".to_string(), TokenType::FuncName)]
+    );
+    assert_eq!(
+        tokens("TRUEX"),
+        vec![("TRUEX".to_string(), TokenType::FuncName)]
+    );
+    // Inside an array constant too.
+    assert_eq!(
+        tokens("{TRUE,1}")
+            .into_iter()
+            .filter(|(_, t)| *t == TokenType::LogicalConstant)
+            .count(),
+        1
+    );
 }

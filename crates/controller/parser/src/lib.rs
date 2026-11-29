@@ -528,8 +528,8 @@ where
 }
 
 fn build_bool(pair: Pair<Rule>) -> ast::PureNode {
-    let v = pair.as_str().parse::<String>().unwrap();
-    if v == "TRUE" {
+    // The grammar matches TRUE / FALSE in any case.
+    if pair.as_str().eq_ignore_ascii_case("TRUE") {
         let value = ast::Value::Boolean(true);
         ast::PureNode::Value(value)
     } else {

@@ -16,6 +16,7 @@ export type TokenType =
     | 'funcArg'
     | 'cellReference'
     | 'errorConstant'
+    | 'logicalConstant'
     | 'wrongSuffix'
     | 'other'
 
@@ -111,8 +112,9 @@ export interface FormulaArg {
     argName: string
     description: string
     /**
-     * If true, this argument and the ones after it repeat (signature help
-     * shows `name, name1, name2, ...`).
+     * If true, this argument and the ones after it repeat as one group
+     * (signature help numbers each round: `test1, value1, test2, value2,
+     * ...`; see `expandSignatureParams`).
      */
     startRepeated?: boolean
 }

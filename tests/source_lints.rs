@@ -99,7 +99,7 @@ fn panics_reachable_from_data_do_not_increase() {
         // What the calculator reads references through, and the parser that
         // turns typed text into them.
         ("crates/controller/src/connectors", 12),
-        ("crates/controller/parser/src", 56),
+        ("crates/controller/parser/src", 55),
         // The display lexer runs on every keystroke of a half-typed formula
         // (highlighting, F4, point mode); a panic there leaves the editor
         // with no tokens at all.

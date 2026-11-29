@@ -75,7 +75,10 @@ ref_err_with_prefix = {
     work_sheet_prefix ~ "#REF!"
 }
 
-logical_constant = {"TRUE" | "FALSE"}
+// Mirror of `logical_constant` in `crates/controller/lexer/src/grammar.pest`:
+// case-insensitive, and `TRUEX` is a name, not TRUE + junk. (`TRUE()` is a
+// function call; `expression` tries those first.)
+logical_constant = {(^"TRUE" | ^"FALSE") ~ !function_call_char}
 
 numerical_constant = {
     (whole_number_part ~ full_stop ~ fractional_part ~ exponent_part?) |

@@ -23,7 +23,11 @@
  */
 
 export {createFormulaEditor} from './editor'
-export type {FormulaEditorHandle, FormulaEditorOptions} from './editor'
+export type {
+    FormulaEditMode,
+    FormulaEditorHandle,
+    FormulaEditorOptions,
+} from './editor'
 
 // Bundled default function metadata (autocomplete + signature help out-of-the-box)
 export {builtinFormulaFunctions} from './functions'
