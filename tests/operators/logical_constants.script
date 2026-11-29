@@ -1,0 +1,19 @@
+# TRUE / FALSE in a formula are read in any case, as Excel does, and are
+# written back uppercase.
+SWITCH Sheet1
+INPUT A1 =true
+CHECKSTR A1 TRUE
+CHECKFORMULA A1 TRUE
+INPUT A2 =AND(false,True)
+CHECKSTR A2 FALSE
+CHECKFORMULA A2 AND(FALSE, TRUE)
+INPUT A3 =IF(true,1,2)
+CHECKNUM A3 1
+INPUT A4 =SUM({true,1})
+CHECKNUM A4 1
+
+# A name that starts with TRUE is not TRUE followed by junk.
+INPUT A5 =TRUEX
+CHECKERR A5 #NAME?
+INPUT A6 =true_rate
+CHECKERR A6 #NAME?

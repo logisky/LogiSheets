@@ -94,7 +94,11 @@ ref_err_with_prefix = {
     work_sheet_prefix ~ "#REF!"
 }
 
-logical_constant = {"TRUE" | "FALSE"}
+// Case-insensitive, as Excel reads it (`=true` is TRUE; it unparses as
+// `TRUE`). Not followed by a name character, so `TRUEX` or `true_rate` is a
+// name rather than TRUE + junk. (`TRUE()` is a call; `expression` tries those
+// first.) Mirrored in `crates/controller/lexer4fmt/src/grammar.pest`.
+logical_constant = {(^"TRUE" | ^"FALSE") ~ !name_character}
 
 numerical_constant = {
     (whole_number_part ~ full_stop ~ fractional_part ~ exponent_part?) |

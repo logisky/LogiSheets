@@ -10,8 +10,8 @@
 //
 // "Every engine function has a signature" is the Rust ratchet in
 // tests/function_coverage.rs (cargo test). This covers the rest of the chain:
-// nothing listed that the engine can't compute, a description in both
-// languages, and the merged lists rebuilt from the sources.
+// nothing listed that the engine can't compute, a description and argument
+// names in both languages, and the merged lists rebuilt from the sources.
 
 import {readFileSync, readdirSync} from 'fs'
 import {resolve} from 'path'
@@ -43,6 +43,7 @@ function engineFunctions(): Set<string> {
 interface Signature {
     name: string
     description: string
+    args: {argName: string}[]
 }
 
 function signatureFiles(): {file: string; sig: Signature}[] {
@@ -111,6 +112,27 @@ describe('formula function list', () => {
                     missing.push(`${lang} ${sig.description}`)
             }
         expect(missing).toEqual([])
+    })
+
+    it('names every argument in both languages', () => {
+        // One shared `functions.args.<argName>` key per distinct name; a
+        // missing one falls back to the English name in the Chinese UI.
+        const en = JSON.parse(read('resources/locale/en.json'))
+        const zh = JSON.parse(read('resources/locale/zh-CN.json'))
+        const missing: string[] = []
+        for (const {sig} of sigs)
+            for (const {argName} of sig.args)
+                for (const [lang, locale] of [
+                    ['en', en],
+                    ['zh-CN', zh],
+                ] as const) {
+                    const text = locale.functions.args?.[argName]
+                    if (typeof text !== 'string' || !text.trim())
+                        missing.push(`${lang} ${sig.name} ${argName}`)
+                }
+        expect(missing).toEqual([])
+        // Translated, not copied over.
+        expect(zh.functions.args.logical_test).not.toBe('logical_test')
     })
 
     it('has the merged lists regenerated', () => {

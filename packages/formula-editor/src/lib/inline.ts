@@ -25,7 +25,11 @@
  * Rows / cols / sheet indices throughout are 0-based engine indices.
  */
 
-import {createFormulaEditor, type FormulaEditorHandle} from './editor'
+import {
+    createFormulaEditor,
+    type FormulaEditMode,
+    type FormulaEditorHandle,
+} from './editor'
 import {createEngineFormulaSource, type EngineFormulaServices} from './engine'
 import {builtinFormulaFunctions} from './functions'
 import {measureText} from './utils'
@@ -223,6 +227,14 @@ interface EditCtx {
 
 const MEASURE_FONT = '13px Consolas, Monaco, "Courier New", monospace'
 
+/** Where an arrow that commits the entry moves the selection. */
+const ARROW_STEP = {
+    up: {row: -1, col: 0},
+    down: {row: 1, col: 0},
+    left: {row: 0, col: -1},
+    right: {row: 0, col: 1},
+} as const
+
 /**
  * Wire an in-cell formula editor to one engine view. Subscribes to
  * `eventSource` immediately; nothing is mounted until a `startEdit` arrives.
@@ -399,6 +411,13 @@ export function createInlineCellEditor(
         insertReference(ref)
     }
 
+    /** The caret sits right after the reference the last point wrote. */
+    function isPointing(): boolean {
+        if (!prevInsertion || !editorHandle) return false
+        const {startPos, text} = prevInsertion
+        return editorHandle.getCursorPosition() === startPos + text.length
+    }
+
     /**
      * Default point-mode arrow handling: move the pointed cell one step (or to
      * the data boundary with Ctrl) and insert its reference — the keyboard
@@ -506,6 +525,7 @@ export function createInlineCellEditor(
         row: number,
         col: number,
         initialText: string,
+        mode: FormulaEditMode,
         cursorPosition: 'start' | 'end' = 'end'
     ) {
         if (!grid) return
@@ -559,6 +579,7 @@ export function createInlineCellEditor(
             sheetName: ctx.sheetName,
             defaultValue: initialText,
             initialCursorPosition: cursorPosition,
+            mode,
             config: {
                 fontSize: 12,
                 lineHeight: 1.2,
@@ -577,11 +598,15 @@ export function createInlineCellEditor(
                 if (!isEditingFormula()) commitEdit(v, false)
             },
             // Enter commits and steps down, Shift+Enter up (Excel behavior).
-            onSubmit: (v, shift) => commitEdit(v, true, shift ? -1 : 1),
+            onSubmit: (v, shift) =>
+                commitEdit(v, true, {row: shift ? -1 : 1, col: 0}),
             onSubmitAll: (v) => commitIntoSelection(v),
             onCancel: cancelEdit,
             // Point mode: default to moving the grid selection (host may override).
             onArrowKey: onArrowKey ?? movePoint,
+            isPointing,
+            // Enter mode away from a reference slot: commit and step that way.
+            onArrowCommit: (dir, v) => commitEdit(v, true, ARROW_STEP[dir]),
         })
 
         // The initial text may already be a formula (user typed `=` to start),
@@ -590,14 +615,15 @@ export function createInlineCellEditor(
     }
 
     /**
-     * `step` moves the selection that many rows from the edited cell after a
-     * restoring commit (Enter: 1, Shift+Enter: -1); 0 re-selects the cell.
-     * Resolves whether the value was committed (an invalid formula is not).
+     * `step` moves the selection that far from the edited cell after a
+     * restoring commit (Enter: one row down, an arrow: one cell its way); the
+     * default re-selects the cell. Resolves whether the value was committed
+     * (an invalid formula is not).
      */
     async function commitEdit(
         value: string,
         restoreSelection = true,
-        step = 0
+        step = {row: 0, col: 0}
     ): Promise<boolean> {
         if (!ctx) return false
         const {row, col, sheetIdx: editSheetIdx} = ctx
@@ -615,7 +641,11 @@ export function createInlineCellEditor(
             // edited cell's sheet before selecting it (Excel behavior).
             if (getViewSheetIdx() !== editSheetIdx) setViewSheet?.(editSheetIdx)
             setSelection(
-                buildSelectedDataFromCell(Math.max(0, row + step), col, 'none')
+                buildSelectedDataFromCell(
+                    Math.max(0, row + step.row),
+                    Math.max(0, col + step.col),
+                    'none'
+                )
             )
         }
         finishEditing()
@@ -645,7 +675,7 @@ export function createInlineCellEditor(
             Math.min(r.startCol, r.endCol) === col &&
             (r.startRow !== r.endRow || r.startCol !== r.endCol)
         if (!spans || !r || !fill) {
-            await commitEdit(value, true, 0)
+            await commitEdit(value, true)
             return
         }
         const endRow = Math.max(r.startRow, r.endRow)
@@ -677,11 +707,14 @@ export function createInlineCellEditor(
         row: number
         col: number
         initialText: string
+        mode?: FormulaEditMode
     }) => {
         // Defer one microtask so the dblclick's 2nd mousedown doesn't blur the
         // freshly-opened editor (matches the app's prior behavior).
         await Promise.resolve()
-        startEditing(data.row, data.col, data.initialText)
+        // An older engine sends no mode; `edit` (arrows move the caret) is the
+        // mode that cannot commit or rewrite anything by surprise.
+        startEditing(data.row, data.col, data.initialText, data.mode ?? 'edit')
     }
 
     const onSelectionChange = (data: SelectedData) => {
@@ -689,6 +722,11 @@ export function createInlineCellEditor(
         // this view's CURRENT sheet (which may differ from the edited cell's).
         if (isEditingFormula()) {
             applySelectionAsRef(getViewSheetIdx(), data)
+            // Arrows after a click carry on from the clicked cell (Excel).
+            const d = data.data
+            if (d?.ty === 'cellRange' && prevInsertion) {
+                pointCell = {row: d.d.startRow, col: d.d.startCol}
+            }
             return
         }
         // Another view owns an active formula edit and this view has nothing of
