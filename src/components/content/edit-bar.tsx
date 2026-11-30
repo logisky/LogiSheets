@@ -2,7 +2,9 @@ import {useTranslation} from 'react-i18next'
 import {
     buildSelectedDataFromCell,
     buildSelectedDataFromCellRange,
+    getReferenceString,
     getSelectedCellRange,
+    qualifyReference,
 } from 'logisheets-engine'
 import {Cell, ErrorMessage} from 'logisheets-engine'
 import type {BlockDisplayInfo} from 'logisheets-engine'
@@ -29,6 +31,8 @@ import {
     FormulaEditorRef,
     createEngineFormulaSource,
 } from 'logisheets-formula-editor'
+import type {FormulaEditEntry} from 'logisheets-formula-editor/inline'
+import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
 import {getFormulaFunctions} from '@/core/snippet'
 import type {DefinedNameInfo} from 'logisheets-engine'
 import {
@@ -129,12 +133,10 @@ export const EditBarComponent = observer(function EditBarComponent({
             }),
         [dataSvc]
     )
-    // Set when Escape is pressed so the synthetic blur fired by refocusing
-    // the grid doesn't accidentally commit. Reset inside commitFormula on
-    // its first guarded call.
-    const cancellingRef = useRef(false)
-
     useEffect(() => {
+        // Mid-edit, pointing at cells moves the selection; the bar keeps
+        // showing the formula being written.
+        if (targetRef.current) return
         const selectedCell = getSelectedCellRange(selectedData)
         if (!selectedCell) return
         const {startRow: row, startCol: col} = selectedCell
@@ -234,27 +236,164 @@ export const EditBarComponent = observer(function EditBarComponent({
             })
     }, [selectedData, isEditing, dataSvc, lookupValidation, sheetIdx])
 
-    const sendCellInput = useCallback(
-        (newText: string) => {
-            const cell = getFirstCell(selectedData)
-            return ops.inputCell(sheetIdx, cell.y, cell.x, newText)
-        },
-        [selectedData, ops, sheetIdx]
-    )
+    // ---- Editing a formula here, and pointing at cells for it (Excel) ------
+    //
+    // While the bar holds a formula, it is the active formula edit for the
+    // coordinator: a click on a cell in any view writes that cell's reference
+    // at the caret instead of moving the edit, and losing focus does not
+    // commit — Enter does, Escape cancels. The in-cell editor works the same
+    // way; see logisheets-formula-editor/inline.
 
-    // Re-selecting the cell hands the keyboard back to the view that owns it
-    // (selecting focuses; see Session.setSelection) — the active view, which
-    // may be a pop-out window.
-    const refocusGrid = () => {
-        const cell = getFirstCell(selectedData)
-        selectedData$(buildSelectedDataFromCell(cell.y, cell.x, 'editbar'))
+    // The cell this edit writes to, fixed when it starts: pointing at cells
+    // moves the selection, and the edit must not move with it.
+    const targetRef = useRef<{
+        sheetIdx: number
+        sheetName: string
+        row: number
+        col: number
+    } | null>(null)
+    // Live text, for the coordinator (which reads it outside React).
+    const textRef = useRef('')
+    // The reference the last pick wrote, so the next pick replaces it rather
+    // than appending; typing forgets it. `picking` marks the editor change a
+    // pick itself makes.
+    const lastPickRef = useRef<{from: number; text: string} | null>(null)
+    const pickingRef = useRef(false)
+    const registeredRef = useRef(false)
+    // The view the edit belongs to, so the reminder banner stays hidden while
+    // the user is looking at it.
+    const viewIdRef = useRef('main')
+    // Latest commit / cancel, for the coordinator entry (a stable object).
+    const actionsRef = useRef({commit: () => {}, cancel: () => {}})
+
+    const entryRef = useRef<FormulaEditEntry | null>(null)
+    if (!entryRef.current) {
+        entryRef.current = {
+            get viewId() {
+                return viewIdRef.current
+            },
+            getEditSheetIdx: () => targetRef.current?.sheetIdx ?? -1,
+            getCellRef: () => {
+                const target = targetRef.current
+                if (!target) return ''
+                const body = `${toA1notation(target.col)}${target.row + 1}`
+                return qualifyReference(body, target.sheetName)
+            },
+            getText: () => textRef.current,
+            insertExternalRef: (srcSheetIdx, data) =>
+                insertPickedRef(srcSheetIdx, data),
+            focus: () => editorRef.current?.focus(),
+            commit: () => actionsRef.current.commit(),
+            cancel: () => actionsRef.current.cancel(),
+        }
+    }
+    const entry = entryRef.current
+
+    // Register while the text is a formula; drop out when it stops being one.
+    const syncRegistration = (text: string) => {
+        const isFormula = !!targetRef.current && text.trim().startsWith('=')
+        if (isFormula && !registeredRef.current) {
+            registeredRef.current = true
+            viewIdRef.current = globalStore.activeViewId
+            formulaEditCoordinator.setActive(entry)
+        } else if (isFormula) {
+            formulaEditCoordinator.notifyChange(entry)
+        } else if (registeredRef.current) {
+            registeredRef.current = false
+            formulaEditCoordinator.clear(entry)
+        }
     }
 
-    const commitFormula = async (value: string) => {
-        if (cancellingRef.current) {
-            cancellingRef.current = false
-            return
+    const beginEdit = () => {
+        if (targetRef.current) return
+        const cell = getFirstCell(selectedData)
+        targetRef.current = {sheetIdx, sheetName, row: cell.y, col: cell.x}
+        textRef.current = formulaText
+        lastPickRef.current = null
+        setIsEditing(true)
+        syncRegistration(formulaText)
+    }
+
+    /** Ends the edit; returns the cell it was for. */
+    const endEdit = () => {
+        const target = targetRef.current
+        targetRef.current = null
+        lastPickRef.current = null
+        if (registeredRef.current) {
+            registeredRef.current = false
+            formulaEditCoordinator.clear(entry)
         }
+        setIsEditing(false)
+        return target
+    }
+
+    useEffect(
+        () => () => {
+            if (registeredRef.current) formulaEditCoordinator.clear(entry)
+        },
+        [entry]
+    )
+
+    function insertPickedRef(srcSheetIdx: number, data: SelectedData) {
+        const target = targetRef.current
+        const editor = editorRef.current
+        const view = editor?.getView()
+        if (!target || !editor || !view) return
+        const body = getReferenceString(data)
+        if (!body) return
+        const ref =
+            srcSheetIdx === target.sheetIdx
+                ? body
+                : qualifyReference(body, dataSvc.getSheetNameByIdx(srcSheetIdx))
+        const last = lastPickRef.current
+        // A selected piece of text is replaced, as in Excel: select a
+        // reference, click a cell, and it is swapped.
+        const {from, to} = last
+            ? {from: last.from, to: last.from + last.text.length}
+            : view.state.selection.main
+        if (last?.text !== ref) {
+            pickingRef.current = true
+            editor.replaceRange(from, to, ref)
+            pickingRef.current = false
+            lastPickRef.current = {from, text: ref}
+        }
+        // The click went to the grid; the keyboard belongs here.
+        editor.focus()
+    }
+
+    const handleEditorChange = (v: string) => {
+        setFormulaText(v)
+        // The editor also reports value updates pushed in from outside;
+        // only text changed during an edit counts.
+        if (!targetRef.current) return
+        textRef.current = v
+        if (!pickingRef.current) lastPickRef.current = null
+        syncRegistration(v)
+    }
+
+    // Selecting the edited cell hands the keyboard back to the view that owns
+    // it (selecting focuses; see Session.setSelection) — the active view,
+    // which may be a pop-out window. Pointing may have taken the view to
+    // another sheet; come back first.
+    const refocusGrid = (target: {
+        sheetIdx: number
+        row: number
+        col: number
+    }) => {
+        if (target.sheetIdx !== sheetIdx) setActiveSheet?.(target.sheetIdx)
+        selectedData$(
+            buildSelectedDataFromCell(target.row, target.col, 'editbar')
+        )
+    }
+
+    /**
+     * `fromBlur`: focus went elsewhere — perhaps to another cell, which keeps
+     * its selection. Otherwise (Enter) the edited cell is selected again.
+     */
+    const commitFormula = async (value: string, fromBlur = false) => {
+        // Escape, or a commit already under way, ended the edit.
+        const target = endEdit()
+        if (!target) return
         // Mirror the previous behavior: don't fire CellInput if the buffer is
         // empty (e.g., user opened the bar but typed nothing).
         if (value !== '') {
@@ -264,43 +403,43 @@ export const EditBarComponent = observer(function EditBarComponent({
             // point of failing fast here is that the rejection is otherwise
             // invisible — the bar would clear and the old value would come
             // back with no explanation.
-            const cell = getFirstCell(selectedData)
+            const {sheetIdx: s, row, col} = target
             const grid = engine.getGrid()
-            if (isCellUserEditableSync(sheetIdx, cell.y, cell.x, grid)) {
+            if (isCellUserEditableSync(s, row, col, grid)) {
                 // Await the write, then re-read so the bar shows the committed
                 // value. The selectedDataContentChanged bump can fire before
                 // the input is applied, which would otherwise leave the bar
                 // displaying the stale (pre-commit) value.
-                await sendCellInput(value)
-                const c = await dataSvc.getCellInfo(sheetIdx, cell.y, cell.x)
+                await ops.inputCell(s, row, col, value)
+                const c = await dataSvc.getCellInfo(s, row, col)
                 if (!isErrorMessage(c)) {
                     setFormulaText(cellToDisplayText(c))
                     setRawValue(c.getText())
                 }
             } else {
-                toast(editRefusedMessage(cell.y, cell.x, grid, t), {
+                toast(editRefusedMessage(row, col, grid, t), {
                     type: 'info',
                 })
             }
         }
-        setIsEditing(false)
-        refocusGrid()
+        if (fromBlur) focusView()
+        else refocusGrid(target)
     }
 
     const cancelEdit = () => {
-        cancellingRef.current = true
-        setIsEditing(false)
-        const selectedCell = getSelectedCellRange(selectedData)
-        if (!selectedCell) {
-            refocusGrid()
-            return
-        }
-        const {startRow: row, startCol: col} = selectedCell
-        dataSvc.getCellInfo(sheetIdx, row, col).then((c) => {
+        const target = endEdit()
+        if (!target) return
+        const {sheetIdx: s, row, col} = target
+        dataSvc.getCellInfo(s, row, col).then((c) => {
             if (isErrorMessage(c)) return
             setFormulaText(cellToDisplayText(c))
         })
-        refocusGrid()
+        refocusGrid(target)
+    }
+
+    actionsRef.current = {
+        commit: () => void commitFormula(textRef.current),
+        cancel: cancelEdit,
     }
 
     // The name box takes an address (`B3`, `A1:C9`), the name of a defined
@@ -435,16 +574,18 @@ export const EditBarComponent = observer(function EditBarComponent({
                     />
                 </Tooltip>
             ) : showFormula ? (
-                <div className={styles.formula}>
+                <div className={styles.formula} onFocus={beginEdit}>
                     <FormulaEditor
                         ref={editorRef}
                         value={formulaText}
-                        onChange={(v) => {
-                            setIsEditing(true)
-                            setFormulaText(v)
+                        onChange={handleEditorChange}
+                        onSubmit={(v) => void commitFormula(v)}
+                        // A formula stays open when focus leaves: the click
+                        // that took it was most likely pointing at a cell.
+                        onBlur={(v) => {
+                            if (!registeredRef.current)
+                                void commitFormula(v, true)
                         }}
-                        onSubmit={() => editorRef.current?.blur()}
-                        onBlur={commitFormula}
                         onCancel={cancelEdit}
                         getDisplayUnits={source.getDisplayUnits}
                         formulaFunctions={source.formulaFunctions}

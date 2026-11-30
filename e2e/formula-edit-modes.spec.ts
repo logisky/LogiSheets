@@ -116,6 +116,25 @@ test.describe('arrow keys while editing a cell @webkit', () => {
         await expect(editorText(page)).toHaveText('=A1+C4')
     })
 
+    test('one Escape cancels', async ({page}) => {
+        await open(page)
+        await goTo(page, 'C3')
+        // A word with nothing to complete used to leave a hidden completion
+        // that ate the first Escape.
+        await type(page, 'abc')
+        await page.keyboard.press('Escape')
+        await expect(inCellEditor(page)).toHaveCount(0)
+        await expect(gridCanvas(page)).toBeFocused()
+        // With a list on screen, the first Escape closes it.
+        await type(page, '=SU')
+        await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(page.locator('.cm-tooltip-autocomplete')).toHaveCount(0)
+        await expect(inCellEditor(page)).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(inCellEditor(page)).toHaveCount(0)
+    })
+
     test('clicking into the text switches to Edit mode', async ({page}) => {
         await open(page)
         await goTo(page, 'C3')
