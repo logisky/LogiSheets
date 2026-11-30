@@ -16,7 +16,7 @@
  * `getDisplayUnits` to fetch token info from the host (e.g. the engine).
  */
 
-import {EditorState, StateEffect, StateField} from '@codemirror/state'
+import {EditorState, Prec, StateEffect, StateField} from '@codemirror/state'
 import {
     EditorView,
     Decoration,
@@ -34,6 +34,7 @@ import {
     CompletionResult,
     Completion,
     acceptCompletion,
+    closeCompletion,
     completionStatus,
 } from '@codemirror/autocomplete'
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands'
@@ -820,6 +821,25 @@ export function createFormulaEditor(
             ])
         }
 
+        // Escape closes a visible completion list, otherwise cancels. Ahead of
+        // the completion keymap, whose Escape also swallows the key while a
+        // completion is merely pending or matched nothing: no list on screen,
+        // yet the first Escape did nothing.
+        const escapeKeymap = Prec.highest(
+            keymap.of([
+                {
+                    key: 'Escape',
+                    run: (v) => {
+                        if (completionStatus(v.state) === 'active') {
+                            return closeCompletion(v)
+                        }
+                        live.onCancel?.()
+                        return true
+                    },
+                },
+            ])
+        )
+
         const customKeymap = keymap.of([
             {
                 // Deleting the opener of an empty pair (e.g. the `(` of an
@@ -877,13 +897,6 @@ export function createFormulaEditor(
                     const value = v.state.doc.toString()
                     if (live.onSubmitAll) live.onSubmitAll(value)
                     else live.onSubmit?.(value, false)
-                    return true
-                },
-            },
-            {
-                key: 'Escape',
-                run: () => {
-                    live.onCancel?.()
                     return true
                 },
             },
@@ -1018,6 +1031,8 @@ export function createFormulaEditor(
             tokenDecorationsField,
             storedTokenUnitsField,
             lastCycledField,
+            // Before autocompletion: same precedence, and earlier wins.
+            escapeKeymap,
             autocompletion({
                 override: [formulaCompletion],
                 activateOnTyping: true,
