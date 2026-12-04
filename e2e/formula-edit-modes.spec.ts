@@ -52,9 +52,59 @@ test.describe('arrow keys while editing a cell @webkit', () => {
         // The next arrow moves the pointed reference on, not the caret.
         await page.keyboard.press('ArrowRight')
         await expect(editorText(page)).toHaveText('=E3')
+        // The selection stays on the edited cell; only the reference
+        // highlight moves. Removing the reference leaves nothing behind.
+        await expect(nameBox(page)).toHaveValue('C3')
+        await page.keyboard.press('Backspace')
+        await page.keyboard.press('Backspace')
+        await expect(editorText(page)).toHaveText('=')
+        await expect(nameBox(page)).toHaveValue('C3')
+        await page.keyboard.press('ArrowRight')
+        await page.keyboard.press('ArrowRight')
+        await expect(editorText(page)).toHaveText('=E3')
         await type(page, '+')
         await page.keyboard.press('ArrowDown')
         await expect(editorText(page)).toHaveText('=E3+C4')
+    })
+
+    test('clicking a cell while pointing leaves the selection put', async ({
+        page,
+    }) => {
+        await open(page)
+        await goTo(page, 'C3')
+        const selector = page.locator('.selector').first()
+        const before = await selector.boundingBox()
+        await type(page, '=')
+        // Well away from C3, so it is another cell and not a double-click.
+        await gridCanvas(page).click({position: {x: 400, y: 260}})
+        await expect(editorText(page)).toHaveText(/^=[A-Z]+\d+$/)
+        await expect(editorText(page)).not.toHaveText('=C3')
+        // Only the reference highlight marks the clicked cell.
+        await expect(nameBox(page)).toHaveValue('C3')
+        expect(await selector.boundingBox()).toEqual(before)
+        await page.keyboard.press('Backspace')
+        await page.keyboard.press('Backspace')
+        await page.keyboard.press('Backspace')
+        await page.keyboard.press('Escape')
+        await expect(inCellEditor(page)).toHaveCount(0)
+        await expect(nameBox(page)).toHaveValue('C3')
+        expect(await selector.boundingBox()).toEqual(before)
+    })
+
+    test('a double-click while pointing still only points', async ({page}) => {
+        await open(page)
+        await goTo(page, 'C3')
+        await type(page, '=')
+        await gridCanvas(page).dblclick({position: {x: 400, y: 260}})
+        await expect(editorText(page)).toHaveText(/^=[A-Z]+\d+$/)
+        // Still the one editor, on C3: the double-click did not open the
+        // clicked cell for editing.
+        await expect(inCellEditor(page)).toHaveCount(1)
+        await expect(nameBox(page)).toHaveValue('C3')
+        await page.keyboard.press('Enter')
+        await expect(inCellEditor(page)).toHaveCount(0)
+        await expect(gridCanvas(page)).toBeFocused()
+        await expect(nameBox(page)).toHaveValue('C4')
     })
 
     test('typing: an arrow away from a reference slot commits and moves', async ({

@@ -17,7 +17,7 @@ import {InvalidFormulaDialog} from '@/components/engine-canvas/InvalidFormulaDia
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
 
 /** Event surface this editor needs — satisfied by both Engine and Session. */
-type EditEventSource = Pick<Session, 'on' | 'off'>
+type EditEventSource = Pick<Session, 'on' | 'off' | 'revealCell'>
 
 export interface InlineCellEditorProps {
     /** Engine (main view) or Session (secondary view) — emits startEdit /
@@ -111,6 +111,7 @@ export function InlineCellEditor({
             formulaFunctions: getFormulaFunctions(),
             inputCell: (s, r, c, t) => latest.current.ops.inputCell(s, r, c, t),
             setSelection: (d) => latest.current.onSelectionChange(d),
+            revealCell: (r, c) => eventSource.revealCell(r, c),
             // Ctrl/⌘+Enter fills the selection through the fill-handle path.
             fill: (s, src, dst) => dataSvc.fill(s, src, dst),
             setViewSheet: (i) => latest.current.setViewSheet(i),

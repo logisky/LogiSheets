@@ -504,6 +504,21 @@ impl<'a> Executor<'a> {
         // whatever marks itself volatile during this run.
         let mut dirty_vertices = dirty_vertices;
         for (sheet_id, cell_id) in std::mem::take(&mut status.dirty_cells_next_round) {
+            // The cell may have been deleted (or lost its formula) since it was
+            // parked. Registering a range for a gone cell leaves one no line
+            // edit can resolve, and the next row/column delete is rejected.
+            let has_formula = status
+                .formula_manager
+                .formulas
+                .contains_key(&(sheet_id, cell_id));
+            if !has_formula
+                || status
+                    .navigator
+                    .fetch_cell_idx(&sheet_id, &cell_id)
+                    .is_err()
+            {
+                continue;
+            }
             let range = match cell_id {
                 CellId::NormalCell(c) => Range::Normal(NormalRange::Single(c)),
                 CellId::BlockCell(b) => Range::Block(BlockRange::Single(b)),

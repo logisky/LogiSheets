@@ -7,7 +7,7 @@ import {
     qualifyReference,
 } from 'logisheets-engine'
 import {Cell, ErrorMessage} from 'logisheets-engine'
-import type {BlockDisplayInfo} from 'logisheets-engine'
+import type {BlockDisplayInfo, FormulaCellRef} from 'logisheets-engine'
 import {fieldAt} from '@/core/permissions/field-editable'
 import {toA1notation, parseA1notation} from 'logisheets-core'
 import {SelectedData, getFirstCell} from 'logisheets-engine'
@@ -33,6 +33,7 @@ import {
 } from 'logisheets-formula-editor'
 import type {FormulaEditEntry} from 'logisheets-formula-editor/inline'
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
+import {InvalidFormulaDialog} from '@/components/engine-canvas/InvalidFormulaDialog'
 import {getFormulaFunctions} from '@/core/snippet'
 import type {DefinedNameInfo} from 'logisheets-engine'
 import {
@@ -86,6 +87,7 @@ export const EditBarComponent = observer(function EditBarComponent({
     const [formulaText, setFormulaText] = useState('')
     const [rawValue, setRawValue] = useState('')
     const [isEditing, setIsEditing] = useState(false)
+    const [invalidOpen, setInvalidOpen] = useState(false)
     const [nameBoxEditing, setNameBoxEditing] = useState(false)
     const [showFormula, setShowFormula] = useState(true)
     // `showValidation` overrides the value/formula toggle when true: the
@@ -125,14 +127,33 @@ export const EditBarComponent = observer(function EditBarComponent({
         // would trigger a recompute.
     }, [selectedData, selectedDataContentChanged, engine])
 
+    // References in the text being edited. The bar has no canvas of its
+    // own: the views highlight them, reading them off the coordinator entry.
+    const cellRefsRef = useRef<readonly FormulaCellRef[]>([])
     // One-call engine binding: getDisplayUnits + the app's function list.
     const source = useMemo(
         () =>
             createEngineFormulaSource(dataSvc, {
                 formulaFunctions: getFormulaFunctions(),
+                onCellRefs: (refs) => {
+                    cellRefsRef.current = refs as readonly FormulaCellRef[]
+                    const e = entryRef.current
+                    if (e && registeredRef.current)
+                        formulaEditCoordinator.notifyChange(e)
+                },
             }),
         [dataSvc]
     )
+    // Any change to the workbook: the selected cell may be among the cells
+    // it touched. Clearing with Delete/Backspace, undo and paste never pass
+    // through an editor, so without this the bar kept a formula the cell no
+    // longer had.
+    const [cellVersion, setCellVersion] = useState(0)
+    useEffect(() => {
+        const bump = () => setCellVersion((v) => v + 1)
+        engine.on('cellChange', bump)
+        return () => engine.off('cellChange', bump)
+    }, [engine])
     useEffect(() => {
         // Mid-edit, pointing at cells moves the selection; the bar keeps
         // showing the formula being written.
@@ -147,7 +168,13 @@ export const EditBarComponent = observer(function EditBarComponent({
                 setFormulaText(cellToDisplayText(c))
                 setRawValue(c.getText())
             })
-    }, [selectedDataContentChanged, dataSvc, sheetIdx, selectedData])
+    }, [
+        selectedDataContentChanged,
+        cellVersion,
+        dataSvc,
+        sheetIdx,
+        selectedData,
+    ])
 
     // Look up the validation formula on the field bound at (sheetIdx, row, col)
     // if any. Returns '' when the cell isn't a block cell, isn't bound, or
@@ -282,6 +309,7 @@ export const EditBarComponent = observer(function EditBarComponent({
             getText: () => textRef.current,
             insertExternalRef: (srcSheetIdx, data) =>
                 insertPickedRef(srcSheetIdx, data),
+            getCellRefs: () => cellRefsRef.current,
             focus: () => editorRef.current?.focus(),
             commit: () => actionsRef.current.commit(),
             cancel: () => actionsRef.current.cancel(),
@@ -306,6 +334,32 @@ export const EditBarComponent = observer(function EditBarComponent({
 
     const beginEdit = () => {
         if (targetRef.current) return
+        // A formula being typed in a cell carries on here, as in Excel, where
+        // the cell and the bar are two views of one edit. Two separate edits
+        // left the in-cell one open behind the bar: Enter committed only what
+        // was typed here, and the open edit kept the grid from taking the
+        // keyboard back.
+        const active = formulaEditCoordinator.getActive()
+        const handed =
+            active && active !== entry && active.handOver
+                ? active.getEditCell?.()
+                : null
+        if (active && handed) {
+            const text = active.getText()
+            targetRef.current = handed
+            active.handOver!()
+            textRef.current = text
+            lastPickRef.current = null
+            setIsEditing(true)
+            const editor = editorRef.current
+            // Already mirrored: keep the caret where the click put it.
+            if (editor && editor.getValue() !== text) {
+                editor.replaceRange(0, editor.getValue().length, text)
+            }
+            setFormulaText(text)
+            syncRegistration(text)
+            return
+        }
         const cell = getFirstCell(selectedData)
         targetRef.current = {sheetIdx, sheetName, row: cell.y, col: cell.x}
         textRef.current = formulaText
@@ -313,6 +367,19 @@ export const EditBarComponent = observer(function EditBarComponent({
         setIsEditing(true)
         syncRegistration(formulaText)
     }
+
+    // While a formula is typed in a cell, show it here too (Excel), and the
+    // cell's own content again once that edit ends.
+    useEffect(
+        () =>
+            formulaEditCoordinator.subscribe(() => {
+                if (targetRef.current) return
+                const active = formulaEditCoordinator.getActive()
+                if (active && active !== entry) setFormulaText(active.getText())
+                else if (!active) setCellVersion((v) => v + 1)
+            }),
+        [entry]
+    )
 
     /** Ends the edit; returns the cell it was for. */
     const endEdit = () => {
@@ -324,7 +391,21 @@ export const EditBarComponent = observer(function EditBarComponent({
             formulaEditCoordinator.clear(entry)
         }
         setIsEditing(false)
+        if (target) releaseCaret()
         return target
+    }
+
+    // Let go of the caret when an edit ends. Focusing the grid alone left the
+    // document's selection inside the bar's editable text, where the desktop
+    // app's WebKit could go on drawing the native caret after Enter.
+    const releaseCaret = () => {
+        const view = editorRef.current?.getView()
+        if (!view) return
+        editorRef.current?.blur()
+        const sel = view.dom.ownerDocument.getSelection()
+        if (sel?.anchorNode && view.contentDOM.contains(sel.anchorNode)) {
+            sel.removeAllRanges()
+        }
     }
 
     useEffect(
@@ -371,26 +452,39 @@ export const EditBarComponent = observer(function EditBarComponent({
         syncRegistration(v)
     }
 
-    // Selecting the edited cell hands the keyboard back to the view that owns
-    // it (selecting focuses; see Session.setSelection) — the active view,
-    // which may be a pop-out window. Pointing may have taken the view to
-    // another sheet; come back first.
-    const refocusGrid = (target: {
-        sheetIdx: number
-        row: number
-        col: number
-    }) => {
+    // Selecting a cell hands the keyboard back to the view that owns it
+    // (selecting focuses; see Session.setSelection) — the active view, which
+    // may be a pop-out window. Pointing may have taken the view to another
+    // sheet; come back first. `step` rows from the edited cell: Enter goes
+    // one down and Shift+Enter one up, as from the in-cell editor (Excel).
+    const refocusGrid = (
+        target: {sheetIdx: number; row: number; col: number},
+        step = 0
+    ) => {
         if (target.sheetIdx !== sheetIdx) setActiveSheet?.(target.sheetIdx)
         selectedData$(
-            buildSelectedDataFromCell(target.row, target.col, 'editbar')
+            buildSelectedDataFromCell(
+                Math.max(0, target.row + step),
+                target.col,
+                'editbar'
+            )
         )
     }
 
     /**
      * `fromBlur`: focus went elsewhere — perhaps to another cell, which keeps
-     * its selection. Otherwise (Enter) the edited cell is selected again.
+     * its selection. Otherwise (Enter) the selection moves `step` rows from
+     * the edited cell.
      */
-    const commitFormula = async (value: string, fromBlur = false) => {
+    const commitFormula = async (value: string, fromBlur = false, step = 0) => {
+        if (!targetRef.current) return
+        // An invalid formula is not written: the edit stays open with the
+        // error, as in the cell. It used to be dropped without a word.
+        const trimmed = value.trim()
+        if (trimmed.startsWith('=') && !(await source.checkFormula(trimmed))) {
+            setInvalidOpen(true)
+            return
+        }
         // Escape, or a commit already under way, ended the edit.
         const target = endEdit()
         if (!target) return
@@ -423,7 +517,7 @@ export const EditBarComponent = observer(function EditBarComponent({
             }
         }
         if (fromBlur) focusView()
-        else refocusGrid(target)
+        else refocusGrid(target, step)
     }
 
     const cancelEdit = () => {
@@ -579,7 +673,9 @@ export const EditBarComponent = observer(function EditBarComponent({
                         ref={editorRef}
                         value={formulaText}
                         onChange={handleEditorChange}
-                        onSubmit={(v) => void commitFormula(v)}
+                        onSubmit={(v, shift) =>
+                            void commitFormula(v, false, shift ? -1 : 1)
+                        }
                         // A formula stays open when focus leaves: the click
                         // that took it was most likely pointing at a cell.
                         onBlur={(v) => {
@@ -646,6 +742,13 @@ export const EditBarComponent = observer(function EditBarComponent({
                     </span>
                 </Tooltip>
             </div>
+            <InvalidFormulaDialog
+                open={invalidOpen}
+                onClose={() => {
+                    setInvalidOpen(false)
+                    editorRef.current?.focus()
+                }}
+            />
         </div>
     )
 })

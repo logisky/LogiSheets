@@ -192,9 +192,10 @@ export interface FormulaEditorProps {
     /**
      * Called when Enter is pressed (without modifier keys) while no
      * autocomplete list is open — Enter accepts the completion instead.
-     * Alt+Enter inserts a newline.
+     * Alt+Enter inserts a newline. `shiftKey` for Shift+Enter, after which
+     * Excel steps up rather than down.
      */
-    onSubmit?: (value: string) => void
+    onSubmit?: (value: string, shiftKey: boolean) => void
     /** Called when Escape is pressed */
     onCancel?: () => void
     /** Function to get display units from backend */

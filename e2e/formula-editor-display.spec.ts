@@ -12,6 +12,7 @@ const gridCanvas = (page: Page) => page.locator('canvas.main-canvas').first()
 const editor = (page: Page) =>
     page.locator('.logisheets-inline-cell-editor .cm-content')
 const signature = (page: Page) => page.locator('.cm-signature-tooltip')
+const completions = (page: Page) => page.locator('.cm-tooltip-autocomplete')
 
 async function startTyping(page: Page, text: string, lang = 'en') {
     await page.goto(`/?lang=${lang}`)
@@ -47,6 +48,55 @@ test.describe('formula editor display @webkit', () => {
         await expect(signature(page).locator('div').first()).toHaveText(
             `IFS(${cond}1, ${value}1, ${cond}2, ${value}2, ...)`
         )
+    })
+
+    test('the hint hides no cell: it fades and clicks go through', async ({
+        page,
+    }) => {
+        await startTyping(page, '=SUM(')
+        await expect(signature(page)).toBeVisible()
+        const shell = signature(page)
+        await expect(shell).toHaveCSS('opacity', '1')
+        const b = (await shell.boundingBox())!
+        const mid = {x: b.x + b.width / 2, y: b.y + b.height / 2}
+        // Over the grid, as it sits just above the edited cell.
+        const g = (await gridCanvas(page).boundingBox())!
+        expect(mid.y).toBeGreaterThan(g.y)
+
+        await page.mouse.move(mid.x, mid.y, {steps: 3})
+        await expect(shell).toHaveCSS('opacity', '0.15')
+        await page.mouse.click(mid.x, mid.y)
+        // The click reached the cell beneath and pointed at it.
+        await expect(editor(page)).toHaveText(/^=SUM\([A-Z]+\d+$/)
+        await page.mouse.move(g.x + 5, g.y + g.height - 5, {steps: 3})
+        await expect(shell).toHaveCSS('opacity', '1')
+    })
+
+    test('picking a function adds () and steps inside', async ({page}) => {
+        await startTyping(page, '=SUMPRO')
+        await expect(completions(page)).toBeVisible()
+        // CodeMirror ignores an accept within 75ms of the list opening.
+        await page.waitForTimeout(150)
+        await page.keyboard.press('Tab')
+        await page.keyboard.type('A1')
+        await expect(editor(page)).toHaveText('=SUMPRODUCT(A1)')
+    })
+
+    test('picking a function before an existing ( renames it only', async ({
+        page,
+    }) => {
+        await startTyping(page, '=(A1)')
+        // F2 makes the arrows move the caret instead of pointing.
+        await page.keyboard.press('F2')
+        await page.keyboard.press('ArrowLeft', {delay: 30})
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+        await page.keyboard.type('SUMPRO', {delay: 30})
+        await expect(completions(page)).toBeVisible()
+        // CodeMirror ignores an accept within 75ms of the list opening.
+        await page.waitForTimeout(150)
+        await page.keyboard.press('Tab')
+        await page.keyboard.type('X')
+        await expect(editor(page)).toHaveText('=SUMPRODUCTX(A1)')
     })
 
     test('a reference written twice gets one color', async ({page}) => {

@@ -36,6 +36,9 @@ class FormulaEditCoordinatorImpl implements FormulaCoordinator {
     // Observable mirror for the reminder component.
     snapshot: FormulaEditSnapshot | null = null
 
+    // Views redrawing the active edit's reference highlights.
+    private _listeners = new Set<() => void>()
+
     constructor() {
         makeObservable(this, {
             snapshot: observableRef,
@@ -48,17 +51,33 @@ class FormulaEditCoordinatorImpl implements FormulaCoordinator {
     setActive(entry: FormulaEditEntry) {
         this._active = entry
         this._sync(entry)
+        this._notify()
     }
 
     clear(entry: FormulaEditEntry) {
         if (this._active === entry) {
             this._active = null
             this.snapshot = null
+            this._notify()
         }
     }
 
     notifyChange(entry: FormulaEditEntry) {
-        if (this._active === entry) this._sync(entry)
+        if (this._active === entry) {
+            this._sync(entry)
+            this._notify()
+        }
+    }
+
+    subscribe(listener: () => void) {
+        this._listeners.add(listener)
+        return () => {
+            this._listeners.delete(listener)
+        }
+    }
+
+    private _notify() {
+        for (const l of this._listeners) l()
     }
 
     private _sync(entry: FormulaEditEntry) {
