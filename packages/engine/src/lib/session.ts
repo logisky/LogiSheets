@@ -220,8 +220,13 @@ export class Session {
                 showSheetTabs: options.showSheetTabs ?? true,
                 showScrollbars: options.showScrollbars ?? true,
                 getIsEditingFormula: options.getIsEditingFormula,
-                onSelectedDataChange: (data: SelectedData) => {
-                    this._selectedData = data
+                onSelectedDataChange: (
+                    data: SelectedData,
+                    pointing?: boolean
+                ) => {
+                    // A pointed cell is a reference for the formula being
+                    // edited, not a selection; listeners still hear of it.
+                    if (!pointing) this._selectedData = data
                     this._emit('selectionChange', data)
                 },
                 onActiveSheetChange: (sheet: number) => {
@@ -524,6 +529,18 @@ export class Session {
         // find bar moves the selection as the user types into it.
         if (mounted && typeof mounted.focusGrid === 'function') {
             mounted.focusGrid(true)
+        }
+    }
+
+    /**
+     * Scroll a cell into view, leaving the selection where it is. Pointing at
+     * cells for a formula uses it: the selection stays on the edited cell
+     * (Excel), only the reference highlight moves.
+     */
+    revealCell(row: number, col: number): void {
+        const mounted = this._mountedComponent as any
+        if (mounted && typeof mounted.revealCell === 'function') {
+            void mounted.revealCell(row, col)
         }
     }
 

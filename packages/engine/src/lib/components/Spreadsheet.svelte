@@ -108,8 +108,12 @@ let isDragging = false; // True while user is drag-selecting
         showSheetTabs?: boolean
         /** Show scrollbars */
         showScrollbars?: boolean
-        /** Callback when selection changes */
-        onSelectedDataChange?: (data: SelectedData) => void
+        /**
+         * Callback when selection changes. `pointing`: a cell clicked while a
+         * formula is being edited, a reference for the formula; the
+         * selection itself stays where it was.
+         */
+        onSelectedDataChange?: (data: SelectedData, pointing?: boolean) => void
         /** Callback when active sheet changes */
         onActiveSheetChange?: (sheet: number) => void
         /** Callback when grid updates */
@@ -1425,7 +1429,11 @@ let isDragging = false; // True while user is drag-selecting
         lastClickRow = row
         lastClickCol = col
 
-        if (isDoubleClick && onStartEdit && dataService) {
+        // While a formula is being edited a second click on a cell still
+        // only points (Excel). Opening that cell for editing left two edits
+        // open: Enter went to the new one, and the formula's kept the grid
+        // from taking the keyboard back.
+        if (isDoubleClick && !isEditingFormula && onStartEdit && dataService) {
             // Double-click to start editing with current content
             const sheetIdx = activeSheet
             const cellInfo = await dataService.getCellInfo(sheetIdx, row, col)
@@ -1444,7 +1452,7 @@ let isDragging = false; // True while user is drag-selecting
         // Shift+click extends the current selection from its anchor instead of
         // starting a new one (Excel / Sheets). No drag is started: the user is
         // adjusting an existing range, not sweeping a new one.
-        if (e.shiftKey && extensionCorners()) {
+        if (!isEditingFormula && e.shiftKey && extensionCorners()) {
             const corners = extensionCorners()!
             applyExtendedSelection(corners.anchor, {row, col})
             return
@@ -1453,6 +1461,23 @@ let isDragging = false; // True while user is drag-selecting
         startCell = matchedCell
         endCell = undefined
         isDragging = true
+
+        // While a formula is being edited the click points: the range goes to
+        // the editor as a reference and the selection stays on the edited
+        // cell, as in Excel. Moving it left a selector behind on a cell whose
+        // reference was then deleted.
+        const select = (
+            d: SelectedData,
+            anchor: {row: number; col: number},
+            focus: {row: number; col: number}
+        ) => {
+            if (!isEditingFormula) {
+                selectedData = d
+                selAnchor = anchor
+                selFocus = focus
+            }
+            onSelectedDataChange?.(d, isEditingFormula)
+        }
 
         // `match()` expands a click inside a merged cell to the whole merge
         // span (coordinate.endRow/endCol > start). Select the full span so the
@@ -1470,11 +1495,8 @@ let isDragging = false; // True while user is drag-selecting
             mEndCol,
             'none'
         )
-        selectedData = data
-        onSelectedDataChange?.(data)
         // The click seeds both extension corners; a drag below moves the focus.
-        selAnchor = {row: mRow, col: mCol}
-        selFocus = {row: mRow, col: mCol}
+        select(data, {row: mRow, col: mCol}, {row: mRow, col: mCol})
 
         const stopAutoScroll = () => {
             if (dragScrollInterval) {
@@ -1483,7 +1505,12 @@ let isDragging = false; // True while user is drag-selecting
             }
         };
 
-        const startAutoScroll = (scrollX: number, scrollY: number) => {
+        // Which way the drag scrolls, per axis: -1, 0 or 1. Read on every
+        // tick, so moving from one edge to another changes direction.
+        let scrollX = 0;
+        let scrollY = 0;
+
+        const startAutoScroll = () => {
             if (dragScrollInterval) return; // Already scrolling
 
             // On the host window: a pop-out's drag must not stall when the
@@ -1527,10 +1554,7 @@ let isDragging = false; // True while user is drag-selecting
                                 const { startRow: sr, startCol: sc } = startCell.coordinate;
                                 const { endRow: er, endCol: ec } = endCell.coordinate;
                                 const d = buildSelectedDataFromCellRange(sr, sc, er, ec, 'none');
-                                selectedData = d;
-                                onSelectedDataChange?.(d);
-                                selAnchor = {row: sr, col: sc};
-                                selFocus = {row: er, col: ec};
+                                select(d, {row: sr, col: sc}, {row: er, col: ec});
                             }
                         }
                     }
@@ -1548,40 +1572,33 @@ let isDragging = false; // True while user is drag-selecting
             const relX = mme.clientX - r.left;
             const relY = mme.clientY - r.top;
 
-            // Check if mouse is in edge zone
-            let scrollX = 0;
-            let scrollY = 0;
-
+            // Near an edge the drag scrolls, but only where there is room: at
+            // the top of the sheet the top edge is just row 1, which a drag
+            // used to be unable to select (likewise column A).
+            scrollY = 0;
+            scrollX = 0;
             if (relY > r.height - AUTO_SCROLL_THRESHOLD) {
-                scrollY = 1; // Scroll down
-            } else if (relY < AUTO_SCROLL_THRESHOLD) {
-                scrollY = -1; // Scroll up
+                scrollY = 1;
+            } else if (relY < AUTO_SCROLL_THRESHOLD && anchorY > 0) {
+                scrollY = -1;
             }
-
             if (relX > r.width - AUTO_SCROLL_THRESHOLD) {
-                scrollX = 1; // Scroll right
-            } else if (relX < AUTO_SCROLL_THRESHOLD) {
-                scrollX = -1; // Scroll left
+                scrollX = 1;
+            } else if (relX < AUTO_SCROLL_THRESHOLD && anchorX > 0) {
+                scrollX = -1;
             }
+            if (scrollX !== 0 || scrollY !== 0) startAutoScroll();
+            else stopAutoScroll();
 
-            if (scrollX !== 0 || scrollY !== 0) {
-                // In edge zone - start auto-scroll, don't update selection here
-                startAutoScroll(scrollX, scrollY);
-            } else {
-                // Not in edge zone - stop auto-scroll, update selection normally
-                stopAutoScroll();
-
-                const cell = match(relX, relY, anchorX, anchorY, grid);
-                if (!cell || !startCell) return;
-                endCell = cell;
-                const { startRow: sr, startCol: sc } = startCell.coordinate;
-                const { endRow: er, endCol: ec } = endCell.coordinate;
-                const d = buildSelectedDataFromCellRange(sr, sc, er, ec, 'none');
-                selectedData = d;
-                onSelectedDataChange?.(d);
-                selAnchor = {row: sr, col: sc};
-                selFocus = {row: er, col: ec};
-            }
+            // The selection follows the pointer, edge or not; a scroll tick
+            // extends it further once the view has moved.
+            const cell = match(relX, relY, anchorX, anchorY, grid);
+            if (!cell || !startCell) return;
+            endCell = cell;
+            const { startRow: sr, startCol: sc } = startCell.coordinate;
+            const { endRow: er, endCol: ec } = endCell.coordinate;
+            const d = buildSelectedDataFromCellRange(sr, sc, er, ec, 'none');
+            select(d, {row: sr, col: sc}, {row: er, col: ec});
         };
 
         const handleMouseUp = () => {
@@ -2835,6 +2852,11 @@ let isDragging = false; // True while user is drag-selecting
 
     export function getDataService(): DataService | null {
         return dataService
+    }
+
+    /** Scroll a cell into view without selecting it (formula point mode). */
+    export async function revealCell(row: number, col: number) {
+        await scrollToCell(row, col)
     }
 
     /** Scroll to make a specific cell visible */

@@ -77,6 +77,25 @@ export interface FormulaEditEntry {
     getText(): string
     /** Insert a reference for a selection made in `sourceSheetIdx`. */
     insertExternalRef(sourceSheetIdx: number, data: SelectedData): void
+    /**
+     * The references in the live text, for views to highlight. An edit with
+     * no canvas of its own (the formula bar) relies on this to be seen; call
+     * `notifyChange` when they change.
+     */
+    getCellRefs?(): readonly FormulaCellRef[]
+    /** The cell the edit writes to. */
+    getEditCell?(): {
+        sheetIdx: number
+        sheetName: string
+        row: number
+        col: number
+    } | null
+    /**
+     * Give the edit up to another editor that carries it on (the formula bar,
+     * clicked mid-edit, as in Excel): close without committing and without
+     * taking focus. The taker reads `getText` and `getEditCell` first.
+     */
+    handOver?(): void
     /** Refocus the editor (e.g. after a sheet tab grabbed focus) so Enter
      *  keeps committing. */
     focus(): void
@@ -102,6 +121,11 @@ export interface FormulaCoordinator {
     isFormulaEditing(): boolean
     /** Notify that the active entry's live text changed (for the reminder). */
     notifyChange?(entry: FormulaEditEntry): void
+    /**
+     * Hear of every setActive / clear / notifyChange. Views use it to redraw
+     * the active edit's reference highlights. Returns the unsubscribe.
+     */
+    subscribe?(listener: () => void): () => void
 }
 
 export interface InlineCellEditorOptions {
@@ -135,6 +159,13 @@ export interface InlineCellEditorOptions {
     ) => unknown
     /** Move the view's selection (e.g. after committing). */
     setSelection: (data: SelectedData) => void
+    /**
+     * Scroll a cell into view without selecting it. Arrows in point mode use
+     * it: the selection stays on the edited cell, as in Excel, and only the
+     * reference highlight moves. Without it a pointed cell past the edge of
+     * the view is not scrolled to.
+     */
+    revealCell?: (row: number, col: number) => void
     /**
      * Fill `dst` from `src` the way the fill handle does: formula references
      * shift per cell, a single value is copied. Ctrl/⌘+Enter uses it to put
@@ -257,6 +288,7 @@ export function createInlineCellEditor(
         getSheetName,
         inputCell,
         setSelection,
+        revealCell,
         fill,
         setViewSheet,
         coordinator,
@@ -299,6 +331,8 @@ export function createInlineCellEditor(
         onCellRefs: (refs) => {
             cellRefs = refs as readonly FormulaCellRef[]
             renderHighlights()
+            // Other views draw them too, from the coordinator.
+            if (registered) coordinator?.notifyChange?.(coordinatorEntry)
         },
     })
 
@@ -316,11 +350,35 @@ export function createInlineCellEditor(
         highlightEls.length = 0
     }
 
+    /**
+     * The references to highlight: this view's own edit's, or else those of
+     * the active edit in another view or in the formula bar, so pointing
+     * from anywhere shows on every canvas.
+     */
+    function shownRefs(): readonly FormulaCellRef[] {
+        let refs: readonly FormulaCellRef[]
+        let editSheet: number
+        if (editing && ctx) {
+            refs = cellRefs
+            editSheet = ctx.sheetIdx
+        } else {
+            const active = coordinator?.getActive()
+            if (!active?.getCellRefs) return []
+            refs = active.getCellRefs()
+            editSheet = active.getEditSheetIdx()
+        }
+        // A reference without a sheet means the edited cell's sheet; on any
+        // other sheet only the qualified ones belong.
+        return getViewSheetIdx() === editSheet
+            ? refs
+            : refs.filter((r) => r.sheet1 !== undefined)
+    }
+
     function renderHighlights() {
         clearHighlights()
         if (!grid) return
         const rects = getReferenceHighlightRects(
-            cellRefs,
+            shownRefs(),
             grid,
             getSheetName(),
             {
@@ -330,6 +388,7 @@ export function createInlineCellEditor(
         )
         for (const r of rects) {
             const el = document.createElement('div')
+            el.className = 'logisheets-ref-highlight'
             el.style.cssText = `position:absolute;pointer-events:none;opacity:0.3;z-index:0;left:${
                 r.x
             }px;top:${r.y}px;width:${r.width}px;height:${
@@ -418,6 +477,9 @@ export function createInlineCellEditor(
         return editorHandle.getCursorPosition() === startPos + text.length
     }
 
+    // Point moves in flight, run in order; see movePoint.
+    let pointMoves: Promise<void> = Promise.resolve()
+
     /**
      * Default point-mode arrow handling: move the pointed cell one step (or to
      * the data boundary with Ctrl) and insert its reference — the keyboard
@@ -429,7 +491,12 @@ export function createInlineCellEditor(
         mod: {ctrl: boolean; shift: boolean}
     ): boolean {
         if (!ctx || !isEditingFormula()) return false
-        void applyPointMove(dir, mod.ctrl)
+        // One after another: each move starts from the cell the previous one
+        // reached, which a quick second press (or key repeat) would otherwise
+        // read before the engine answered, and so lose.
+        pointMoves = pointMoves
+            .then(() => applyPointMove(dir, mod.ctrl))
+            .catch(() => {})
         return true
     }
 
@@ -455,9 +522,14 @@ export function createInlineCellEditor(
         if (!resp || isErrorMessage(resp)) return
         const {x: col, y: row} = resp as {x: number; y: number}
         pointCell = {row, col}
-        const data = buildSelectedDataFromCell(row, col, 'none')
-        applySelectionAsRef(sheetIdx, data)
-        setSelection(data)
+        // The selection stays on the edited cell; the reference highlight
+        // marks the pointed one. Moving the selector here left it behind on a
+        // cell whose reference Backspace had already removed.
+        applySelectionAsRef(
+            sheetIdx,
+            buildSelectedDataFromCell(row, col, 'none')
+        )
+        revealCell?.(row, col)
         onContentChanged?.()
     }
 
@@ -475,6 +547,17 @@ export function createInlineCellEditor(
         },
         getText: () => editorText,
         insertExternalRef: (srcIdx, data) => applySelectionAsRef(srcIdx, data),
+        getCellRefs: () => cellRefs,
+        getEditCell: () =>
+            ctx
+                ? {
+                      sheetIdx: ctx.sheetIdx,
+                      sheetName: ctx.sheetName,
+                      row: ctx.row,
+                      col: ctx.col,
+                  }
+                : null,
+        handOver: () => finishEditing(),
         focus: () => editorHandle?.focus(),
         commit: () => commitEdit(editorText, true),
         cancel: () => cancelEdit(),
@@ -712,6 +795,11 @@ export function createInlineCellEditor(
         // Defer one microtask so the dblclick's 2nd mousedown doesn't blur the
         // freshly-opened editor (matches the app's prior behavior).
         await Promise.resolve()
+        // A formula edit elsewhere (another view, the formula bar) is still
+        // open: one edit at a time, or Enter commits the wrong one and the
+        // open formula keeps the grid from taking the keyboard back.
+        const active = coordinator?.getActive()
+        if (active && active !== coordinatorEntry) return
         // An older engine sends no mode; `edit` (arrows move the caret) is the
         // mode that cannot commit or rewrite anything by surprise.
         startEditing(data.row, data.col, data.initialText, data.mode ?? 'edit')
@@ -730,13 +818,13 @@ export function createInlineCellEditor(
             return
         }
         // Another view owns an active formula edit and this view has nothing of
-        // its own open: feed it the ref (cross-session point mode) while still
-        // moving this view's own selection for visual feedback. Don't commit.
+        // its own open: feed it the ref (cross-session point mode). The
+        // selection stays put, as in Excel; the ref's highlight is the
+        // feedback. Don't commit.
         if (!editing) {
             const active = coordinator?.getActive()
             if (active && active !== coordinatorEntry) {
                 active.insertExternalRef(getViewSheetIdx(), data)
-                setSelection(data)
                 onContentChanged?.()
                 return
             }
@@ -757,6 +845,7 @@ export function createInlineCellEditor(
     eventSource.on('startEdit', onStartEdit)
     eventSource.on('selectionChange', onSelectionChange)
     eventSource.on('invalidFormula', onInvalid)
+    const unsubscribe = coordinator?.subscribe?.(renderHighlights)
 
     return {
         setGrid(next: Grid | null) {
@@ -790,6 +879,7 @@ export function createInlineCellEditor(
             eventSource.off('startEdit', onStartEdit)
             eventSource.off('selectionChange', onSelectionChange)
             eventSource.off('invalidFormula', onInvalid)
+            unsubscribe?.()
             finishEditing()
         },
     }

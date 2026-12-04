@@ -242,7 +242,7 @@ function createSignatureTooltip(
     const dom = document.createElement('div')
     dom.className = 'cm-signature-tooltip'
     dom.style.cssText =
-        'padding: 6px 10px; background: #fff; border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-size: 13px; max-width: 400px;'
+        'padding: 6px 10px; background: #fff; border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-size: 13px; max-width: 400px; pointer-events: none;'
 
     const actualArgIndex = argIndex < 0 ? 0 : argIndex
     const {params: paramStrs, argDefs} = expandSignatureParams(
@@ -295,6 +295,44 @@ function createSignatureTooltip(
     }
 
     return dom
+}
+
+/** Where the pointer last was, per document; see `clickThroughFade`. */
+const lastPointer = new WeakMap<Document, {x: number; y: number}>()
+
+/**
+ * The signature hint sits right above the caret, over the cells a formula
+ * most often points at. Let it hide nothing: clicks go through to the grid,
+ * and it fades while the pointer is over it. Nothing in it is clickable.
+ */
+function clickThroughFade(dom: HTMLElement) {
+    const doc = dom.ownerDocument
+    const fade = (x: number, y: number) => {
+        const r = dom.getBoundingClientRect()
+        const over = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+        dom.style.opacity = over ? '0.15' : ''
+    }
+    // On the document, not the hint: with pointer-events off it hears nothing.
+    // Capture, so a grid that stops a drag's mousemove cannot hide it.
+    const onMove = (e: MouseEvent) => {
+        lastPointer.set(doc, {x: e.clientX, y: e.clientY})
+        fade(e.clientX, e.clientY)
+    }
+    return {
+        dom,
+        mount() {
+            // CodeMirror makes `dom` itself the tooltip box; its parent is
+            // shared by every tooltip, the completion list included.
+            dom.style.transition = 'opacity 120ms'
+            // A hint rebuilt under a still pointer starts faded too.
+            const p = lastPointer.get(doc)
+            if (p) fade(p.x, p.y)
+            doc.addEventListener('mousemove', onMove, true)
+        },
+        destroy() {
+            doc.removeEventListener('mousemove', onMove, true)
+        },
+    }
 }
 
 // CSS class decorations for different token types
@@ -751,6 +789,15 @@ export function createFormulaEditor(
                     detail: '()',
                     info: func.description,
                     apply: (v, _completion, from, to) => {
+                        // Renaming a call that already has its `(`: swap the
+                        // name only, no second pair and no caret jump.
+                        if (v.state.sliceDoc(to, to + 1) === '(') {
+                            v.dispatch({
+                                changes: {from, to, insert: func.name},
+                                selection: {anchor: from + func.name.length},
+                            })
+                            return
+                        }
                         const insertText = `${func.name}()`
                         v.dispatch({
                             changes: {from, to, insert: insertText},
@@ -1084,9 +1131,10 @@ export function createFormulaEditor(
                             above: true,
                             strictSide: true,
                             arrow: false,
-                            create: () => ({
-                                dom: createSignatureTooltip(func, ctx.argIndex),
-                            }),
+                            create: () =>
+                                clickThroughFade(
+                                    createSignatureTooltip(func, ctx.argIndex)
+                                ),
                         },
                     ]
                 },

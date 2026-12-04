@@ -42,7 +42,7 @@ export interface SpreadsheetProps {
     config?: Partial<EngineConfig>
     showSheetTabs?: boolean
     showScrollbars?: boolean
-    onSelectedDataChange?: (data: SelectedData) => void
+    onSelectedDataChange?: (data: SelectedData, pointing?: boolean) => void
     onActiveSheetChange?: (sheet: number) => void
     onGridChange?: (grid: Grid | null) => void
     onSheetsChange?: (sheets: readonly SheetInfo[]) => void

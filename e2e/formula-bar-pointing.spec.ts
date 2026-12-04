@@ -43,6 +43,17 @@ async function cellAt(page: Page, pos: {x: number; y: number}) {
     return ref
 }
 
+/**
+ * Is the document's selection still inside the bar's text? Focus moving to
+ * the grid left it there, and the desktop app's WebKit could keep drawing the
+ * caret from it.
+ */
+const selectionInBar = (page: Page) =>
+    bar(page).evaluate((el) => {
+        const n = el.ownerDocument.getSelection()?.anchorNode
+        return !!n && el.contains(n)
+    })
+
 async function goTo(page: Page, ref: string) {
     await nameBox(page).fill(ref)
     await nameBox(page).press('Enter')
@@ -60,21 +71,127 @@ test.describe('formula bar @webkit', () => {
         await goTo(page, 'C3')
         await bar(page).click()
         await page.keyboard.type('=')
+        const selector = page.locator('.selector').first()
+        const before = await selector.boundingBox()
         await gridCanvas(page).click({position: FIRST})
         await expect(bar(page)).toHaveText(`=${first}`)
         // A second click swaps the reference rather than adding one.
         await gridCanvas(page).click({position: SECOND})
         await expect(bar(page)).toHaveText(`=${second}`)
+        // The selection stays on the edited cell, as in Excel.
+        await expect(nameBox(page)).toHaveValue('C3')
+        expect(await selector.boundingBox()).toEqual(before)
         // The keyboard is still in the bar.
         await page.keyboard.type('+1')
         await expect(bar(page)).toHaveText(`=${second}+1`)
         await page.keyboard.press('Enter')
 
-        // Back on the edited cell, which holds the formula.
-        await expect(nameBox(page)).toHaveValue('C3')
+        // One down from the edited cell, as Enter in the cell itself goes;
+        // the edited cell holds the formula.
+        await expect(nameBox(page)).toHaveValue('C4')
+        await goTo(page, 'C3')
         await expect(bar(page)).toHaveText(`=${second} + 1`)
         await goTo(page, second)
         await expect(bar(page)).toHaveText('')
+    })
+
+    test('a pointed cell is highlighted, and Enter hands the keyboard back', async ({
+        page,
+    }) => {
+        const highlights = page.locator('.logisheets-ref-highlight')
+        await open(page)
+        const first = await cellAt(page, FIRST)
+        await goTo(page, 'C3')
+        await bar(page).click()
+        await page.keyboard.type('=')
+        await gridCanvas(page).click({position: FIRST})
+        await expect(bar(page)).toHaveText(`=${first}`)
+        // The bar has no canvas; the view draws its references, as it does
+        // for its own in-cell editor.
+        await expect(highlights).toHaveCount(1)
+        await page.keyboard.type('+C3')
+        await expect(highlights).toHaveCount(2)
+        await page.keyboard.press('Enter')
+        await expect(highlights).toHaveCount(0)
+        await expect(bar(page)).not.toBeFocused()
+        await expect(gridCanvas(page)).toBeFocused()
+    })
+
+    test('a formula begun in the cell carries on in the bar', async ({
+        page,
+    }) => {
+        const inCell = page.locator('.logisheets-inline-cell-editor')
+        await open(page)
+        const first = await cellAt(page, FIRST)
+        await goTo(page, 'C3')
+        await gridCanvas(page).focus()
+        await page.keyboard.type('=1+', {delay: 30})
+        await expect(inCell).toBeVisible()
+        // One edit, two views of it (Excel).
+        await expect(bar(page)).toHaveText('=1+')
+        await bar(page).click()
+        // The bar took the edit over; the cell's editor used to stay open
+        // behind it, and kept the grid from taking the keyboard back.
+        await expect(inCell).toHaveCount(0)
+        await page.keyboard.press('End')
+        await gridCanvas(page).click({position: FIRST})
+        await expect(bar(page)).toHaveText(`=1+${first}`)
+        await page.keyboard.press('Enter')
+        await expect(bar(page)).not.toBeFocused()
+        await expect(gridCanvas(page)).toBeFocused()
+        await expect(nameBox(page)).toHaveValue('C4')
+        await goTo(page, 'C3')
+        await expect(bar(page)).toHaveText(`=1 + ${first}`)
+    })
+
+    test('a double-click while pointing still only points', async ({page}) => {
+        const inCell = page.locator('.logisheets-inline-cell-editor')
+        await open(page)
+        const first = await cellAt(page, FIRST)
+        await goTo(page, 'C3')
+        await bar(page).click()
+        await page.keyboard.type('=')
+        // It used to open that cell's own editor: a second edit, which took
+        // Enter, while the bar's kept the grid from taking the keyboard back.
+        await gridCanvas(page).dblclick({position: FIRST})
+        await expect(bar(page)).toHaveText(`=${first}`)
+        await expect(inCell).toHaveCount(0)
+        await page.keyboard.press('Enter')
+        await expect(gridCanvas(page)).toBeFocused()
+        await expect(nameBox(page)).toHaveValue('C4')
+        await goTo(page, 'C3')
+        await expect(bar(page)).toHaveText(`=${first}`)
+    })
+
+    test('an invalid formula stays open with the error', async ({page}) => {
+        await open(page)
+        await goTo(page, 'C3')
+        await bar(page).click()
+        await page.keyboard.type('=1+')
+        await page.keyboard.press('Enter')
+        // It used to be dropped without a word.
+        const dialog = page.getByRole('dialog')
+        await expect(dialog).toBeVisible()
+        await dialog.getByRole('button').click()
+        await expect(dialog).toHaveCount(0)
+        await expect(bar(page)).toBeFocused()
+        await expect(bar(page)).toHaveText('=1+')
+        await page.keyboard.type('2')
+        await page.keyboard.press('Enter')
+        await expect(nameBox(page)).toHaveValue('C4')
+        await goTo(page, 'C3')
+        await expect(bar(page)).toHaveText('=1 + 2')
+    })
+
+    test('Shift+Enter commits and steps up', async ({page}) => {
+        await open(page)
+        await goTo(page, 'C3')
+        await bar(page).click()
+        await page.keyboard.type('7')
+        await page.keyboard.press('Shift+Enter')
+        await expect(nameBox(page)).toHaveValue('C2')
+        await goTo(page, 'C3')
+        await expect(bar(page)).toHaveText('7')
     })
 
     test('Escape drops a formula built by pointing', async ({page}) => {
@@ -100,6 +217,7 @@ test.describe('formula bar @webkit', () => {
                 // No caret left in the bar: the grid has the keyboard.
                 await expect(bar(page)).not.toBeFocused()
                 await expect(gridCanvas(page)).toBeFocused()
+                expect(await selectionInBar(page)).toBe(false)
             }
         })
     }

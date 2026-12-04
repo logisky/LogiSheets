@@ -307,6 +307,11 @@ export class Engine {
         this.getDefaultSession().setSelection(selection)
     }
 
+    /** Scroll the default view to a cell; see `Session.revealCell`. */
+    revealCell(row: number, col: number): void {
+        this._defaultSession?.revealCell(row, col)
+    }
+
     /** Give the default view's canvas the keyboard; see `Session.focus`. */
     focus(): void {
         this._defaultSession?.focus()
