@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte'
+    import { onMount, untrack } from 'svelte'
     import type { Grid, CellLayout, EngineConfig, ZoomOrigin } from '$types/index'
     import { DEFAULT_ENGINE_CONFIG } from '$types/index'
     import type { SelectedData, SheetInfo, Transaction, EditPayload, StyleUpdateType, ChartInfo, UpdateChart, UpdateChartEx } from 'logisheets-web'
@@ -745,6 +745,7 @@ let isDragging = false; // True while user is drag-selecting
                 doc.hasFocus() &&
                 !!active &&
                 (active === canvasEl ||
+                    active === keySinkEl ||
                     (scope.contains(active) &&
                         !!active.closest('[data-grid-input]')))
         }
@@ -771,7 +772,7 @@ let isDragging = false; // True while user is drag-selecting
     })
 
     /**
-     * Give this view's canvas the keyboard, so the selection the user sees is
+     * Give this view's key sink the keyboard, so the selection the user sees is
      * where their typing goes. Declines while a formula is being edited
      * (clicking cells points into it). `bySelecting` is focus taken because
      * the selection moved: that also yields to an element marked
@@ -786,10 +787,11 @@ let isDragging = false; // True while user is drag-selecting
             bySelecting &&
             active &&
             active !== canvasEl &&
+            active !== keySinkEl &&
             active.closest('[data-keeps-focus]')
         )
             return
-        canvasEl.focus({ preventScroll: true })
+        focusKeySink()
     }
 
     async function initializeAsync() {
@@ -1167,24 +1169,21 @@ let isDragging = false; // True while user is drag-selecting
         }
         prevSelectedData = selectedData
 
-        // Check if selection is outside visible area
+        // Scroll it in if it is off screen. Untracked: the visibility check
+        // reads the scroll position, which must not re-run this effect.
         const { startRow, startCol } = sel.d
-        const firstCol = grid.columns[0]?.idx ?? 0
-        const lastCol = grid.columns[grid.columns.length - 1]?.idx ?? firstCol
-        const firstRow = grid.rows[0]?.idx ?? 0
-        const lastRow = grid.rows[grid.rows.length - 1]?.idx ?? firstRow
-
-        const needsJump = startRow < firstRow || startRow > lastRow ||
-                         startCol < firstCol || startCol > lastCol
-
-        if (needsJump) {
-            // Calculate new anchor position to show the selected cell
-            scrollToCell(startRow, startCol)
-        }
+        untrack(() => scrollToCell(startRow, startCol))
     })
 
     async function scrollToCell(row: number, col: number) {
         if (!dataService) return
+        // Once a grid is drawn, ask what is ON SCREEN: the rendered grid runs
+        // past the viewport, so "inside grid.rows" is not "visible" — a cell
+        // a few rows above the view read as visible and never scrolled in.
+        if (grid && canvasEl) {
+            await ensureCellVisible(row, col, {v: 'top', h: 'left'})
+            return
+        }
 
         // Estimate position - we need to calculate based on row/col
         // For now, use a simple approach: render at approximate position
@@ -1396,7 +1395,7 @@ let isDragging = false; // True while user is drag-selecting
         // Don't steal focus from formula editor
         const isEditingFormula = getIsEditingFormula?.() ?? false
         if (!isEditingFormula) {
-            canvasEl.focus({ preventScroll: true })
+            focusKeySink()
         }
 
         const rect = canvasEl.getBoundingClientRect()
@@ -2261,7 +2260,8 @@ let isDragging = false; // True while user is drag-selecting
             await ensureCellVisible(target.y, target.x, alignFor(direction))
             return
         }
-        await goToCell(target.y, target.x)
+        selectSingleCell(target.y, target.x)
+        await ensureCellVisible(target.y, target.x, alignFor(direction))
     }
 
     /**
@@ -2376,6 +2376,47 @@ let isDragging = false; // True while user is drag-selecting
                     : cellInfo.getText()
         }
         onStartEdit(row, col, initialText, 'edit')
+    }
+
+    // ========================================================================
+    // Key sink: the element that holds the grid's keyboard focus
+    // ========================================================================
+
+    // The grid takes its keys through a hidden textarea at the selected cell,
+    // not the canvas: an input method (Chinese, Japanese, …) only composes in
+    // an editable element. On a focused canvas the first key of a pinyin
+    // syllable arrived as a plain letter, opened the editor with it, and the
+    // IME woke only for the keys after. Here the IME composes in the sink,
+    // shown over the cell while it does, and the committed text opens the
+    // editor. The canvas stays focusable and hands focus straight over.
+    let keySinkEl: HTMLTextAreaElement | null = $state(null)
+    let composing = $state(false)
+
+    function focusKeySink() {
+        ;(keySinkEl ?? canvasEl)?.focus({ preventScroll: true })
+    }
+
+    function onKeySinkKeyDown(e: KeyboardEvent) {
+        // Keys that belong to an IME composition, including the one that
+        // starts it (keyCode 229, which WebKit sends without isComposing).
+        if (e.isComposing || e.keyCode === 229) return
+        onKeyDown(e)
+    }
+
+    function onKeySinkCompositionEnd(e: CompositionEvent) {
+        composing = false
+        const text = e.data || keySinkEl?.value || ''
+        if (keySinkEl) keySinkEl.value = ''
+        if (!text || !onStartEdit) return
+        const sel = getSelectedCellRange(selectedData)
+        if (!sel) return
+        onStartEdit(sel.startRow, sel.startCol, text, 'enter')
+    }
+
+    function onKeySinkInput() {
+        // Text outside a composition is never typed here (printable keys
+        // start the editor and are prevented); drop whatever slipped in.
+        if (!composing && keySinkEl) keySinkEl.value = ''
     }
 
     async function onKeyDown(e: KeyboardEvent) {
@@ -2960,9 +3001,27 @@ let isDragging = false; // True while user is drag-selecting
                 oncontextmenu={handleCanvasContextMenu}
                 onwheel={onWheel}
                 onkeydown={onKeyDown}
+                onfocus={() => keySinkEl?.focus({ preventScroll: true })}
             >
                 Your browser does not support canvas.
             </canvas>
+
+            <!-- Keyboard focus and IME composition (see focusKeySink) -->
+            <textarea
+                bind:this={keySinkEl}
+                class="grid-key-sink"
+                class:composing
+                aria-label="Grid"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                tabindex="-1"
+                style="left: {selector?.x ?? LeftTop.width}px; top: {selector?.y ?? LeftTop.height}px; min-width: {selector?.width ?? 0}px; height: {selector?.height ?? 20}px;"
+                onkeydown={onKeySinkKeyDown}
+                oncompositionstart={() => (composing = true)}
+                oncompositionend={onKeySinkCompositionEnd}
+                oninput={onKeySinkInput}
+            ></textarea>
 
             <!-- Selection indicator -->
             {#if selector}
@@ -3341,6 +3400,36 @@ let isDragging = false; // True while user is drag-selecting
         display: block;
         z-index: 0;
         outline: none;
+    }
+
+    /* Invisible until an IME composes in it; then it shows the composition
+       over the selected cell, where the editor will open with the result. */
+    .grid-key-sink {
+        position: absolute;
+        width: 1px;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0 3px;
+        border: 0;
+        outline: none;
+        resize: none;
+        overflow: hidden;
+        white-space: pre;
+        opacity: 0;
+        pointer-events: none;
+        z-index: 0;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        color: #111;
+        background: #fff;
+        caret-color: transparent;
+    }
+    .grid-key-sink.composing {
+        width: auto;
+        field-sizing: content;
+        opacity: 1;
+        z-index: 5;
+        border: 2px solid #1a73e8;
+        caret-color: auto;
     }
 
     .main-canvas.over-link {

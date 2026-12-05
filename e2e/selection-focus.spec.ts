@@ -21,9 +21,10 @@ const selector = (page: Page) => page.locator('.selector').first()
 const nameBox = (page: Page) => page.getByRole('combobox', {name: 'Name box'})
 const inCellEditor = (page: Page) =>
     page.locator('.logisheets-inline-cell-editor')
+/** The grid holds the keyboard: its key sink (an IME-ready textarea). */
 const canvasFocused = (page: Page) =>
     page.evaluate(() =>
-        document.activeElement?.classList.contains('main-canvas')
+        document.activeElement?.classList.contains('grid-key-sink')
     )
 
 async function open(page: Page) {

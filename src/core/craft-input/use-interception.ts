@@ -165,7 +165,13 @@ export function useCraftInputInterception(
         const onKey = (e: Event) => {
             if (!hasActiveCraftInputHandler()) return
             const canvas = getCanvas()
-            if (!canvas || e.target !== canvas) return
+            // The grid's keys arrive at its key sink (a hidden textarea that
+            // lets an IME compose), or at the canvas if it has focus itself.
+            const target = e.target as Element | null
+            const fromGrid =
+                target === canvas ||
+                !!target?.classList?.contains('grid-key-sink')
+            if (!canvas || !fromGrid) return
             const evt = buildKey(
                 e.type as CraftCanvasEventType,
                 e as KeyboardEvent

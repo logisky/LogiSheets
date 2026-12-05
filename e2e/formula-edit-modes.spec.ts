@@ -10,6 +10,8 @@ import {test, expect, type Page} from '@playwright/test'
  */
 
 const gridCanvas = (page: Page) => page.locator('canvas.main-canvas').first()
+/** What holds the grid's keyboard focus: a hidden textarea an IME can use. */
+const gridKeys = (page: Page) => page.locator('.grid-key-sink').first()
 const inCellEditor = (page: Page) =>
     page.locator('.logisheets-inline-cell-editor')
 const editorText = (page: Page) => inCellEditor(page).locator('.cm-content')
@@ -103,7 +105,7 @@ test.describe('arrow keys while editing a cell @webkit', () => {
         await expect(nameBox(page)).toHaveValue('C3')
         await page.keyboard.press('Enter')
         await expect(inCellEditor(page)).toHaveCount(0)
-        await expect(gridCanvas(page)).toBeFocused()
+        await expect(gridKeys(page)).toBeFocused()
         await expect(nameBox(page)).toHaveValue('C4')
     })
 
@@ -174,7 +176,7 @@ test.describe('arrow keys while editing a cell @webkit', () => {
         await type(page, 'abc')
         await page.keyboard.press('Escape')
         await expect(inCellEditor(page)).toHaveCount(0)
-        await expect(gridCanvas(page)).toBeFocused()
+        await expect(gridKeys(page)).toBeFocused()
         // With a list on screen, the first Escape closes it.
         await type(page, '=SU')
         await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible()
