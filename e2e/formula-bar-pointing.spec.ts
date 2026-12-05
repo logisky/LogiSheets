@@ -9,6 +9,8 @@ import {test, expect, type Page} from '@playwright/test'
  */
 
 const gridCanvas = (page: Page) => page.locator('canvas.main-canvas').first()
+/** What holds the grid's keyboard focus: a hidden textarea an IME can use. */
+const gridKeys = (page: Page) => page.locator('.grid-key-sink').first()
 const nameBox = (page: Page) => page.getByRole('combobox', {name: 'Name box'})
 // The formula bar's editor sits next to the name box.
 const bar = (page: Page) =>
@@ -114,7 +116,7 @@ test.describe('formula bar @webkit', () => {
         await page.keyboard.press('Enter')
         await expect(highlights).toHaveCount(0)
         await expect(bar(page)).not.toBeFocused()
-        await expect(gridCanvas(page)).toBeFocused()
+        await expect(gridKeys(page)).toBeFocused()
     })
 
     test('a formula begun in the cell carries on in the bar', async ({
@@ -138,7 +140,7 @@ test.describe('formula bar @webkit', () => {
         await expect(bar(page)).toHaveText(`=1+${first}`)
         await page.keyboard.press('Enter')
         await expect(bar(page)).not.toBeFocused()
-        await expect(gridCanvas(page)).toBeFocused()
+        await expect(gridKeys(page)).toBeFocused()
         await expect(nameBox(page)).toHaveValue('C4')
         await goTo(page, 'C3')
         await expect(bar(page)).toHaveText(`=1 + ${first}`)
@@ -157,7 +159,7 @@ test.describe('formula bar @webkit', () => {
         await expect(bar(page)).toHaveText(`=${first}`)
         await expect(inCell).toHaveCount(0)
         await page.keyboard.press('Enter')
-        await expect(gridCanvas(page)).toBeFocused()
+        await expect(gridKeys(page)).toBeFocused()
         await expect(nameBox(page)).toHaveValue('C4')
         await goTo(page, 'C3')
         await expect(bar(page)).toHaveText(`=${first}`)
@@ -216,7 +218,7 @@ test.describe('formula bar @webkit', () => {
                 await page.keyboard.press(key)
                 // No caret left in the bar: the grid has the keyboard.
                 await expect(bar(page)).not.toBeFocused()
-                await expect(gridCanvas(page)).toBeFocused()
+                await expect(gridKeys(page)).toBeFocused()
                 expect(await selectionInBar(page)).toBe(false)
             }
         })
