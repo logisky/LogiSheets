@@ -890,3 +890,47 @@ fn every_rule_shape_survives_save_and_reload() {
         failures.join("\n  ")
     );
 }
+
+/// A whole-column BLOCKREFSB reads every row, in row order, by the key cell
+/// it already enumerated.
+///
+/// It used to resolve each row by looking its key text up again, which
+/// re-enumerated every key per row — with the text-id reverse lookup that was
+/// then a linear scan, a 400-row `unique` field took a minute per keystroke.
+/// This pins the result of the rewritten path: same values, same order.
+#[test]
+fn blockrefs_column_reads_each_row_in_order() {
+    let mut wb = fresh_block_with_data(vec![None, None], vec![None, None]);
+    // Rows are k0=5, k1=10, k2=15.
+    ok(
+        &mut wb,
+        vec![
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 10,
+                col: 5,
+                content: "=SUM(BLOCKREFSB(0,1,\"*\",\"value\"))".into(),
+            }),
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 11,
+                col: 5,
+                content: "=INDEX(BLOCKREFSB(0,1,\"*\",\"value\"),3)".into(),
+            }),
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 12,
+                col: 5,
+                content: "=COUNTIF(BLOCKREFSB(0,1,\"*\",\"key\"),\"k*\")".into(),
+            }),
+        ],
+    );
+    let ws = wb.get_sheet_by_idx(0).unwrap();
+    let num = |r: usize| match ws.get_value(r, 5).unwrap() {
+        Value::Number(n) => n,
+        other => panic!("row {r}: expected a number, got {other:?}"),
+    };
+    assert_eq!(num(10), 30.0);
+    assert_eq!(num(11), 15.0, "third row of the column is the third record");
+    assert_eq!(num(12), 3.0);
+}

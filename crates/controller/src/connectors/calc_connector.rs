@@ -826,6 +826,19 @@ impl<'a> BlockRefTrait for CalcConnector<'a> {
             })
     }
 
+    fn resolve_by_key_cell(
+        &self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+        key_cell: BlockCellId,
+        field: &String,
+    ) -> Option<(SheetId, BlockCellId)> {
+        let cell_id = self
+            .block_schema_manager
+            .partially_resolve_by_block(sheet_id, block_id, key_cell, field)?;
+        Some((sheet_id, cell_id))
+    }
+
     fn resolve_by_block_field_id(
         &self,
         sheet_id: SheetId,

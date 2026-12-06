@@ -269,6 +269,16 @@ pub mod tests_utils {
             unreachable!()
         }
 
+        fn resolve_by_key_cell(
+            &self,
+            _sheet_id: SheetId,
+            _block_id: logisheets_base::BlockId,
+            _key_cell: BlockCellId,
+            _field: &String,
+        ) -> Option<(SheetId, logisheets_base::BlockCellId)> {
+            unreachable!()
+        }
+
         fn resolve_by_block_field_id(
             &self,
             _sheet_id: SheetId,

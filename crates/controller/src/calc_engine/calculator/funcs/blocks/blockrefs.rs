@@ -31,10 +31,13 @@ where
         None => return CalcVertex::from_error(ast::Error::Value),
     };
 
+    // Each key arrives with its own key-cell id; rows are resolved by that id
+    // below rather than by looking the key text up again (see
+    // `resolve_by_key_cell`).
     let keys = fetcher
         .get_all_keys_by_block(sheet_id, block_id)
         .into_iter()
-        .map(|(t, _, _)| t);
+        .map(|(t, sid, id)| (t, (sid, id)));
     let fields = fetcher
         .get_all_fields_by_block(sheet_id, block_id)
         .into_iter();
@@ -45,7 +48,9 @@ where
         fields,
         key_condition_str,
         field_condition_str,
-        |fetcher, key, field| fetcher.resolve_by_block(sheet_id, block_id, key, field),
+        |fetcher, &(sid, key_cell), field| {
+            fetcher.resolve_by_key_cell(sid, block_id, key_cell, field)
+        },
     )
 }
 
@@ -68,11 +73,16 @@ pub(crate) fn calc_matrix<C, IKeys, IFields, F>(
 ) -> CalcVertex
 where
     C: Connector,
-    IKeys: Iterator<Item = String>,
+    IKeys: Iterator<
+        Item = (
+            String,
+            (logisheets_base::SheetId, logisheets_base::BlockCellId),
+        ),
+    >,
     IFields: Iterator<Item = String>,
     F: Fn(
         &mut C,
-        &String,
+        &(logisheets_base::SheetId, logisheets_base::BlockCellId),
         &String,
     ) -> Option<(logisheets_base::SheetId, logisheets_base::BlockCellId)>,
 {
@@ -83,7 +93,7 @@ where
     }
     let key_condition = key_condition.unwrap();
     let key_values = keys
-        .filter(|key| match_condition(&key_condition, &Value::Text(key.clone())))
+        .filter(|(key, _)| match_condition(&key_condition, &Value::Text(key.clone())))
         .collect::<Vec<_>>();
 
     let field_condition = parse_condition(&field_condition_str)
@@ -97,10 +107,10 @@ where
         .collect::<Vec<_>>();
 
     let mut result = vec![];
-    for key in key_values.into_iter() {
+    for (_, row) in key_values.into_iter() {
         let mut values = vec![];
         for f in field_values.iter() {
-            let v = resolve(fetcher, &key, f);
+            let v = resolve(fetcher, &row, f);
             if let Some((sheet_id, cell_id)) = v {
                 let value = fetcher.get_block_cell_value(sheet_id, cell_id);
                 if let Some(value) = value {
