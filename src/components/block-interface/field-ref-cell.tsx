@@ -6,6 +6,12 @@ import {useEngine, useOps} from '@/core/engine/provider'
 import {BlockCellProps, valueToDisplayString} from './cell'
 import {blockEditBus} from './edit-bus'
 import {useEditable} from '@/core/permissions/use-editable'
+import {
+    CheckingOptions,
+    ViolatingOption,
+    partitionOptions,
+    useOptionViolations,
+} from './option-verdicts'
 
 // Renders a dropdown whose options are pulled at edit time from another
 // block's field. The referenced field is guaranteed unique by the composer
@@ -74,6 +80,14 @@ export const FieldRefCell = (props: BlockCellProps) => {
             cancelled = true
         }
     }, [isEditing, targetSheetId, targetBlockId, targetFieldName])
+
+    const violating = useOptionViolations(
+        isEditing,
+        sheetIdx,
+        rowIdx,
+        colIdx,
+        options
+    )
 
     if (t.type !== 'fieldRef') {
         return null
@@ -169,12 +183,23 @@ export const FieldRefCell = (props: BlockCellProps) => {
                         <MenuItem disabled value="">
                             <em>{tr('block.common.noValuesYet')}</em>
                         </MenuItem>
+                    ) : violating === null ? (
+                        <CheckingOptions />
                     ) : (
-                        options.map((opt) => (
-                            <MenuItem key={opt} value={opt}>
-                                {opt}
-                            </MenuItem>
-                        ))
+                        partitionOptions(options, (o) => o, violating).map(
+                            (opt) => (
+                                <MenuItem key={opt} value={opt}>
+                                    {violating.has(opt) ? (
+                                        <ViolatingOption
+                                            label={opt}
+                                            reason={fieldInfo.description}
+                                        />
+                                    ) : (
+                                        opt
+                                    )}
+                                </MenuItem>
+                            )
+                        )
                     )}
                 </Select>
             ) : (
