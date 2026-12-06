@@ -1,0 +1,76 @@
+# A criterion that is an ARRAY makes COUNTIF/SUMIF/AVERAGEIF and the *IFS family
+# answer once per element, returning an array the shape of the criterion. That
+# array is for an enclosing SUMPRODUCT/SUM/MAX to consume — a cell does not
+# spill, so an array stored straight into a cell is #VALUE!.
+#
+# Before this, any non-scalar criterion was #VALUE!, which broke the standard
+# set-membership join below.
+
+# Posts and who holds them.
+INPUT A1 cashier
+INPUT B1 Zhang
+INPUT A2 accountant
+INPUT B2 Li
+INPUT A3 auditor
+INPUT B3 Wang
+INPUT A4 keeper
+INPUT B4 Zhao
+
+# Conflicting pairs, stored once (the check reads both directions).
+INPUT D1 cashier
+INPUT E1 accountant
+INPUT D2 accountant
+INPUT E2 auditor
+
+# The idiom: does any post a person holds conflict with `cashier`?
+INPUT G1 =SUMPRODUCT((B1:B4="Li")*(COUNTIFS(D1:D2,"cashier",E1:E2,A1:A4)+COUNTIFS(E1:E2,"cashier",D1:D2,A1:A4)))
+CHECKNUM G1 1
+INPUT G2 =SUMPRODUCT((B1:B4="Wang")*(COUNTIFS(D1:D2,"cashier",E1:E2,A1:A4)+COUNTIFS(E1:E2,"cashier",D1:D2,A1:A4)))
+CHECKNUM G2 0
+INPUT G3 =SUMPRODUCT((B1:B4="Wang")*(COUNTIFS(D1:D2,"accountant",E1:E2,A1:A4)+COUNTIFS(E1:E2,"accountant",D1:D2,A1:A4)))
+CHECKNUM G3 1
+
+# Per-element counts, summed: cashier appears once in D, accountant once, the
+# other two not at all.
+INPUT G4 =SUM(COUNTIF(D1:D2,A1:A4))
+CHECKNUM G4 2
+INPUT G5 =MAX(COUNTIF(D1:E2,A1:A4))
+CHECKNUM G5 2
+
+# An array constant works the same as a range.
+INPUT G6 =SUM(COUNTIF(A1:A4,{"cashier","keeper","nobody"}))
+CHECKNUM G6 2
+
+# SUMIF / SUMIFS / AVERAGEIF with an array criterion.
+INPUT H1 1
+INPUT H2 2
+INPUT H3 3
+INPUT H4 4
+INPUT G7 =SUM(SUMIF(A1:A4,{"cashier","auditor"},H1:H4))
+CHECKNUM G7 4
+INPUT G8 =SUM(SUMIFS(H1:H4,A1:A4,{"cashier","keeper"},B1:B4,"Zha*"))
+CHECKNUM G8 5
+INPUT G9 =SUM(AVERAGEIF(A1:A4,{"accountant","keeper"},H1:H4))
+CHECKNUM G9 6
+
+# Two array criteria pair up element by element.
+INPUT G10 =SUM(COUNTIFS(A1:A4,{"cashier","auditor"},B1:B4,{"Zhang","Zhao"}))
+CHECKNUM G10 1
+
+# A one-wide array repeats along the other's length (a row × a column gives a
+# 2×2 grid of answers); past the end of a longer array is #N/A.
+INPUT G11 =SUM(COUNTIFS(A1:A4,{"cashier";"auditor"},B1:B4,{"Zhang","Wang"}))
+CHECKNUM G11 2
+INPUT G12 =SUM(COUNTIFS(A1:A4,{"cashier","auditor","keeper"},B1:B4,{"Zhang","Wang"}))
+CHECKERR G12 #N/A
+
+# Stored directly in a cell, an array result does not spill.
+INPUT G13 =COUNTIF(D1:D2,A1:A4)
+CHECKERR G13 #VALUE!
+
+# A criterion that is a one-cell range still collapses to one number, and a
+# plain scalar criterion is untouched.
+INPUT G14 =COUNTIF(A1:A4,A2:A2)
+CHECKNUM G14 1
+INPUT G15 =COUNTIFS(A1:A4,A3)
+CHECKNUM G15 1

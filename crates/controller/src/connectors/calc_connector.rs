@@ -39,6 +39,7 @@ use crate::{
     workbook::sheet_info_manager::SheetInfoManager,
 };
 
+use crate::calc_engine::connector::BlockRangeKey;
 use crate::errors::Result;
 
 #[allow(unused)]
@@ -67,6 +68,11 @@ pub struct CalcConnector<'a> {
 
     pub dirty_cells_in_next_run: &'a mut imbl::HashSet<(SheetId, CellId)>,
     pub calc_cells: &'a mut HashSet<(SheetId, CellId)>,
+    /// `BLOCKREFS` results built during this pass (see
+    /// `Connector::cached_block_range`). A connector lives for one pass, so
+    /// this never outlives the state it was built from; within the pass,
+    /// `set_cell_value` drops a block's entries whenever it writes into it.
+    pub block_range_cache: HashMap<BlockRangeKey, MatrixValue<Value>>,
 }
 
 impl<'a> GetCurrAddrTrait for CalcConnector<'a> {
@@ -440,6 +446,14 @@ impl<'a> Connector for CalcConnector<'a> {
             .map_err(|e| e.into())
     }
 
+    fn cached_block_range(&self, key: &BlockRangeKey) -> Option<MatrixValue<Value>> {
+        self.block_range_cache.get(key).cloned()
+    }
+
+    fn cache_block_range(&mut self, key: BlockRangeKey, matrix: MatrixValue<Value>) {
+        self.block_range_cache.insert(key, matrix);
+    }
+
     fn commit_calc_values(&mut self, vertex: (SheetId, CellId), result: CalcValue) {
         self.calc_cells.insert(vertex);
 
@@ -691,6 +705,12 @@ impl<'a> CalcConnector<'a> {
     }
 
     fn set_cell_value(&mut self, sheet_id: SheetId, cell_id: CellId, value: CellValue) {
+        if let CellId::BlockCell(b) = cell_id {
+            if !self.block_range_cache.is_empty() {
+                self.block_range_cache
+                    .retain(|(s, blk, _, _), _| !(*s == sheet_id && *blk == b.block_id));
+            }
+        }
         let sheet = self.container.get_sheet_container_mut(sheet_id);
         if let Some(c) = sheet.cells.get_mut(&cell_id) {
             c.value = value
@@ -802,6 +822,32 @@ impl<'a> BlockRefTrait for CalcConnector<'a> {
             .collect()
     }
 
+    fn get_all_key_cells_by_block(
+        &self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+    ) -> Vec<(SheetId, BlockCellId)> {
+        let Some(bp) = self.navigator.get_block_place(&sheet_id, &block_id).ok() else {
+            return vec![];
+        };
+        let Some(ids) = self
+            .block_schema_manager
+            .get_all_key_cell_ids_by_block(sheet_id, block_id, bp)
+        else {
+            return vec![];
+        };
+        // Same rows as `get_all_keys_by_block`: a key cell with no stored
+        // value has no entry in the container and is skipped there too.
+        ids.into_iter()
+            .filter(|id| {
+                self.container
+                    .get_cell(sheet_id, &CellId::BlockCell(*id))
+                    .is_some()
+            })
+            .map(|id| (sheet_id, id))
+            .collect()
+    }
+
     fn get_all_fields_by_block(&self, sheet_id: SheetId, block_id: BlockId) -> Vec<String> {
         self.block_schema_manager
             .get_all_fields_by_block(sheet_id, block_id)
@@ -824,6 +870,19 @@ impl<'a> BlockRefTrait for CalcConnector<'a> {
                     .partially_resolve_by_block(sid, block_id, id, field)?;
                 Some((sid, cell_id))
             })
+    }
+
+    fn resolve_by_key_cell(
+        &self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+        key_cell: BlockCellId,
+        field: &String,
+    ) -> Option<(SheetId, BlockCellId)> {
+        let cell_id = self
+            .block_schema_manager
+            .partially_resolve_by_block(sheet_id, block_id, key_cell, field)?;
+        Some((sheet_id, cell_id))
     }
 
     fn resolve_by_block_field_id(

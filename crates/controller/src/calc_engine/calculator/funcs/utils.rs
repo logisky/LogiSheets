@@ -251,6 +251,14 @@ pub mod tests_utils {
             unreachable!()
         }
 
+        fn get_all_key_cells_by_block(
+            &self,
+            _sheet_id: SheetId,
+            _block_id: logisheets_base::BlockId,
+        ) -> Vec<(SheetId, BlockCellId)> {
+            unreachable!()
+        }
+
         fn get_all_fields_by_block(
             &self,
             _sheet_id: SheetId,
@@ -264,6 +272,16 @@ pub mod tests_utils {
             _sheet_id: SheetId,
             _block_id: logisheets_base::BlockId,
             _key: &String,
+            _field: &String,
+        ) -> Option<(SheetId, logisheets_base::BlockCellId)> {
+            unreachable!()
+        }
+
+        fn resolve_by_key_cell(
+            &self,
+            _sheet_id: SheetId,
+            _block_id: logisheets_base::BlockId,
+            _key_cell: BlockCellId,
             _field: &String,
         ) -> Option<(SheetId, logisheets_base::BlockCellId)> {
             unreachable!()

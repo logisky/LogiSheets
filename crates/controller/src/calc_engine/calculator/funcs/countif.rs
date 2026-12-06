@@ -1,3 +1,4 @@
+use super::array_criteria::broadcast_criteria;
 use super::condition::{
     Condition, LogicalCondition, Op, get_condition_value, match_condition, parse_condition,
 };
@@ -7,6 +8,13 @@ use logisheets_parser::ast;
 use super::{CalcValue, CalcVertex, Value};
 
 pub fn calc<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
+    broadcast_criteria(args, fetcher, |i| i == 1, calc_scalar)
+}
+
+fn calc_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
@@ -36,9 +44,11 @@ where
 fn count_if_calc_value(cond: &Condition, value: CalcValue) -> u32 {
     match value {
         CalcValue::Scalar(v) => count_if_value(cond, &v),
-        CalcValue::Range(r) => r
-            .into_iter()
-            .fold(0, |prev, this| prev + count_if_value(&cond, &this)),
+        CalcValue::Range(r) => {
+            let mut n = 0;
+            r.for_each_ref(|v| n += count_if_value(cond, v));
+            n
+        }
         CalcValue::Cube(c) => c
             .into_iter()
             .fold(0, |prev, this| prev + count_if_value(&cond, &this)),

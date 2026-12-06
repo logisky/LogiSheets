@@ -1319,6 +1319,7 @@
             "apply": "应用",
             "loading": "加载中…",
             "noValuesYet": "暂无可选值",
+            "optionViolates": "不符合本列规则，仍可选择",
             "unnamed": "未命名",
             "none": "无",
             "ok": "确定",

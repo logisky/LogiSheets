@@ -1,9 +1,15 @@
-import {useState} from 'react'
+import {useMemo, useState} from 'react'
 import {Box, Select, MenuItem} from '@mui/material'
 import {useEngine, useOps} from '@/core/engine/provider'
 import {BlockCellProps, valueToString} from './cell'
 import {blockEditBus} from './edit-bus'
 import {useEditable} from '@/core/permissions/use-editable'
+import {
+    CheckingOptions,
+    ViolatingOption,
+    partitionOptions,
+    useOptionViolations,
+} from './option-verdicts'
 
 export const EnumCell = (props: BlockCellProps) => {
     const {x, y, width, height, value, fieldInfo, sheetIdx, rowIdx, colIdx} =
@@ -13,6 +19,25 @@ export const EnumCell = (props: BlockCellProps) => {
     const BLOCK_MANAGER = engine.getBlockManager()
     const ops = useOps()
     const [isEditing, setIsEditing] = useState(false)
+
+    // Variant ids, memoised on their joined value: the verdict hook re-runs
+    // whenever its option list changes identity, and a fresh `map` per render
+    // would make that every render.
+    const setId = fieldInfo.type.type === 'enum' ? fieldInfo.type.id : ''
+    const idsKey = (BLOCK_MANAGER.enumSetManager.get(setId)?.variants ?? [])
+        .map((v) => v.id)
+        .join('\u0000')
+    const variantIds = useMemo(
+        () => (idsKey === '' ? [] : idsKey.split('\u0000')),
+        [idsKey]
+    )
+    const violating = useOptionViolations(
+        isEditing,
+        sheetIdx,
+        rowIdx,
+        colIdx,
+        variantIds
+    )
 
     // Only handle enum type
     if (fieldInfo.type.type !== 'enum') {
@@ -126,28 +151,43 @@ export const EnumCell = (props: BlockCellProps) => {
                         },
                     }}
                 >
-                    {enumInfo?.variants.map((variant) => (
-                        <MenuItem key={variant.id} value={variant.id}>
-                            <Box
-                                sx={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 0.75,
-                                }}
-                            >
-                                <Box
-                                    sx={{
-                                        width: 8,
-                                        height: 8,
-                                        borderRadius: '50%',
-                                        bgcolor: variant.color,
-                                        flexShrink: 0,
-                                    }}
-                                />
-                                {variant.value}
-                            </Box>
-                        </MenuItem>
-                    ))}
+                    {violating === null ? (
+                        <CheckingOptions />
+                    ) : (
+                        partitionOptions(
+                            enumInfo?.variants ?? [],
+                            (v) => v.id,
+                            violating
+                        ).map((variant) => (
+                            <MenuItem key={variant.id} value={variant.id}>
+                                {violating.has(variant.id) ? (
+                                    <ViolatingOption
+                                        label={variant.value}
+                                        reason={fieldInfo.description}
+                                    />
+                                ) : (
+                                    <Box
+                                        sx={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 0.75,
+                                        }}
+                                    >
+                                        <Box
+                                            sx={{
+                                                width: 8,
+                                                height: 8,
+                                                borderRadius: '50%',
+                                                bgcolor: variant.color,
+                                                flexShrink: 0,
+                                            }}
+                                        />
+                                        {variant.value}
+                                    </Box>
+                                )}
+                            </MenuItem>
+                        ))
+                    )}
                 </Select>
             ) : (
                 <Box

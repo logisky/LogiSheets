@@ -890,3 +890,118 @@ fn every_rule_shape_survives_save_and_reload() {
         failures.join("\n  ")
     );
 }
+
+/// A whole-column BLOCKREFSB reads every row, in row order, by the key cell
+/// it already enumerated.
+///
+/// It used to resolve each row by looking its key text up again, which
+/// re-enumerated every key per row — with the text-id reverse lookup that was
+/// then a linear scan, a 400-row `unique` field took a minute per keystroke.
+/// This pins the result of the rewritten path: same values, same order.
+#[test]
+fn blockrefs_column_reads_each_row_in_order() {
+    let mut wb = fresh_block_with_data(vec![None, None], vec![None, None]);
+    // Rows are k0=5, k1=10, k2=15.
+    ok(
+        &mut wb,
+        vec![
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 10,
+                col: 5,
+                content: "=SUM(BLOCKREFSB(0,1,\"*\",\"value\"))".into(),
+            }),
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 11,
+                col: 5,
+                content: "=INDEX(BLOCKREFSB(0,1,\"*\",\"value\"),3)".into(),
+            }),
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 12,
+                col: 5,
+                content: "=COUNTIF(BLOCKREFSB(0,1,\"*\",\"key\"),\"k*\")".into(),
+            }),
+        ],
+    );
+    let ws = wb.get_sheet_by_idx(0).unwrap();
+    let num = |r: usize| match ws.get_value(r, 5).unwrap() {
+        Value::Number(n) => n,
+        other => panic!("row {r}: expected a number, got {other:?}"),
+    };
+    assert_eq!(num(10), 30.0);
+    assert_eq!(num(11), 15.0, "third row of the column is the third record");
+    assert_eq!(num(12), 3.0);
+}
+
+/// A BLOCKREFS column cached within one calculation pass must not outlive a
+/// write into its block during that same pass.
+///
+/// The engine caches each `BLOCKREFS(…)` result for the length of a pass (n
+/// per-row rules over one column used to rebuild it n times). In topological
+/// order every reader runs after the block cells it reads, so the cache only
+/// goes stale inside a CYCLE, where the same cells are rewritten iteration
+/// after iteration. Here a computed field reads an outside cell that reads the
+/// field's own column: each iteration adds one until it reaches 10. A cache
+/// that kept the first iteration's column would stop the climb at 1.
+#[test]
+fn cached_blockrefs_column_is_dropped_when_a_cycle_rewrites_the_block() {
+    let mut wb = Workbook::default();
+    let input = |row: usize, col: usize, v: &str| {
+        EditPayload::BlockInput(BlockInput {
+            sheet_idx: 0,
+            block_id: 1,
+            row,
+            col,
+            input: v.into(),
+        })
+    };
+    ok(
+        &mut wb,
+        vec![
+            EditPayload::CreateBlock(CreateBlock {
+                sheet_idx: 0,
+                id: 1,
+                master_row: 0,
+                master_col: 0,
+                row_cnt: 2,
+                col_cnt: 2,
+                owner: None,
+                modify_policy: None,
+                permissions: None,
+                description: None,
+                analyzes: None,
+                pivot: None,
+            }),
+            input(0, 0, "a"),
+            input(1, 0, "b"),
+            EditPayload::BindFormSchema(BindFormSchema {
+                sheet_idx: 0,
+                block_id: 1,
+                ref_name: "T".into(),
+                field_from: 0,
+                key_idx: 0,
+                fields: vec![
+                    SchemaFieldSpec::new("key", "r0"),
+                    SchemaFieldSpec::new("acc", "r1")
+                        .with_value_formula(Some("=IF($F$11<10,$F$11+1,$F$11)".into())),
+                ],
+                row: true,
+                header_idx: None,
+                unique_together: None,
+            }),
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 10,
+                col: 5,
+                content: "=MAX(BLOCKREFSB(0,1,\"*\",\"acc\"))".into(),
+            }),
+        ],
+    );
+    let top = wb.get_sheet_by_idx(0).unwrap().get_value(10, 5).unwrap();
+    assert!(
+        matches!(top, Value::Number(n) if (n - 10.0).abs() < 1e-9),
+        "the cycle climbs to 10; got {top:?}"
+    );
+}

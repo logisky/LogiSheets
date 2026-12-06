@@ -1319,6 +1319,7 @@
             "apply": "Apply",
             "loading": "Loading…",
             "noValuesYet": "No values yet",
+            "optionViolates": "Breaks this column's rule — you can still pick it",
             "unnamed": "Unnamed",
             "none": "None",
             "ok": "OK",
