@@ -3,6 +3,7 @@ mod macros;
 mod address;
 mod aggregate;
 mod and;
+mod array_criteria;
 mod asyncs;
 mod average;
 mod bits;

@@ -1,3 +1,4 @@
+use super::array_criteria::broadcast_criteria;
 use super::condition::{
     Condition, LogicalCondition, Op, get_condition_value, match_condition, parse_condition,
 };
@@ -11,12 +12,26 @@ pub fn calc_sumif<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
+    broadcast_criteria(args, fetcher, |i| i == 1, calc_sumif_scalar)
+}
+
+fn calc_sumif_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
     let sum_func = |a: f64, b: f64| -> f64 { a + b };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
     calc_if(args, fetcher, &result, &sum_func)
 }
 
 pub fn calc_averageif<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
+    broadcast_criteria(args, fetcher, |i| i == 1, calc_averageif_scalar)
+}
+
+fn calc_averageif_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
@@ -35,12 +50,31 @@ pub fn calc_sumifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
+    broadcast_criteria(args, fetcher, |i| i >= 2 && i % 2 == 0, calc_sumifs_scalar)
+}
+
+fn calc_sumifs_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
     let sum_func = |a: f64, b: f64| -> f64 { a + b };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
     calc_ifs(args, fetcher, &result, &sum_func)
 }
 
 pub fn calc_averageifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
+    broadcast_criteria(
+        args,
+        fetcher,
+        |i| i >= 2 && i % 2 == 0,
+        calc_averageifs_scalar,
+    )
+}
+
+fn calc_averageifs_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
@@ -59,6 +93,13 @@ pub fn calc_maxifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
+    broadcast_criteria(args, fetcher, |i| i >= 2 && i % 2 == 0, calc_maxifs_scalar)
+}
+
+fn calc_maxifs_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
     let sum_func = |a: f64, b: f64| -> f64 { if a > b { a } else { b } };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
     calc_ifs(args, fetcher, &result, &sum_func)
@@ -68,12 +109,26 @@ pub fn calc_minifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
+    broadcast_criteria(args, fetcher, |i| i >= 2 && i % 2 == 0, calc_minifs_scalar)
+}
+
+fn calc_minifs_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
     let sum_func = |a: f64, b: f64| -> f64 { if a > b { b } else { a } };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
     calc_ifs(args, fetcher, &result, &sum_func)
 }
 
 pub fn calc_countifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
+    broadcast_criteria(args, fetcher, |i| i % 2 == 1, calc_countifs_scalar)
+}
+
+fn calc_countifs_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {

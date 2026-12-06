@@ -1,3 +1,4 @@
+use super::array_criteria::broadcast_criteria;
 use super::condition::{
     Condition, LogicalCondition, Op, get_condition_value, match_condition, parse_condition,
 };
@@ -7,6 +8,13 @@ use logisheets_parser::ast;
 use super::{CalcValue, CalcVertex, Value};
 
 pub fn calc<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
+where
+    C: Connector,
+{
+    broadcast_criteria(args, fetcher, |i| i == 1, calc_scalar)
+}
+
+fn calc_scalar<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
