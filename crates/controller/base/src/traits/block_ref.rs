@@ -15,6 +15,16 @@ pub trait BlockRefTrait {
         sheet_id: SheetId,
         block_id: BlockId,
     ) -> Vec<(String, SheetId, BlockCellId)>;
+    /// The key cells of every row that has one, in row order — what
+    /// `get_all_keys_by_block` returns minus the key TEXT. For a caller that
+    /// takes every row regardless of key (`BLOCKREFS(…, "*", …)`), rendering
+    /// each key to a string only to match it against `*` was wasted work done
+    /// once per row per read.
+    fn get_all_key_cells_by_block(
+        &self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+    ) -> Vec<(SheetId, BlockCellId)>;
     fn get_all_fields_by_block(&self, sheet_id: SheetId, block_id: BlockId) -> Vec<String>;
     fn resolve_by_block(
         &self,

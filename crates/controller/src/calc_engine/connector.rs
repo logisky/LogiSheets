@@ -4,7 +4,14 @@ use logisheets_base::{
 };
 use logisheets_parser::ast;
 
-use super::calculator::calc_vertex::{CalcValue, CalcVertex};
+use super::calculator::calc_vertex::{CalcValue, CalcVertex, Value};
+use logisheets_base::BlockId;
+use logisheets_base::matrix_value::MatrixValue;
+
+/// Identifies one `BLOCKREFS(…)` read: which block, and the key and field
+/// patterns as evaluated. Two reads with the same key yield the same matrix
+/// for as long as nothing in that block is written.
+pub type BlockRangeKey = (SheetId, BlockId, String, String);
 
 use crate::errors::Result;
 
@@ -28,6 +35,21 @@ pub trait Connector:
     /// formula being serializable.
     fn has_formula(&self, sheet_id: SheetId, cell_id: &CellId) -> bool;
     fn commit_calc_values(&mut self, vertex: (SheetId, CellId), result: CalcValue);
+
+    /// A `BLOCKREFS` result already built during this calculation pass.
+    ///
+    /// Every per-row rule over a column — the generated `unique` check is one
+    /// per record — reads the SAME whole column, so a pass validating n rows
+    /// used to build that column n times. The default keeps no cache, which is
+    /// always correct.
+    fn cached_block_range(&self, _key: &BlockRangeKey) -> Option<MatrixValue<Value>> {
+        None
+    }
+
+    /// Offer a freshly built `BLOCKREFS` result for reuse within this pass. An
+    /// implementation that caches MUST drop a block's entries whenever it
+    /// writes a cell of that block, or a later read sees the old values.
+    fn cache_block_range(&mut self, _key: BlockRangeKey, _matrix: MatrixValue<Value>) {}
     fn is_async_func(&self, func_name: &str) -> bool;
     fn get_range(&self, sheet_id: &SheetId, range: &RangeId) -> Option<Range>;
     fn get_active_sheet(&self) -> SheetId;

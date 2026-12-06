@@ -31,18 +31,44 @@ where
         None => return CalcVertex::from_error(ast::Error::Value),
     };
 
+    let cache_key = (
+        sheet_id,
+        block_id,
+        key_condition_str.clone(),
+        field_condition_str.clone(),
+    );
+    if let Some(m) = fetcher.cached_block_range(&cache_key) {
+        return CalcVertex::Value(CalcValue::Range(m));
+    }
+
     // Each key arrives with its own key-cell id; rows are resolved by that id
     // below rather than by looking the key text up again (see
     // `resolve_by_key_cell`).
-    let keys = fetcher
-        .get_all_keys_by_block(sheet_id, block_id)
-        .into_iter()
-        .map(|(t, sid, id)| (t, (sid, id)));
+    //
+    // `*` takes every row whatever its key, so the key text is never needed:
+    // skip rendering it. The text is still fetched for a real key pattern.
+    let keys: Vec<(
+        String,
+        (logisheets_base::SheetId, logisheets_base::BlockCellId),
+    )> = if key_condition_str.trim() == "*" {
+        fetcher
+            .get_all_key_cells_by_block(sheet_id, block_id)
+            .into_iter()
+            .map(|row| (String::new(), row))
+            .collect()
+    } else {
+        fetcher
+            .get_all_keys_by_block(sheet_id, block_id)
+            .into_iter()
+            .map(|(t, sid, id)| (t, (sid, id)))
+            .collect()
+    };
+    let keys = keys.into_iter();
     let fields = fetcher
         .get_all_fields_by_block(sheet_id, block_id)
         .into_iter();
 
-    calc_matrix(
+    let result = calc_matrix(
         fetcher,
         keys,
         fields,
@@ -51,7 +77,11 @@ where
         |fetcher, &(sid, key_cell), field| {
             fetcher.resolve_by_key_cell(sid, block_id, key_cell, field)
         },
-    )
+    );
+    if let CalcVertex::Value(CalcValue::Range(m)) = &result {
+        fetcher.cache_block_range(cache_key, m.clone());
+    }
+    result
 }
 
 fn calc_text_arg<C: Connector>(node: &ast::Node, fetcher: &mut C) -> Option<String> {

@@ -24,6 +24,20 @@ where
     T: 'static + Default + Clone,
 {
     fn clone(&self) -> Self {
+        // `data` is a persistent map, so with no default closures to bake in a
+        // clone is a pointer copy: a missing entry reads as `T::default()`
+        // either way. Rebuilding element by element made every clone O(n) with
+        // a String copy per text cell — and a per-pass cached BLOCKREFS column
+        // is cloned once per row that reads it.
+        if self.default_value.is_empty() {
+            return MatrixValue {
+                size: self.size,
+                avail_size: self.avail_size,
+                data: self.data.clone(),
+                default_value: vec![],
+            };
+        }
+        // The closures cannot be cloned, so their values are materialized.
         let avail_size = self.avail_size;
         let data = cross_product_usize(0, avail_size.0, 0, avail_size.1)
             .into_iter()
@@ -187,6 +201,21 @@ where
             avail_size: new_avail_size,
             data: new_data,
             default_value: vec![],
+        }
+    }
+
+    /// Visit every element in row-major order by reference — the same
+    /// elements, in the same order, as `into_iter`, without cloning each one.
+    /// A missing element is passed as its default.
+    pub fn for_each_ref<F: FnMut(&T)>(&self, mut f: F) {
+        let (rows, cols) = self.avail_size;
+        for i in 0..rows {
+            for j in 0..cols {
+                match self.visit(i, j) {
+                    Ok(t) => f(t),
+                    Err(d) => f(&d),
+                }
+            }
         }
     }
 
