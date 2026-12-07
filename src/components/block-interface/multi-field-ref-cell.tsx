@@ -72,6 +72,10 @@ export const MultiFieldRefCell = (props: BlockCellProps) => {
                     i < info.cells.length;
                     i += fieldCount
                 ) {
+                    // A declared header line holds the field NAME, not a
+                    // record, so it is not an option.
+                    if ((i - targetCol) / fieldCount === schema.headerIdx)
+                        continue
                     const v = valueToDisplayString(info.cells[i].value)
                     if (v === '' || seen.has(v)) continue
                     seen.add(v)

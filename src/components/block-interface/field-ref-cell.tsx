@@ -69,6 +69,10 @@ export const FieldRefCell = (props: BlockCellProps) => {
                     i < info.cells.length;
                     i += fieldCount
                 ) {
+                    // A declared header line holds the field NAME, not a
+                    // record: offering it let "Name" be picked as a person.
+                    const row = (i - targetCol) / fieldCount
+                    if (row === schema.headerIdx) continue
                     const v = valueToDisplayString(info.cells[i].value)
                     if (v === '' || seen.has(v)) continue
                     seen.add(v)
@@ -202,20 +206,11 @@ export const FieldRefCell = (props: BlockCellProps) => {
                         )
                     )}
                 </Select>
-            ) : (
-                <Box
-                    sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        px: 0.75,
-                        height: '100%',
-                        fontSize: '0.75rem',
-                        color: 'text.primary',
-                    }}
-                >
-                    {currentValue}
-                </Box>
-            )}
+            ) : // At rest the overlay is only the click target. The canvas
+            // already paints the stored value, and a fieldRef stores exactly
+            // the text it shows; painting it here too, with this box's own
+            // padding and font size, drew every name twice, a few pixels apart.
+            null}
         </Box>
     )
 }
