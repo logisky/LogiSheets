@@ -207,7 +207,11 @@ export const CraftPanel = ({
         if (!win) return
 
         const craftId = iframeSrc
-        const craftUuid = callerRegistry.getCraftUuid(craftId)
+        // Registered under the bare craft id, NOT the src key: the registry
+        // hands this id back as the engine actor, and a block's saved `owner`
+        // is the bare id. Keyed by src, a craft was a stranger to its own
+        // blocks and was refused anything their policy kept for the owner.
+        const craftUuid = callerRegistry.getCraftUuid(craftIdFromSrc(craftId))
 
         win.selection = {
             sheetIdx: DATA_SERVICE.getCurrentSheetIdx(),
