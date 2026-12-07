@@ -1560,6 +1560,113 @@ fn a_proposed_value_is_judged_without_touching_the_workbook() {
     assert!(!outside.has_rule, "a cell outside every block has no rule");
 }
 
+// A host gating a whole transaction judges each write in order, so a later
+// write must see the earlier ones: a paste that adds a person to one table and
+// names them in another is valid as a whole. Judged against the workbook as it
+// was before the paste, the second write looks like a violation and the whole
+// paste was refused.
+#[test]
+fn a_write_is_judged_after_the_earlier_writes_of_its_transaction() {
+    use super::field_validation::EarlierCellWrite;
+    use crate::controller::display::Value;
+    use crate::edit_action::{BindFormSchema, CellInput};
+
+    let mut wb = Workbook::default();
+    let bid = wb.get_available_block_id(0).unwrap();
+    // Block at A1:B2, `qty` (col 1) must not exceed the limit in E1.
+    wb.handle_action(EditAction::Payloads(PayloadsAction {
+        payloads: vec![
+            EditPayload::CreateBlock(CreateBlock {
+                sheet_idx: 0,
+                id: bid,
+                master_row: 0,
+                master_col: 0,
+                row_cnt: 2,
+                col_cnt: 2,
+                owner: None,
+                modify_policy: None,
+                permissions: None,
+                description: None,
+                analyzes: None,
+                pivot: None,
+            }),
+            EditPayload::BindFormSchema(BindFormSchema {
+                ref_name: "rec".into(),
+                sheet_idx: 0,
+                block_id: bid,
+                field_from: 0,
+                key_idx: 0,
+                fields: vec![
+                    SchemaFieldSpec::new("key", "r0"),
+                    SchemaFieldSpec::new("qty", "r1")
+                        .with_validation_formula(Some("#PLACEHOLDER<=$E$1".into())),
+                ],
+                row: true,
+                header_idx: None,
+                unique_together: None,
+            }),
+            EditPayload::CellInput(CellInput {
+                sheet_idx: 0,
+                row: 0,
+                col: 4,
+                content: "3".to_string(),
+            }),
+        ],
+        undoable: false,
+        init: false,
+    }));
+
+    let alone = wb.check_field_validation(0, 0, 1, "5".to_string()).unwrap();
+    assert!(alone.violates, "5 exceeds the limit of 3");
+
+    let raise = |content: &str| EarlierCellWrite {
+        sheet_idx: 0,
+        row: 0,
+        col: 4,
+        content: content.to_string(),
+    };
+    let after = wb
+        .check_field_validation_after(0, 0, 1, "5".to_string(), &[raise("10")])
+        .unwrap();
+    assert!(
+        !after.violates,
+        "the same transaction raised the limit to 10 first"
+    );
+
+    // Applied in order: the last earlier write to a cell is the one that counts.
+    let twice = wb
+        .check_field_validation_after(0, 0, 1, "5".to_string(), &[raise("10"), raise("4")])
+        .unwrap();
+    assert!(twice.violates, "the limit ended at 4");
+
+    // An earlier write to the judged cell itself is superseded by the proposal.
+    let own = EarlierCellWrite {
+        sheet_idx: 0,
+        row: 0,
+        col: 1,
+        content: "1".to_string(),
+    };
+    let superseded = wb
+        .check_field_validation_after(0, 0, 1, "5".to_string(), &[own])
+        .unwrap();
+    assert!(
+        superseded.violates,
+        "the proposal, not the earlier value, is judged"
+    );
+
+    // Every simulated write was put back.
+    let limit = wb.get_sheet_by_idx(0).unwrap().get_value(0, 4).unwrap();
+    assert!(
+        matches!(limit, Value::Number(n) if n == 3.0),
+        "the limit must still be 3 after the checks, got {limit:?}"
+    );
+    let qty = wb.get_sheet_by_idx(0).unwrap().get_value(0, 1).unwrap();
+    assert!(
+        matches!(qty, Value::Empty),
+        "the judged cell must be left empty as it was, got {qty:?}"
+    );
+}
+
 // The CreateLink edit payload, driven through the public API, for the real app
 // flow: the seller's SUM(A1:A2) formula ALREADY exists (reading literal cells),
 // THEN the user links A1:A2 to a block. The existing formula must redirect to the

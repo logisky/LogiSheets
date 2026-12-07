@@ -60,9 +60,9 @@
 pub use logisheets_controller::api::{
     BlockOpForPayload, BlockOpPolicy, BlockSortOrder, CellInfo, CellRefRange, CfRuleInfo,
     DataValidationInfo, DataValidationVerdict, DefinedNameInfo, DependentCell, DuplicateBlockKey,
-    EnumSetInfo, EnumVariantInfo, FieldValidationVerdict, FillRange, HyperlinkInfo, PivotExcelNote,
-    PivotPlan, PivotSpecParts, ReproducibleCell, SaveFileResult, SheetCoordinate, SheetDimension,
-    Workbook, Worksheet,
+    EarlierCellWrite, EnumSetInfo, EnumVariantInfo, FieldValidationVerdict, FillRange,
+    HyperlinkInfo, PivotExcelNote, PivotPlan, PivotSpecParts, ReproducibleCell, SaveFileResult,
+    SheetCoordinate, SheetDimension, Workbook, Worksheet,
 };
 
 // Re-export display types

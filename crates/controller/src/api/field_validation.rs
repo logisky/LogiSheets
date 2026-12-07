@@ -52,6 +52,26 @@ pub struct FieldValidationVerdict {
     pub rule: String,
 }
 
+/// A write that lands before the one being judged, in the same transaction.
+///
+/// A transaction is applied in order, so a later write's rule must see the
+/// earlier ones: one paste that adds a person to a staff table and names them
+/// in a posts table is valid as a whole, but judged against the workbook as it
+/// was before the paste, the name looks unknown and the write is refused.
+///
+/// Only plain values are applied. A formula or a structural payload (inserted
+/// rows, a moved block) is not simulated, and cells computed FROM these writes
+/// keep their old values for the length of the check.
+#[derive(Debug, Clone, Default, TS)]
+#[ts(file_name = "earlier_cell_write.ts", rename_all = "camelCase")]
+pub struct EarlierCellWrite {
+    pub sheet_idx: usize,
+    /// Sheet-absolute, like the cell being judged.
+    pub row: usize,
+    pub col: usize,
+    pub content: String,
+}
+
 /// How a computed validation result is read as a verdict.
 ///
 /// Mirrors `interpretValidation` in `logisheets-core` deliberately: a rule is
@@ -99,6 +119,21 @@ impl Workbook {
         row: usize,
         col: usize,
         proposed: String,
+    ) -> std::result::Result<FieldValidationVerdict, Error> {
+        self.check_field_validation_after(sheet_idx, row, col, proposed, &[])
+    }
+
+    /// [`check_field_validation`](Self::check_field_validation), judged as if
+    /// `earlier` had already been written — what a host gating a whole
+    /// transaction needs for every write after the first. See
+    /// [`EarlierCellWrite`] for what is and is not simulated.
+    pub fn check_field_validation_after(
+        &mut self,
+        sheet_idx: usize,
+        row: usize,
+        col: usize,
+        proposed: String,
+        earlier: &[EarlierCellWrite],
     ) -> std::result::Result<FieldValidationVerdict, Error> {
         let sheet_id = self
             .controller
@@ -171,7 +206,34 @@ impl Workbook {
             return Ok(unknown);
         };
 
-        let violated = self.eval_against(sheet_id, cell_id, proposed, &ast);
+        // Earlier writes to this very cell are superseded by `proposed`; any
+        // that cannot be placed (a bad sheet, a cell that does not exist) are
+        // skipped rather than failing the question.
+        let mut pending = Vec::with_capacity(earlier.len() + 1);
+        for w in earlier {
+            let Some(sid) = self
+                .controller
+                .status
+                .sheet_info_manager
+                .get_sheet_id(w.sheet_idx)
+            else {
+                continue;
+            };
+            let Ok(cid) = self
+                .controller
+                .status
+                .navigator
+                .fetch_cell_id(&sid, w.row, w.col)
+            else {
+                continue;
+            };
+            if sid == sheet_id && cid == cell_id {
+                continue;
+            }
+            pending.push((sid, cid, w.content.clone()));
+        }
+        pending.push((sheet_id, cell_id, proposed));
+        let violated = self.eval_against_all(sheet_id, cell_id, pending, &ast);
         Ok(FieldValidationVerdict {
             has_rule: true,
             violates: violated,
@@ -192,18 +254,32 @@ impl Workbook {
         proposed: String,
         ast: &logisheets_parser::ast::Node,
     ) -> bool {
-        let status = &mut self.controller.status;
-        let proposed_value = {
-            let text_ids = &mut status.text_id_manager;
-            CellValue::from_string(proposed, &mut |t| -> TextId {
-                text_ids.get_or_register_id(t)
-            })
-        };
+        self.eval_against_all(sheet_id, cell_id, vec![(sheet_id, cell_id, proposed)], ast)
+    }
 
-        let saved: Option<Cell> = status.container.get_cell(sheet_id, &cell_id).cloned();
-        status
-            .container
-            .update_value(sheet_id, cell_id, proposed_value);
+    /// Evaluate `ast` (anchored at `cell_id`) with every cell in `writes`
+    /// temporarily holding its value, applied in order, then put each back
+    /// exactly as it was — in reverse, so a cell written twice ends up with
+    /// its original and not with an intermediate value.
+    fn eval_against_all(
+        &mut self,
+        sheet_id: SheetId,
+        cell_id: CellId,
+        writes: Vec<(SheetId, CellId, String)>,
+        ast: &logisheets_parser::ast::Node,
+    ) -> bool {
+        let status = &mut self.controller.status;
+        let mut saved: Vec<(SheetId, CellId, Option<Cell>)> = Vec::with_capacity(writes.len());
+        for (sid, cid, content) in writes {
+            let value = {
+                let text_ids = &mut status.text_id_manager;
+                CellValue::from_string(content, &mut |t| -> TextId {
+                    text_ids.get_or_register_id(t)
+                })
+            };
+            saved.push((sid, cid, status.container.get_cell(sid, &cid).cloned()));
+            status.container.update_value(sid, cid, value);
+        }
 
         let (row, col) = status
             .navigator
@@ -243,10 +319,12 @@ impl Workbook {
             calc(ast, &mut connector)
         };
 
-        match saved {
-            Some(cell) => status.container.add_cell(sheet_id, cell_id, cell),
-            None => {
-                status.container.remove_cell(sheet_id, &cell_id);
+        for (sid, cid, before) in saved.into_iter().rev() {
+            match before {
+                Some(cell) => status.container.add_cell(sid, cid, cell),
+                None => {
+                    status.container.remove_cell(sid, &cid);
+                }
             }
         }
 

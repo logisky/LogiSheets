@@ -30,7 +30,7 @@ pub use data_validation::{DataValidationInfo, DataValidationVerdict};
 pub use defined_names::DefinedNameInfo;
 pub use duplicate_keys::DuplicateBlockKey;
 pub use enum_sets::{EnumSetInfo, EnumVariantInfo};
-pub use field_validation::FieldValidationVerdict;
+pub use field_validation::{EarlierCellWrite, FieldValidationVerdict};
 pub use fill::FillRange;
 pub use hyperlink::HyperlinkInfo;
 pub use logisheets_base::BlockId;
