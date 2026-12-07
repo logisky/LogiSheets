@@ -391,6 +391,7 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
             params.row,
             params.col,
             params.proposed,
+            params.earlier,
         )),
         Message::GetDataValidation(params) => res_to_js(controller::get_data_validation(
             &mut mgr,

@@ -704,6 +704,12 @@ pub struct CheckFieldValidationParams {
     pub col: usize,
     /// The value the caller is about to write, exactly as the user typed it.
     pub proposed: String,
+    /// Writes that land before this one in the same transaction, in order.
+    /// Leave out for a lone write. Without them a later write is judged
+    /// against the workbook as it was before the transaction, and one that the
+    /// earlier writes make valid — a name added to the table it must come
+    /// from — is reported as violating.
+    pub earlier: Option<Vec<crate::EarlierCellWrite>>,
 }
 
 /// Ask whether a value would break a cell's data-validation rule (Excel's "Data

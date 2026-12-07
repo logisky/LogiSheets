@@ -1,5 +1,10 @@
 import {beforeEach, describe, expect, it} from 'vitest'
-import type {BlockModifyInfo, WorkbookClient} from 'logisheets-engine'
+import {WorkbookClient} from 'logisheets-engine'
+import type {
+    BlockModifyInfo,
+    CheckFieldValidationParams,
+    Transaction,
+} from 'logisheets-engine'
 import {callerRegistry} from 'logisheets-core'
 import {
     blockOpForPayload,
@@ -106,5 +111,90 @@ describe('isPersistedOwner', () => {
         const uuid = callerRegistry.getCraftUuid('orders-craft')
         expect(isPersistedOwner(info({owner: ''}), uuid)).toBe(false)
         expect(isPersistedOwner(undefined, uuid)).toBe(false)
+    })
+})
+
+describe('validate: a transaction is judged in order', () => {
+    beforeEach(() => resetOpTableForTest())
+
+    /**
+     * Two blocks, both cells in them guarded by a validation rule, and a
+     * block whose `overrideValidation` refuses the caller. The rule on the
+     * second write passes only once the first write has landed — a name
+     * added to `staff` and then picked in `posts`, in one paste.
+     */
+    const client = (seen: CheckFieldValidationParams[]) =>
+        ({
+            getBlockOpForPayloads: async () => [
+                {payloadType: 'cellInput', op: 'cellInput'},
+            ],
+            getCellId: async ({colIdx}: {colIdx: number}) => ({
+                cellId: {
+                    type: 'blockCell',
+                    value: {blockId: colIdx < 2 ? 1 : 2, row: 1, col: 0},
+                },
+            }),
+            getSheetId: async () => 0,
+            getBlockInfo: async () => ({schema: {fields: []}}),
+            getBlockModifyInfo: async () => info(),
+            getBlockOpPolicies: async () => [{op: 'cellInput', stated: true}],
+            mayModifyBlock: async ({op}: {op: string}) =>
+                op !== 'overrideValidation',
+            checkDataValidation: async () => ({hasRule: false}),
+            checkFieldValidation: async (p: CheckFieldValidationParams) => {
+                seen.push(p)
+                const named = (p.earlier ?? []).some(
+                    (w) => w.col === 0 && w.content === p.proposed
+                )
+                return {
+                    hasRule: true,
+                    violates: p.col === 3 && !named,
+                    rule: 'COUNTIF(staff, #PLACEHOLDER)>0',
+                }
+            },
+        }) as unknown as WorkbookClient
+
+    const input = (col: number, content: string) => ({
+        type: 'cellInput' as const,
+        value: {sheetIdx: 0, row: 2, col, content},
+    })
+    const validate = (c: WorkbookClient, payloads: unknown[]) =>
+        (
+            WorkbookClient.prototype as unknown as {
+                validate: (tx: Transaction, uuid: string) => Promise<boolean>
+            }
+        ).validate.call(
+            c,
+            {payloads, undoable: true} as unknown as Transaction,
+            callerRegistry.getUserUuid()
+        )
+
+    it('lets a later write rely on an earlier one in the same transaction', async () => {
+        const seen: CheckFieldValidationParams[] = []
+        const ok = await validate(client(seen), [
+            input(0, 'Erin'),
+            input(3, 'Erin'),
+        ])
+        expect(ok).toBe(true)
+        expect(seen[0].earlier).toBeUndefined()
+        expect(seen[1].earlier).toEqual([
+            {sheetIdx: 0, row: 2, col: 0, content: 'Erin'},
+        ])
+    })
+
+    it('still refuses the write when nothing earlier makes it valid', async () => {
+        const seen: CheckFieldValidationParams[] = []
+        expect(await validate(client(seen), [input(3, 'Erin')])).toBe(false)
+    })
+
+    it('counts a cleared cell as an earlier write of nothing', async () => {
+        const seen: CheckFieldValidationParams[] = []
+        await validate(client(seen), [
+            {type: 'cellClear', value: {sheetIdx: 0, row: 2, col: 0}},
+            input(1, 'x'),
+        ])
+        expect(seen[0].earlier).toEqual([
+            {sheetIdx: 0, row: 2, col: 0, content: ''},
+        ])
     })
 })

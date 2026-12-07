@@ -353,9 +353,10 @@ pub fn check_field_validation(
     row: usize,
     col: usize,
     proposed: String,
+    earlier: Option<Vec<crate::EarlierCellWrite>>,
 ) -> Result<logisheets_controller::FieldValidationVerdict, ErrorMessage> {
     let wb = mgr.workbook_mut(id)?;
-    wb.check_field_validation(sheet_idx, row, col, proposed)
+    wb.check_field_validation_after(sheet_idx, row, col, proposed, &earlier.unwrap_or_default())
         .map_err(ErrorMessage::from)
 }
 

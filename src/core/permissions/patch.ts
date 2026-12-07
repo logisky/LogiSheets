@@ -8,7 +8,7 @@ import {
     Payload,
     isErrorMessage,
 } from 'logisheets-engine'
-import type {BlockDisplayInfo} from 'logisheets-engine'
+import type {BlockDisplayInfo, EarlierCellWrite} from 'logisheets-engine'
 import {toast} from 'react-toastify'
 import {getEngine} from '@/core/engine'
 import {fieldAt} from './field-editable'
@@ -268,7 +268,8 @@ async function validateCellInput(
     payload: Payload,
     callerUuid: string,
     modifyInfoCache: Map<string, BlockModifyInfo | undefined>,
-    policyCache: Map<string, readonly BlockOpPolicy[] | undefined>
+    policyCache: Map<string, readonly BlockOpPolicy[] | undefined>,
+    earlier: readonly EarlierCellWrite[]
 ): Promise<boolean> {
     if (
         !(await mayWriteHere(
@@ -284,7 +285,7 @@ async function validateCellInput(
     // Being allowed to write here is a separate question from being allowed to
     // write THIS — a value the field's validation rule rejects. Asked last, so
     // a write refused for any other reason never reaches the extra RPC.
-    return mayWriteAViolatingValue(client, payload, callerUuid)
+    return mayWriteAViolatingValue(client, payload, callerUuid, earlier)
 }
 
 /**
@@ -303,7 +304,8 @@ async function validateCellInput(
 async function mayWriteAViolatingValue(
     client: WorkbookClient,
     payload: Payload,
-    callerUuid: string
+    callerUuid: string,
+    earlier: readonly EarlierCellWrite[]
 ): Promise<boolean> {
     const v = payload.value as {
         sheetIdx: number
@@ -316,6 +318,10 @@ async function mayWriteAViolatingValue(
         row: v.row,
         col: v.col,
         proposed: v.content ?? '',
+        // The transaction lands in order, so judge this write after the ones
+        // before it. Judged against the workbook as it was, a paste that adds
+        // a name to one table and uses it in another was refused as a whole.
+        earlier: earlier.length > 0 ? [...earlier] : undefined,
     })
     if (isErrorMessage(verdict)) return true
     if (!verdict.hasRule || !verdict.violates) return true
@@ -631,6 +637,10 @@ function applyPatch() {
             ) {
                 return false
             }
+            // The plain values this transaction has written so far, for the
+            // validation verdict on each later write. See `EarlierCellWrite`
+            // for what the engine does and does not simulate.
+            const earlier: EarlierCellWrite[] = []
             for (const payload of tx.payloads) {
                 if (payload.type === 'cellInput') {
                     const ok = await validateCellInput(
@@ -638,11 +648,29 @@ function applyPatch() {
                         payload,
                         callerUuid,
                         modifyInfoCache,
-                        policyCache
+                        policyCache,
+                        earlier
                     )
                     if (!ok) {
                         return false
                     }
+                    const v = payload.value
+                    earlier.push({
+                        sheetIdx: v.sheetIdx,
+                        row: v.row,
+                        col: v.col,
+                        content: v.content ?? '',
+                    })
+                    continue
+                }
+                if (payload.type === 'cellClear') {
+                    const v = payload.value
+                    earlier.push({
+                        sheetIdx: v.sheetIdx,
+                        row: v.row,
+                        col: v.col,
+                        content: '',
+                    })
                     continue
                 }
                 if (
