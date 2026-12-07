@@ -11,6 +11,7 @@ import {CellLayout, SelectedData} from 'logisheets-engine'
 import {parseCraftDeepLink} from '@/core/craft-deeplink'
 import {reaction} from 'mobx'
 import {globalStore} from '@/store'
+import {NO_SELECTION, nextSelection} from './selection-suppression'
 
 export const RootContainer = () => {
     const [craftDeepLink] = useState(() => parseCraftDeepLink())
@@ -26,12 +27,14 @@ export const RootContainer = () => {
     const suppressSelectionRef = useRef(suppressSelection)
     suppressSelectionRef.current = suppressSelection
     const applySelectedData = useCallback((d: SelectedData) => {
-        setSelectedData(suppressSelectionRef.current ? {source: 'none'} : d)
+        setSelectedData((prev) =>
+            nextSelection(prev, d, suppressSelectionRef.current)
+        )
     }, [])
     // When suppression turns on, drop any existing selection immediately.
     useEffect(() => {
-        if (suppressSelection) setSelectedData({source: 'none'})
-    }, [suppressSelection])
+        if (suppressSelection) applySelectedData(NO_SELECTION)
+    }, [suppressSelection, applySelectedData])
     const [grid, setGrid] = useState<Grid | null>(null)
     const [isCraftPanelVisible, setCraftPanelVisible] =
         useState(!!craftDeepLink)
