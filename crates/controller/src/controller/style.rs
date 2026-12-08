@@ -335,8 +335,7 @@ pub fn from_hex_str(argb: String, tint: f64) -> Color {
     let r = u32::from_str_radix(&argb[2..4], 16).unwrap_or(0) as f64;
     let g = u32::from_str_radix(&argb[4..6], 16).unwrap_or(0) as f64;
     let b = u32::from_str_radix(&argb[6..8], 16).unwrap_or(0) as f64;
-    let rgb = Rgb::new(r, g, b, None);
-    let mut hsl = Hsl::from(rgb);
+    let hsl = Hsl::from(Rgb::new(r, g, b));
     let lum = {
         let lum_max = 100.;
         let lum = hsl.lightness();
@@ -348,8 +347,7 @@ pub fn from_hex_str(argb: String, tint: f64) -> Color {
             lum * (1. - tint) + lum_max - lum_max * (1. - tint)
         }
     };
-    hsl.set_lightness(lum);
-    let rgb = Rgb::from(hsl);
+    let rgb = Rgb::from(hsl.with_lightness(lum));
     Color {
         red: Some(rgb.red()),
         green: Some(rgb.green()),
