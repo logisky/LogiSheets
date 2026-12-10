@@ -1910,8 +1910,8 @@
             "body": "改动在这里等待你审阅",
             "steps_one": "{{count}} 步",
             "steps_other": "{{count}} 步",
-            "changed_one": "{{count}} 个单元格已更改",
-            "changed_other": "{{count}} 个单元格已更改",
+            "changed_one": "{{count}} 处改动",
+            "changed_other": "{{count}} 处改动",
             "commit": "全部接受",
             "discard": "全部丢弃",
             "commitTip": "保留所有步骤，作为一次可撤销的操作，并退出暂存模式",
@@ -1968,6 +1968,32 @@
                 "blank": "（空）",
                 "madeBy": "第 {{n}} 步",
                 "causedBy": "由第 {{n}} 步引起"
+            },
+            "line": {
+                "rows": {
+                    "inserted_one": "插入了 {{count}} 行",
+                    "inserted_other": "插入了 {{count}} 行",
+                    "removed_one": "删除了 {{count}} 行",
+                    "removed_other": "删除了 {{count}} 行",
+                    "at_one": "第 {{from}} 行",
+                    "at_other": "第 {{from}}–{{to}} 行",
+                    "was_one": "原第 {{from}} 行",
+                    "was_other": "原第 {{from}}–{{to}} 行",
+                    "tag_one": "已删除 {{count}} 行",
+                    "tag_other": "已删除 {{count}} 行"
+                },
+                "cols": {
+                    "inserted_one": "插入了 {{count}} 列",
+                    "inserted_other": "插入了 {{count}} 列",
+                    "removed_one": "删除了 {{count}} 列",
+                    "removed_other": "删除了 {{count}} 列",
+                    "at_one": "第 {{from}} 列",
+                    "at_other": "第 {{from}}–{{to}} 列",
+                    "was_one": "原第 {{from}} 列",
+                    "was_other": "原第 {{from}}–{{to}} 列",
+                    "tag_one": "已删除 {{count}} 列",
+                    "tag_other": "已删除 {{count}} 列"
+                }
             }
         },
         "nameManager": {

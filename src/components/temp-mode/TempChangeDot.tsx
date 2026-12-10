@@ -12,8 +12,7 @@ export const TempChangeDot = observer(function TempChangeDot({
     const {t} = useTranslation()
     if (!globalStore.isTempMode) return null
     let count = 0
-    for (const c of globalStore.tempChanges)
-        if (c.sheetIdx === sheetIdx) count++
+    for (const c of globalStore.tempPlaces) if (c.sheetIdx === sheetIdx) count++
     if (count === 0) return null
     const tip = String(t('ui.tempMode.sheetChanges', {count}))
     return (

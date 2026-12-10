@@ -81,7 +81,7 @@ export const ContentComponent = observer(function ContentComponent({
     const stepChange = useCallback(
         (dir: 1 | -1) => {
             const c = adjacentChange(
-                globalStore.tempChanges,
+                globalStore.tempPlaces,
                 currentPlace(),
                 dir
             )
@@ -175,9 +175,9 @@ export const ContentComponent = observer(function ContentComponent({
     )
 })
 
-/** Changed cells the reviewer cannot see: off this sheet, or scrolled away. */
+/** Changes the reviewer cannot see: off this sheet, or scrolled away. */
 function outOfView(grid: Grid | null, activeSheet: number): number {
-    const changes = globalStore.tempChanges
+    const changes = globalStore.tempPlaces
     if (changes.length === 0) return 0
     const r0 = grid?.rows[0]?.idx
     const r1 = grid?.rows[grid.rows.length - 1]?.idx
@@ -189,10 +189,9 @@ function outOfView(grid: Grid | null, activeSheet: number): number {
             c.sheetIdx === activeSheet &&
             r0 !== undefined &&
             c0 !== undefined &&
-            c.row >= r0 &&
-            c.row <= r1! &&
-            c.col >= c0 &&
-            c.col <= c1!
+            // A row run is seen whatever the columns, and vice versa.
+            (c.line?.isRow === false || (c.row >= r0 && c.row <= r1!)) &&
+            (c.line?.isRow === true || (c.col >= c0 && c.col <= c1!))
         if (!seen) n++
     }
     return n

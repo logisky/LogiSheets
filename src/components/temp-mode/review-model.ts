@@ -4,7 +4,7 @@
  * from the components so it can be tested without a grid.
  */
 
-import type {TempCellChange} from 'logisheets-web'
+import type {TempCellChange, TempLineChange} from 'logisheets-web'
 
 /** Where a change sits: sheet, then row, then column. */
 export interface CellPlace {
@@ -30,15 +30,105 @@ export function stepMadeChange(change: TempCellChange, step: number): boolean {
 }
 
 /**
- * The change after (`dir` 1) or before (`dir` -1) `from` in reading order,
- * wrapping at the ends. With no `from`, the first (or last) change.
- * `changes` must be in reading order, as the engine returns them.
+ * How the grid marks rows or columns: an inserted run, or one gap where
+ * removed lines used to be. Steps that remove lines meeting at the same gap
+ * — rows 5–6 in one step, row 7 in the next — leave several engine runs
+ * there; they are one seam on screen, so they are one mark, and `parts`
+ * keeps each run with its own step (removed parts in their old order).
  */
-export function adjacentChange(
-    changes: readonly TempCellChange[],
+export interface LineMark {
+    sheetIdx: number
+    isRow: boolean
+    kind: TempLineChange['kind']
+    start: number
+    /** Lines in all parts together. */
+    count: number
+    parts: TempLineChange[]
+}
+
+export function lineMarks(lines: readonly TempLineChange[]): LineMark[] {
+    const out: LineMark[] = []
+    const gaps = new Map<string, LineMark>()
+    for (const l of lines) {
+        if (l.kind === 'inserted') {
+            out.push({...pick(l), count: l.count, parts: [l]})
+            continue
+        }
+        const key = `${l.sheetIdx}:${l.isRow}:${l.start}`
+        const gap = gaps.get(key)
+        if (gap) {
+            gap.count += l.count
+            gap.parts.push(l)
+            continue
+        }
+        const mark = {...pick(l), count: l.count, parts: [l]}
+        gaps.set(key, mark)
+        out.push(mark)
+    }
+    for (const gap of gaps.values())
+        gap.parts.sort(
+            (a, b) => (a.originalStart ?? 0) - (b.originalStart ?? 0)
+        )
+    return out
+}
+
+function pick(l: TempLineChange) {
+    return {sheetIdx: l.sheetIdx, isRow: l.isRow, kind: l.kind, start: l.start}
+}
+
+/** Whether `step` made any part of a line mark. */
+export function stepMadeLine(m: LineMark, step: number): boolean {
+    return m.parts.some((p) => p.step === step)
+}
+
+/**
+ * One stop in the review: a changed cell, or a line mark (placed at its
+ * first line, in column / row 0).
+ */
+export type ReviewPlace = CellPlace &
+    ({cell: TempCellChange; line?: never} | {line: LineMark; cell?: never})
+
+/** Where a line mark is visited: its first line (for a gap, the line after). */
+export function placeOfLine(l: {
+    sheetIdx: number
+    isRow: boolean
+    start: number
+}): CellPlace {
+    return l.isRow
+        ? {sheetIdx: l.sheetIdx, row: l.start, col: 0}
+        : {sheetIdx: l.sheetIdx, row: 0, col: l.start}
+}
+
+/** Cells and line marks together, in reading order. */
+export function reviewPlaces(
+    cells: readonly TempCellChange[],
+    lines: readonly LineMark[]
+): ReviewPlace[] {
+    const out: ReviewPlace[] = cells.map((cell) => ({
+        sheetIdx: cell.sheetIdx,
+        row: cell.row,
+        col: cell.col,
+        cell,
+    }))
+    for (const line of lines) out.push({...placeOfLine(line), line})
+    return out.sort(comparePlaces)
+}
+
+/** Whether `step` made this stop (see `stepMadeChange`). */
+export function stepMadePlace(p: ReviewPlace, step: number): boolean {
+    return p.cell ? stepMadeChange(p.cell, step) : stepMadeLine(p.line, step)
+}
+
+/**
+ * The stop after (`dir` 1) or before (`dir` -1) `from` in reading order,
+ * wrapping at the ends. With no `from`, the first (or last) one.
+ * `changes` must be in reading order.
+ */
+export function adjacentChange<T extends CellPlace>(
+    changes: readonly T[],
     from: CellPlace | null,
     dir: 1 | -1
-): TempCellChange | undefined {
+): T | undefined {
     if (changes.length === 0) return undefined
     if (!from) return dir === 1 ? changes[0] : changes[changes.length - 1]
     if (dir === 1) {
@@ -52,7 +142,7 @@ export function adjacentChange(
 
 /** How many changes each sheet has, by tab position. */
 export function countBySheet(
-    changes: readonly TempCellChange[]
+    changes: readonly CellPlace[]
 ): Map<number, number> {
     const out = new Map<number, number>()
     for (const c of changes) out.set(c.sheetIdx, (out.get(c.sheetIdx) ?? 0) + 1)

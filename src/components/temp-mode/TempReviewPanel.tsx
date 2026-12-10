@@ -15,7 +15,7 @@ import {useTranslation} from 'react-i18next'
 import CloseIcon from '@mui/icons-material/Close'
 import {globalStore} from '@/store'
 import {SETTINGS} from '@/core/settings'
-import {stepMadeChange, type CellPlace} from './review-model'
+import {stepMadePlace, type CellPlace} from './review-model'
 import {authorKind, authorText, stepLabel, stepSummary} from './step-text'
 import styles from './temp-mode.module.scss'
 
@@ -45,9 +45,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
             return
         }
         globalStore.setSelectedTempStep(idx)
-        const first = globalStore.tempChanges.find((c) =>
-            stepMadeChange(c, idx)
-        )
+        const first = globalStore.tempPlaces.find((p) => stepMadePlace(p, idx))
         if (first) goTo(first)
     }
 

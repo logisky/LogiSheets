@@ -119,10 +119,14 @@ export function useTempReviewSync(): void {
                 .then(([steps, diff]) => {
                     if (!alive || mine !== seq || !globalStore.isTempMode)
                         return
-                    globalStore.setTempReviewData(
-                        steps,
-                        isErrorMessage(diff) ? [] : diff.cells
-                    )
+                    if (isErrorMessage(diff))
+                        globalStore.setTempReviewData(steps, [], [])
+                    else
+                        globalStore.setTempReviewData(
+                            steps,
+                            diff.cells,
+                            diff.lines
+                        )
                 })
                 .catch(() => undefined)
         }

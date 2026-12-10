@@ -1,10 +1,13 @@
 import {describe, expect, it} from 'vitest'
-import type {TempCellChange} from 'logisheets-web'
+import type {TempCellChange, TempLineChange} from 'logisheets-web'
 import {
     adjacentChange,
     countBySheet,
     outlineEdges,
+    lineMarks,
+    reviewPlaces,
     stepMadeChange,
+    stepMadePlace,
 } from './review-model'
 
 function change(
@@ -94,5 +97,79 @@ describe('outlineEdges', () => {
         expect(edges).toHaveLength(8)
         expect(edges).not.toContainEqual({row: 0, col: 0, side: 'bottom'})
         expect(edges).not.toContainEqual({row: 1, col: 0, side: 'right'})
+    })
+})
+
+describe('reviewPlaces', () => {
+    const line = (over: Partial<TempLineChange>): TempLineChange => ({
+        sheetIdx: 0,
+        isRow: true,
+        kind: 'inserted',
+        start: 0,
+        count: 1,
+        step: 0,
+        ...over,
+    })
+
+    it('puts line runs among the cells in reading order', () => {
+        const a = change(0, 2, 3)
+        const b = change(1, 0, 0)
+        const rows = line({start: 5, kind: 'removed', step: 1})
+        const cols = line({isRow: false, start: 4})
+        const places = reviewPlaces([b, a], lineMarks([rows, cols]))
+        expect(places.map((p) => p.cell ?? p.line.parts[0])).toEqual([
+            cols, // row 0, column 4
+            a,
+            rows, // row 5, column 0
+            b,
+        ])
+        expect(places[2]).toMatchObject({sheetIdx: 0, row: 5, col: 0})
+    })
+
+    it('names a line run by its own step', () => {
+        const [p] = reviewPlaces([], lineMarks([line({step: 2})]))
+        expect(stepMadePlace(p, 2)).toBe(true)
+        expect(stepMadePlace(p, 0)).toBe(false)
+    })
+})
+
+describe('lineMarks', () => {
+    const removed = (
+        start: number,
+        originalStart: number,
+        count: number,
+        step: number
+    ): TempLineChange => ({
+        sheetIdx: 0,
+        isRow: true,
+        kind: 'removed',
+        start,
+        count,
+        originalStart,
+        step,
+    })
+
+    it('merges removals that meet at one gap, keeping each step', () => {
+        // Rows 5–6 in step 0, row 7 in step 1, row 4 in step 2: one gap.
+        const a = removed(4, 4, 1, 2)
+        const b = removed(4, 5, 2, 0)
+        const c = removed(4, 7, 1, 1)
+        const marks = lineMarks([b, c, a])
+        expect(marks).toHaveLength(1)
+        expect(marks[0]).toMatchObject({kind: 'removed', start: 4, count: 4})
+        expect(marks[0].parts).toEqual([a, b, c])
+        const [p] = reviewPlaces([], marks)
+        expect([0, 1, 2].map((s) => stepMadePlace(p, s))).toEqual([
+            true,
+            true,
+            true,
+        ])
+    })
+
+    it('keeps gaps apart, and inserted runs apart from gaps', () => {
+        const gap1 = removed(4, 4, 1, 0)
+        const gap2 = removed(9, 10, 1, 0)
+        const ins: TempLineChange = {...gap1, kind: 'inserted', start: 4}
+        expect(lineMarks([gap1, gap2, ins])).toHaveLength(3)
     })
 })

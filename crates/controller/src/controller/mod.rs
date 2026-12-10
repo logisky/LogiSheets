@@ -83,11 +83,156 @@ pub struct TempStep {
     pub rows_removed: usize,
     pub cols_inserted: usize,
     pub cols_removed: usize,
+    /// The rows and columns this step inserted or removed, written when it
+    /// ran and never changed after. The review reads the branch's line
+    /// changes from these records alone (see [`LineEvent`]).
+    pub lines: Vec<LineEvent>,
     /// The branch head right after this step. `Status` is persistent, so
     /// keeping one per step is cheap, and it is what lets a rollback land on
     /// any step even after the branch's own undo history (capped at 50) has
     /// forgotten it.
     pub status_after: Status,
+}
+
+/// Rows or columns one step inserted or removed, recorded as it ran.
+///
+/// A step's record is final: a later step that removes the line a gap was
+/// anchored to adds a record of its own rather than touching this one, and
+/// the review follows the chain of anchors to the line that still stands.
+/// That keeps the branch's history append-only, and makes reading it cost
+/// what the step changed — not a pass over the sheet's million rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineEvent {
+    pub sheet_id: SheetId,
+    pub is_row: bool,
+    pub kind: LineEventKind,
+    /// The lines' ids. For a removal, in their order on the sheet.
+    pub ids: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEventKind {
+    Inserted,
+    /// `anchor` is the line just before the removed ones when the step
+    /// began, skipping lines the same step removed; `None` at the top of the
+    /// sheet.
+    Removed {
+        anchor: Option<u32>,
+    },
+}
+
+/// One step's [`LineEvent`]s, from the ids the executor reports and the
+/// sheet as the step found it (`before`). A line the step both inserted and
+/// removed left no trace and is not recorded. Lines a sheet drops off its end
+/// on insert, or appends on delete to keep its length, are not reported by
+/// the executor, so they never appear here.
+fn line_events(
+    before: &Status,
+    rows: (&[(SheetId, u32)], &[(SheetId, u32)]),
+    cols: (&[(SheetId, u32)], &[(SheetId, u32)]),
+) -> Vec<LineEvent> {
+    let mut out = Vec::new();
+    for (is_row, (inserted, removed)) in [(true, rows), (false, cols)] {
+        let mut sheets: Vec<SheetId> = inserted
+            .iter()
+            .chain(removed.iter())
+            .map(|(s, _)| *s)
+            .collect();
+        sheets.sort();
+        sheets.dedup();
+        for sheet_id in sheets {
+            let ins: HashSet<u32> = inserted
+                .iter()
+                .filter(|(s, _)| *s == sheet_id)
+                .map(|(_, id)| *id)
+                .collect();
+            let rem: HashSet<u32> = removed
+                .iter()
+                .filter(|(s, _)| *s == sheet_id)
+                .map(|(_, id)| *id)
+                .collect();
+            let kept_in: Vec<u32> = inserted
+                .iter()
+                .filter(|(s, id)| *s == sheet_id && !rem.contains(id))
+                .map(|(_, id)| *id)
+                .collect();
+            if !kept_in.is_empty() {
+                out.push(LineEvent {
+                    sheet_id,
+                    is_row,
+                    kind: LineEventKind::Inserted,
+                    ids: kept_in,
+                });
+            }
+            // Removed lines that were there when the step began, by place.
+            let gone: HashSet<u32> = rem.difference(&ins).copied().collect();
+            if gone.is_empty() {
+                continue;
+            }
+            let Some(nav) = before.navigator.sheet_navs.get(&sheet_id) else {
+                continue;
+            };
+            let lines = if is_row {
+                &nav.data.rows
+            } else {
+                &nav.data.cols
+            };
+            let at = positions_of(lines, &gone);
+            let mut placed: Vec<(usize, u32)> = at.into_iter().map(|(id, p)| (p, id)).collect();
+            placed.sort();
+            let mut run: Option<(Option<u32>, usize, Vec<u32>)> = None;
+            for (pos, id) in placed {
+                if let Some((_, last, ids)) = run.as_mut() {
+                    if pos == *last + 1 {
+                        *last = pos;
+                        ids.push(id);
+                        continue;
+                    }
+                }
+                if let Some((anchor, _, ids)) = run.take() {
+                    out.push(LineEvent {
+                        sheet_id,
+                        is_row,
+                        kind: LineEventKind::Removed { anchor },
+                        ids,
+                    });
+                }
+                // The nearest line before it that this step kept.
+                let anchor = (0..pos).rev().map(|p| lines[p]).find(|l| !gone.contains(l));
+                run = Some((anchor, pos, vec![id]));
+            }
+            if let Some((anchor, _, ids)) = run {
+                out.push(LineEvent {
+                    sheet_id,
+                    is_row,
+                    kind: LineEventKind::Removed { anchor },
+                    ids,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Where each of `wanted` sits in `lines`. Stops once all are found, so it
+/// costs as far down the sheet as the deepest one, not the sheet's length.
+pub(crate) fn positions_of(
+    lines: &imbl::Vector<u32>,
+    wanted: &HashSet<u32>,
+) -> std::collections::HashMap<u32, usize> {
+    let mut out = std::collections::HashMap::with_capacity(wanted.len());
+    if wanted.is_empty() {
+        return out;
+    }
+    for (i, id) in lines.iter().enumerate() {
+        if wanted.contains(id) {
+            out.insert(*id, i);
+            if out.len() == wanted.len() {
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// The single, workbook-wide temp branch: a review workspace. Every write
@@ -562,6 +707,12 @@ impl Controller {
                     result.col_inserted.len(),
                     result.col_removed.len(),
                 );
+                // `self.status` is still the state the step began from.
+                let step_lines = line_events(
+                    &self.status,
+                    (&result.row_inserted, &result.row_removed),
+                    (&result.col_inserted, &result.col_removed),
+                );
                 let header_updated: Vec<u32> = result
                     .header_updated
                     .iter()
@@ -629,6 +780,7 @@ impl Controller {
                     rows_removed: step_shape.1,
                     cols_inserted: step_shape.2,
                     cols_removed: step_shape.3,
+                    lines: step_lines.clone(),
                     status_after: status_after.clone(),
                 };
                 match record {
@@ -645,6 +797,7 @@ impl Controller {
                             last.rows_removed += step_shape.1;
                             last.cols_inserted += step_shape.2;
                             last.cols_removed += step_shape.3;
+                            last.lines.extend(step_lines.iter().cloned());
                             last.status_after = status_after.clone();
                         }
                         // Nothing to join: it is a step of its own.

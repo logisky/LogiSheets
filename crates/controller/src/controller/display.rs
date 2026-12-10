@@ -805,6 +805,39 @@ pub enum TempChangeKind {
     StyleOnly,
 }
 
+/// A run of rows or columns the temp branch inserted or removed: adjacent
+/// lines one step changed the same way.
+///
+/// Lines are matched by id, never by index, so positions stay right however
+/// later steps shift things. A removed run sits after the nearest line before
+/// it that still exists — its *anchor* — so a gap does not drift when lines
+/// above it come or go.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_line_change.ts", rename_all = "camelCase")]
+pub struct TempLineChange {
+    pub sheet_idx: usize,
+    pub is_row: bool,
+    pub kind: TempLineChangeKind,
+    /// `inserted`: the current index of the run's first line. `removed`: the
+    /// current index of the line just after the gap — the anchor's index
+    /// plus one, or `0` when nothing before the run survives. A gap at the
+    /// end of the sheet can name an index one past the last line.
+    pub start: usize,
+    pub count: usize,
+    /// `removed`: the index the run's first line had before the branch.
+    /// Absent for `inserted`.
+    pub original_start: Option<usize>,
+    /// The step that inserted or removed the run.
+    pub step: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_line_change_kind.ts", rename_all = "camelCase")]
+pub enum TempLineChangeKind {
+    Inserted,
+    Removed,
+}
+
 /// One live step of the open temp branch, as the review list shows it. Steps
 /// are numbered from 0 in the order they were made; rolling back to keep `n`
 /// steps keeps indices `0..n`.
@@ -839,6 +872,9 @@ pub struct TempStepInfo {
 #[ts(file_name = "temp_status_diff.ts", rename_all = "camelCase")]
 pub struct TempStatusDiff {
     pub cells: Vec<TempCellChange>,
+    /// Rows and columns inserted or removed, by sheet, rows before columns,
+    /// then by `start`. The cells of a removed line are not in `cells`.
+    pub lines: Vec<TempLineChange>,
 }
 
 #[derive(Debug, Clone, TS)]

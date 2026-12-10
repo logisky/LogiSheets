@@ -13,6 +13,15 @@
  *                   puts comments top right; this keeps clear of them).
  *   - styleOnly:    a dashed hairline only.
  *
+ * Rows and columns get two more, kept off the cells so they cover no data:
+ *
+ *   - inserted:     the run's row numbers / column letters tinted amber.
+ *   - removed:      a red seam where the run was, across headers and grid,
+ *                   with a small "N rows deleted" tag on it. The engine
+ *                   places a gap after the nearest line before it that still
+ *                   exists, so it does not drift as lines shift; removals
+ *                   that meet at one gap are one seam (see `LineMark`).
+ *
  * While a step is singled out in the review panel, every other step's marks
  * fade. Hovering a mark opens a card with before/after, the formula and the
  * step that made it. The layer never takes a pointer event: hover is a
@@ -30,9 +39,14 @@ import {
     yForRowEnd,
     yForRowStart,
 } from 'logisheets-engine'
-import type {TempCellChange} from 'logisheets-web'
+import type {TempCellChange, TempLineChange} from 'logisheets-web'
 import {globalStore} from '@/store'
-import {outlineEdges, stepMadeChange} from '@/components/temp-mode/review-model'
+import {
+    outlineEdges,
+    stepMadeChange,
+    stepMadeLine,
+    type LineMark,
+} from '@/components/temp-mode/review-model'
 import {
     authorKind,
     authorText,
@@ -52,6 +66,14 @@ const GHOST = '#98a2b3'
 const FADED = 0.3
 const CORNER = 6
 const HOVER_DELAY_MS = 300
+/** An inserted run's header tint, a shade stronger than the cell fill. */
+const HEADER_FILL = '#f7dca4'
+const SEAM = '#d14343'
+/** How close (px) the pointer must come to a seam to hover it. */
+const SEAM_REACH = 3
+/** The seam's tag: where it sits along the seam, and roughly how big. */
+const TAG_INSET = 6
+const TAG_SIZE = {w: 110, h: 16}
 
 export interface DiffLayerProps {
     grid: Grid | null
@@ -83,6 +105,81 @@ function visible(grid: Grid, c: {row: number; col: number}): boolean {
     const c1 = grid.columns[grid.columns.length - 1]?.idx
     if (r0 === undefined || c0 === undefined) return false
     return c.row >= r0 && c.row <= r1! && c.col >= c0 && c.col <= c1!
+}
+
+/**
+ * Where a line run shows on screen: for `inserted`, its band in the header
+ * strip; for `removed`, a zero-thickness seam at the gap, spanning the whole
+ * layer. `null` when the run is scrolled out of view.
+ */
+function lineRect(
+    grid: Grid,
+    l: LineMark,
+    host: {w: number; h: number}
+): Rect | null {
+    const lines = l.isRow ? grid.rows : grid.columns
+    const first = lines[0]?.idx
+    const last = lines[lines.length - 1]?.idx
+    if (first === undefined || last === undefined) return null
+    const start = l.isRow ? yForRowStart : xForColStart
+    const end = l.isRow ? yForRowEnd : xForColEnd
+    const offset = l.isRow ? LeftTop.height : LeftTop.width
+    if (l.kind === 'removed') {
+        if (l.start < first || l.start > last + 1) return null
+        const at =
+            offset + (l.start > last ? end(last, grid) : start(l.start, grid))
+        return l.isRow
+            ? {x: 0, y: at, w: host.w, h: 0}
+            : {x: at, y: 0, w: 0, h: host.h}
+    }
+    const lo = Math.max(l.start, first)
+    const hi = Math.min(l.start + l.count - 1, last)
+    if (lo > hi) return null
+    const a = offset + start(lo, grid)
+    const b = offset + end(hi, grid)
+    return l.isRow
+        ? {x: 0, y: a, w: LeftTop.width, h: b - a}
+        : {x: a, y: 0, w: b - a, h: LeftTop.height}
+}
+
+function paintLines(
+    ctx: CanvasRenderingContext2D,
+    grid: Grid,
+    lines: readonly LineMark[],
+    focus: number | null,
+    host: {w: number; h: number}
+) {
+    for (const l of lines) {
+        const r = lineRect(grid, l, host)
+        if (!r) continue
+        ctx.globalAlpha = focus === null || stepMadeLine(l, focus) ? 1 : FADED
+        if (l.kind === 'inserted') {
+            ctx.fillStyle = HEADER_FILL
+            ctx.fillRect(r.x, r.y, r.w, r.h)
+            continue
+        }
+        ctx.fillStyle = SEAM
+        // 2px, centred on the boundary between the lines either side.
+        if (l.isRow) ctx.fillRect(0, Math.round(r.y) - 1, r.w, 2)
+        else ctx.fillRect(Math.round(r.x) - 1, 0, 2, r.h)
+    }
+    ctx.globalAlpha = 1
+}
+
+/** Size a canvas for the screen's pixel ratio and clear it. */
+function prepare(
+    canvas: HTMLCanvasElement | null,
+    size: {w: number; h: number}
+): CanvasRenderingContext2D | null {
+    if (!canvas) return null
+    const dpr = window.devicePixelRatio || 1
+    canvas.width = Math.round(size.w * dpr)
+    canvas.height = Math.round(size.h * dpr)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, size.w, size.h)
+    return ctx
 }
 
 function paint(
@@ -190,14 +287,20 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     sheetIdx,
 }) {
     const rootRef = useRef<HTMLDivElement>(null)
-    const canvasRef = useRef<HTMLCanvasElement>(null)
+    const cellsCanvasRef = useRef<HTMLCanvasElement>(null)
+    const headersCanvasRef = useRef<HTMLCanvasElement>(null)
     const [size, setSize] = useState({w: 0, h: 0})
 
     const show = globalStore.isTempMode && globalStore.showTempChanges
     const all = globalStore.tempChanges
+    const allLines = globalStore.tempLineMarks
     const changes = useMemo(
         () => (show ? all.filter((c) => c.sheetIdx === sheetIdx) : []),
         [show, all, sheetIdx]
+    )
+    const lines = useMemo(
+        () => (show ? allLines.filter((l) => l.sheetIdx === sheetIdx) : []),
+        [show, allLines, sheetIdx]
     )
     const focus = globalStore.focusedTempStep
 
@@ -217,46 +320,125 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     }, [])
 
     useEffect(() => {
-        const canvas = canvasRef.current
-        if (!canvas) return
-        const dpr = window.devicePixelRatio || 1
-        canvas.width = Math.round(size.w * dpr)
-        canvas.height = Math.round(size.h * dpr)
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        ctx.clearRect(0, 0, size.w, size.h)
-        if (!grid || changes.length === 0) return
+        const cells = prepare(cellsCanvasRef.current, size)
+        const headers = prepare(headersCanvasRef.current, size)
+        if (!cells || !headers) return
+        if (!grid || (changes.length === 0 && lines.length === 0)) return
         const inView = changes.filter((c) => visible(grid, c))
-        ctx.save()
-        // Never over the row/column headers.
-        ctx.beginPath()
-        ctx.rect(LeftTop.width, LeftTop.height, size.w, size.h)
-        ctx.clip()
-        paint(ctx, grid, inView, focus)
-        ctx.restore()
-    }, [grid, changes, focus, size])
+        // Cell marks and the grid part of a seam: never over the headers.
+        cells.save()
+        cells.beginPath()
+        cells.rect(LeftTop.width, LeftTop.height, size.w, size.h)
+        cells.clip()
+        paint(cells, grid, inView, focus)
+        paintLines(cells, grid, lines, focus, size)
+        cells.restore()
+        // Header tints and the header part of a seam: only over the two
+        // header strips, not the corner.
+        headers.save()
+        headers.beginPath()
+        headers.rect(0, LeftTop.height, LeftTop.width, size.h)
+        headers.rect(LeftTop.width, 0, size.w, LeftTop.height)
+        headers.clip()
+        paintLines(headers, grid, lines, focus, size)
+        headers.restore()
+    }, [grid, changes, lines, focus, size])
 
-    const card = useHoverCard(rootRef, grid, changes)
+    const card = useHoverCard(rootRef, grid, changes, lines)
 
     // The card is a sibling, not a child: the root multiplies onto the grid,
-    // and a card inside it would let the cells show through.
+    // and a card inside it would let the cells show through. The headers are
+    // DOM strips stacked above the grid canvas, so their marks need a layer
+    // of their own above them; the cell marks stay below charts.
     return (
         <>
             <div ref={rootRef} className={styles['diff-root']}>
                 <canvas
-                    ref={canvasRef}
+                    ref={cellsCanvasRef}
                     className={styles['diff-canvas']}
                     style={{width: size.w, height: size.h}}
                 />
             </div>
+            <div className={`${styles['diff-root']} ${styles['diff-headers']}`}>
+                <canvas
+                    ref={headersCanvasRef}
+                    className={styles['diff-canvas']}
+                    style={{width: size.w, height: size.h}}
+                />
+            </div>
+            {grid && (
+                <SeamTags grid={grid} lines={lines} focus={focus} host={size} />
+            )}
             {card && <ChangeCard {...card} />}
         </>
     )
 })
 
+/**
+ * Where a seam's tag sits: just inside the grid, on the seam — after the
+ * row numbers for a row seam, under the column letters for a column seam.
+ */
+function tagPlace(l: LineMark, r: Rect): {x: number; y: number} {
+    return l.isRow
+        ? {x: LeftTop.width + TAG_INSET, y: r.y}
+        : {x: r.x, y: LeftTop.height + TAG_INSET}
+}
+
+/**
+ * The words on each seam in view. DOM, not canvas: the canvas multiplies
+ * onto the grid, and text there would blend into the cell beneath.
+ */
+function SeamTags({
+    grid,
+    lines,
+    focus,
+    host,
+}: {
+    grid: Grid
+    lines: readonly LineMark[]
+    focus: number | null
+    host: {w: number; h: number}
+}) {
+    const {t} = useTranslation()
+    return (
+        <>
+            {lines.map((l) => {
+                if (l.kind !== 'removed') return null
+                const r = lineRect(grid, l, host)
+                if (!r) return null
+                const at = tagPlace(l, r)
+                const faded = focus !== null && !stepMadeLine(l, focus)
+                return (
+                    <span
+                        key={`${l.isRow}:${l.start}`}
+                        className={`${styles['seam-tag']} ${
+                            l.isRow
+                                ? styles['seam-tag-row']
+                                : styles['seam-tag-col']
+                        }`}
+                        style={{
+                            left: at.x,
+                            top: at.y,
+                            opacity: faded ? FADED : 1,
+                        }}
+                        data-testid="temp-seam-tag"
+                    >
+                        {t(
+                            `ui.tempMode.line.${l.isRow ? 'rows' : 'cols'}.tag`,
+                            {
+                                count: l.count,
+                            }
+                        )}
+                    </span>
+                )
+            })}
+        </>
+    )
+}
+
 interface CardState {
-    change: TempCellChange
+    change?: TempCellChange
+    line?: LineMark
     rect: Rect
     /** Width of the layer, to flip the card left near the right edge. */
     hostWidth: number
@@ -269,18 +451,23 @@ interface CardState {
 function useHoverCard(
     rootRef: React.RefObject<HTMLDivElement | null>,
     grid: Grid | null,
-    changes: readonly TempCellChange[]
+    changes: readonly TempCellChange[],
+    lines: readonly LineMark[]
 ): CardState | null {
     const [card, setCard] = useState<CardState | null>(null)
 
     useEffect(() => {
-        if (!grid || changes.length === 0) {
+        // New data or a scrolled grid: whatever the card showed may be gone
+        // or elsewhere. The next mouse move opens it again.
+        setCard(null)
+        globalStore.setPointedTempStep(null)
+        if (!grid || (changes.length === 0 && lines.length === 0)) {
             setCard(null)
             globalStore.setPointedTempStep(null)
             return
         }
         let timer: ReturnType<typeof setTimeout> | undefined
-        let pending: TempCellChange | null = null
+        let pending: TempCellChange | LineMark | null = null
         const clear = () => {
             if (timer) clearTimeout(timer)
             timer = undefined
@@ -297,31 +484,79 @@ function useHoverCard(
                 y >= LeftTop.height &&
                 x < box.width &&
                 y < box.height
-            const hit = inCells
-                ? changes.find((c) => {
-                      if (!visible(grid, c)) return false
-                      const r = cellRect(grid, c.row, c.col)
-                      return (
-                          x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
-                      )
-                  })
-                : undefined
+            const host = {w: box.width, h: box.height}
+            // A seam is thin, so it wins over the cell beneath it.
+            let hit: CardState | undefined
+            for (const l of lines) {
+                const r = lineRect(grid, l, host)
+                if (!r) continue
+                const within = (b: Rect) =>
+                    x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h
+                let near: boolean
+                if (l.kind === 'removed') {
+                    // The seam itself, or its tag.
+                    const tag = tagPlace(l, r)
+                    const tagBox = l.isRow
+                        ? {
+                              x: tag.x,
+                              y: tag.y - TAG_SIZE.h / 2,
+                              ...TAG_SIZE,
+                          }
+                        : {
+                              x: tag.x - TAG_SIZE.w / 2,
+                              y: tag.y,
+                              ...TAG_SIZE,
+                          }
+                    near =
+                        (l.isRow
+                            ? Math.abs(y - r.y) <= SEAM_REACH
+                            : Math.abs(x - r.x) <= SEAM_REACH) || within(tagBox)
+                } else {
+                    near = within(r)
+                }
+                if (near) {
+                    hit = {line: l, rect: r, hostWidth: box.width}
+                    break
+                }
+            }
+            if (!hit && inCells) {
+                const c = changes.find((c) => {
+                    if (!visible(grid, c)) return false
+                    const r = cellRect(grid, c.row, c.col)
+                    return (
+                        x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+                    )
+                })
+                if (c)
+                    hit = {
+                        change: c,
+                        rect: cellRect(grid, c.row, c.col),
+                        hostWidth: box.width,
+                    }
+            }
             if (!hit) {
                 clear()
                 setCard(null)
                 globalStore.setPointedTempStep(null)
                 return
             }
-            if (hit === pending) return
+            const target = (hit.change ?? hit.line)!
+            if (target === pending) return
             clear()
-            pending = hit
+            pending = target
+            const found = hit
+            // A seam's card sits by the pointer, not at the layer's edge.
+            if (found.line?.kind === 'removed') {
+                found.rect = found.line.isRow
+                    ? {x, y: found.rect.y, w: 0, h: 0}
+                    : {x: found.rect.x, y, w: 0, h: 0}
+            }
+            const step = found.change
+                ? found.change.step
+                : found.line!.parts[0].step
             timer = setTimeout(() => {
-                setCard({
-                    change: hit,
-                    rect: cellRect(grid, hit.row, hit.col),
-                    hostWidth: box.width,
-                })
-                globalStore.setPointedTempStep(hit.step)
+                setCard(found)
+                globalStore.setPointedTempStep(step)
             }, HOVER_DELAY_MS)
         }
         document.addEventListener('mousemove', onMove)
@@ -329,7 +564,7 @@ function useHoverCard(
             clear()
             document.removeEventListener('mousemove', onMove)
         }
-    }, [rootRef, grid, changes])
+    }, [rootRef, grid, changes, lines])
 
     useEffect(() => () => globalStore.setPointedTempStep(null), [])
 
@@ -340,25 +575,44 @@ const CARD_WIDTH = 240
 
 const ChangeCard = observer(function ChangeCard({
     change,
+    line,
     rect,
     hostWidth,
 }: CardState) {
-    const {t} = useTranslation()
-    const step = globalStore.tempSteps[change.step]
     const right = rect.x + rect.w + 8
     const left =
         right + CARD_WIDTH > hostWidth ? rect.x - CARD_WIDTH - 8 : right
+    return (
+        <div
+            className={styles['diff-card']}
+            style={{
+                left: Math.max(LeftTop.width, left),
+                top: Math.max(0, rect.y),
+            }}
+            data-testid="temp-change-card"
+        >
+            {change && (
+                <>
+                    <CellCardBody change={change} />
+                    <StepLine
+                        idx={change.step}
+                        caused={change.kind === 'recalculated'}
+                    />
+                </>
+            )}
+            {line && <LineCardBody line={line} />}
+        </div>
+    )
+})
+
+function CellCardBody({change}: {change: TempCellChange}) {
+    const {t} = useTranslation()
     const where = `${toA1notation(change.col)}${change.row + 1}`
     const valueText = (v: TempCellChange['oldValue']) =>
         valueToString(v) || String(t('ui.tempMode.card.blank'))
     const formulaChanged = change.oldFormula !== change.newFormula
-
     return (
-        <div
-            className={styles['diff-card']}
-            style={{left: Math.max(LeftTop.width, left), top: rect.y}}
-            data-testid="temp-change-card"
-        >
+        <>
             <div className={styles['card-head']}>
                 <b>{where}</b> · {t(`ui.tempMode.kind.${change.kind}`)}
             </div>
@@ -398,26 +652,86 @@ const ChangeCard = observer(function ChangeCard({
                     </div>
                 )
             )}
-            {step && (
-                <div className={styles['card-step']}>
-                    {t(
-                        change.kind === 'recalculated'
-                            ? 'ui.tempMode.card.causedBy'
-                            : 'ui.tempMode.card.madeBy',
-                        {n: step.idx + 1}
-                    )}
-                    <span
-                        className={`${styles['card-author']} ${
-                            styles[`author-${authorKind(step.author)}`]
-                        }`}
-                    >
-                        {authorText(step.author, t)}
-                    </span>
-                    <span className={styles['card-label']}>
-                        {stepLabel(step.label, t)}
-                    </span>
+        </>
+    )
+}
+
+/** A row number or column letter, as the headers show it. */
+function lineName(isRow: boolean, idx: number): string {
+    return isRow ? String(idx + 1) : toA1notation(idx)
+}
+
+/**
+ * A line mark's card: what happened in all, then each part with the step
+ * that made it — a gap several removals met at lists them all.
+ */
+function LineCardBody({line}: {line: LineMark}) {
+    const {t} = useTranslation()
+    const axis = line.isRow ? 'rows' : 'cols'
+    const rangeOf = (p: TempLineChange) => {
+        const from = p.kind === 'removed' ? p.originalStart! : p.start
+        return {
+            count: p.count,
+            from: lineName(p.isRow, from),
+            to: lineName(p.isRow, from + p.count - 1),
+        }
+    }
+    return (
+        <>
+            <div className={styles['card-head']}>
+                <b>
+                    {t(`ui.tempMode.line.${axis}.${line.kind}`, {
+                        count: line.count,
+                    })}
+                </b>
+            </div>
+            {line.parts.map((p, i) => (
+                <div key={i} className={styles['card-part']}>
+                    <div className={styles['card-label']}>
+                        {t(
+                            p.kind === 'removed'
+                                ? `ui.tempMode.line.${axis}.was`
+                                : `ui.tempMode.line.${axis}.at`,
+                            rangeOf(p)
+                        )}
+                    </div>
+                    <StepLine idx={p.step} caused={false} />
                 </div>
+            ))}
+        </>
+    )
+}
+
+const StepLine = observer(function StepLine({
+    idx,
+    caused,
+}: {
+    idx: number
+    caused: boolean
+}) {
+    const {t} = useTranslation()
+    const step = globalStore.tempSteps[idx]
+    if (!step) return null
+    return (
+        <div className={styles['card-step']}>
+            {t(
+                caused
+                    ? 'ui.tempMode.card.causedBy'
+                    : 'ui.tempMode.card.madeBy',
+                {
+                    n: step.idx + 1,
+                }
             )}
+            <span
+                className={`${styles['card-author']} ${
+                    styles[`author-${authorKind(step.author)}`]
+                }`}
+            >
+                {authorText(step.author, t)}
+            </span>
+            <span className={styles['card-label']}>
+                {stepLabel(step.label, t)}
+            </span>
         </div>
     )
 })

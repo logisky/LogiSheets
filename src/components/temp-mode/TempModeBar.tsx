@@ -37,7 +37,7 @@ export const TempModeBar = observer(function TempModeBar({
     const {t} = useTranslation()
     if (!globalStore.isTempMode) return null
     const steps = globalStore.tempSteps.length
-    const changes = globalStore.tempChanges.length
+    const changes = globalStore.tempPlaces.length
     const panelOpen = globalStore.tempReviewPanelOpen
     const marks = globalStore.showTempChanges
 

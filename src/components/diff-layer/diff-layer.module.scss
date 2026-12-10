@@ -15,10 +15,40 @@
     mix-blend-mode: multiply;
 }
 
+// The row/column headers are DOM strips at z 1, later in the DOM than the
+// cell layer; their marks go one level up. Nothing else paints here.
+.diff-headers {
+    z-index: 2;
+}
+
 .diff-canvas {
     position: absolute;
     left: 0;
     top: 0;
+}
+
+// A seam's words: small, red on white, centred on the seam. Not blended,
+// so it reads over whatever cell it lands on.
+.seam-tag {
+    position: absolute;
+    pointer-events: none;
+    z-index: 2;
+    padding: 0 5px;
+    border: 1px solid #f4c7c3;
+    border-radius: 4px;
+    background: #fff;
+    color: #b42318;
+    font-size: 10px;
+    line-height: 14px;
+    white-space: nowrap;
+}
+
+.seam-tag-row {
+    transform: translateY(-50%);
+}
+
+.seam-tag-col {
+    transform: translateX(-50%);
 }
 
 // The app's soft card: rounded, hairline border, soft shadow.
@@ -110,4 +140,11 @@
 .card-label {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+// One part of a line mark's card; parts after the first get a hairline.
+.card-part + .card-part {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid #f2f4f7;
 }

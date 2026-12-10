@@ -1,7 +1,18 @@
 import {makeObservable, observable, observableRef, action, computed} from 'mobx'
 import {createContext} from 'react'
 import {SelectedData} from 'logisheets-engine'
-import type {CellLayout, TempCellChange, TempStepInfo} from 'logisheets-web'
+import type {
+    CellLayout,
+    TempCellChange,
+    TempLineChange,
+    TempStepInfo,
+} from 'logisheets-web'
+import {
+    lineMarks,
+    reviewPlaces,
+    type LineMark,
+    type ReviewPlace,
+} from '@/components/temp-mode/review-model'
 
 /** Persisted choice: route Watson's edits through temp mode for review. */
 const KEY_REVIEW_AI_EDITS = 'logisheets.reviewAiEdits'
@@ -53,6 +64,9 @@ export class GlobalStore {
             tempReviewPanelOpen: observable,
             tempSteps: observableRef,
             tempChanges: observableRef,
+            tempLines: observableRef,
+            tempLineMarks: computed,
+            tempPlaces: computed,
             hoveredTempStep: observable,
             selectedTempStep: observable,
             focusedTempStep: computed,
@@ -133,6 +147,7 @@ export class GlobalStore {
             this.tempReviewPanelOpen = false
             this.tempSteps = []
             this.tempChanges = []
+            this.tempLines = []
             this.hoveredTempStep = null
             this.selectedTempStep = null
             this.pointedTempStep = null
@@ -182,13 +197,27 @@ export class GlobalStore {
      */
     tempSteps: readonly TempStepInfo[] = []
     tempChanges: readonly TempCellChange[] = []
+    /** Rows and columns the review inserted or removed. */
+    tempLines: readonly TempLineChange[] = []
+
+    /** The line runs as the grid marks them: removals at one gap merged. */
+    get tempLineMarks(): readonly LineMark[] {
+        return lineMarks(this.tempLines)
+    }
+
+    /** Every stop of the review — cells and line marks — in reading order. */
+    get tempPlaces(): readonly ReviewPlace[] {
+        return reviewPlaces(this.tempChanges, this.tempLineMarks)
+    }
 
     setTempReviewData(
         steps: readonly TempStepInfo[],
-        changes: readonly TempCellChange[]
+        changes: readonly TempCellChange[],
+        lines: readonly TempLineChange[] = []
     ) {
         this.tempSteps = steps
         this.tempChanges = changes
+        this.tempLines = lines
         // A step rolled away cannot stay focused.
         if (
             this.hoveredTempStep !== null &&

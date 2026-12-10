@@ -1910,8 +1910,8 @@
             "body": "edits wait here for your review",
             "steps_one": "{{count}} step",
             "steps_other": "{{count}} steps",
-            "changed_one": "{{count}} cell changed",
-            "changed_other": "{{count}} cells changed",
+            "changed_one": "{{count}} change",
+            "changed_other": "{{count}} changes",
             "commit": "Accept all",
             "discard": "Discard all",
             "commitTip": "Keep every step, as a single undo step, and leave temp mode",
@@ -1968,6 +1968,32 @@
                 "blank": "(blank)",
                 "madeBy": "Step {{n}}",
                 "causedBy": "Caused by step {{n}}"
+            },
+            "line": {
+                "rows": {
+                    "inserted_one": "Inserted {{count}} row",
+                    "inserted_other": "Inserted {{count}} rows",
+                    "removed_one": "Removed {{count}} row",
+                    "removed_other": "Removed {{count}} rows",
+                    "at_one": "Row {{from}}",
+                    "at_other": "Rows {{from}}–{{to}}",
+                    "was_one": "Was row {{from}}",
+                    "was_other": "Were rows {{from}}–{{to}}",
+                    "tag_one": "{{count}} row deleted",
+                    "tag_other": "{{count}} rows deleted"
+                },
+                "cols": {
+                    "inserted_one": "Inserted {{count}} column",
+                    "inserted_other": "Inserted {{count}} columns",
+                    "removed_one": "Removed {{count}} column",
+                    "removed_other": "Removed {{count}} columns",
+                    "at_one": "Column {{from}}",
+                    "at_other": "Columns {{from}}–{{to}}",
+                    "was_one": "Was column {{from}}",
+                    "was_other": "Were columns {{from}}–{{to}}",
+                    "tag_one": "{{count}} column deleted",
+                    "tag_other": "{{count}} columns deleted"
+                }
             }
         },
         "nameManager": {

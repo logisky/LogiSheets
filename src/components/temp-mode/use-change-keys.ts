@@ -9,7 +9,7 @@ import {globalStore} from '@/store'
 export function useChangeNavigationKeys(step: (dir: 1 | -1) => void): void {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (!globalStore.isTempMode || globalStore.tempChanges.length === 0)
+            if (!globalStore.isTempMode || globalStore.tempPlaces.length === 0)
                 return
             if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return

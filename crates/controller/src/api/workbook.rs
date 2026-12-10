@@ -1,16 +1,17 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{cell_positioner::CellPositioner, worksheet::Worksheet};
 use crate::{
     CellInfo, Controller,
     connectors::NameFetcher,
     controller::{
-        FormulaFormat, StepMeta,
+        FormulaFormat, LineEventKind, StepMeta, TempStatus,
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
-            ShadowCellInfo, SheetInfo, TempCellChange, TempChangeKind, TempStatusDiff,
-            TempStepInfo, Value as DisplayValue,
+            ShadowCellInfo, SheetInfo, TempCellChange, TempChangeKind, TempLineChange,
+            TempLineChangeKind, TempStatusDiff, TempStepInfo, Value as DisplayValue,
         },
+        positions_of,
         status::Status,
     },
     edit_action::{ActionEffect, PayloadsAction, SheetCellId, StatusCode},
@@ -509,8 +510,7 @@ impl Workbook {
                     .iter()
                     .filter(|(sheet_id, cell_id)| match before {
                         Some(before) => {
-                            cell_input(before, *sheet_id, cell_id)
-                                != cell_input(&step.status_after, *sheet_id, cell_id)
+                            input_changed(before, &step.status_after, *sheet_id, cell_id)
                         }
                         None => true,
                     })
@@ -1375,11 +1375,9 @@ impl Workbook {
     /// branch is currently active.
     ///
     /// Position (`row`, `col`) reflects the *current* sheet coordinates
-    /// in the temp branch — block inserts may have shifted earlier rows
-    /// since the fork point. Cells whose `CellId` exists in temp but
-    /// not in main (or vice versa) are skipped here; for the moment
-    /// they surface as structural changes which a future revision can
-    /// add to the diff.
+    /// in the temp branch — inserts may have shifted earlier rows since
+    /// the fork point. A cell on a removed row or column is not in
+    /// `cells`; the removal itself is in `lines`.
     pub fn get_temp_status_changes(&self) -> Result<TempStatusDiff> {
         let Some(temp) = &self.controller.temp_status else {
             return Ok(TempStatusDiff::default());
@@ -1400,9 +1398,7 @@ impl Workbook {
             };
             for key in &step.updated_cells {
                 last_value_step.insert(*key, idx);
-                if cell_input(before, key.0, &key.1)
-                    != cell_input(&step.status_after, key.0, &key.1)
-                {
+                if input_changed(before, &step.status_after, key.0, &key.1) {
                     written_by.entry(*key).or_default().push(idx);
                 }
             }
@@ -1435,7 +1431,7 @@ impl Workbook {
             let old_value = read_display_value(&temp.fork_status, sheet_id, &cell_id);
             let new_value = read_display_value(now, sheet_id, &cell_id);
             let styled = last_style_step.contains_key(&(sheet_id, cell_id));
-            let kind = if old_input != new_input {
+            let kind = if input_changed(&temp.fork_status, now, sheet_id, &cell_id) {
                 if new_input == CellInput::Literal(DisplayValue::Empty)
                     && old_input != CellInput::Literal(DisplayValue::Empty)
                 {
@@ -1473,7 +1469,8 @@ impl Workbook {
             });
         }
         cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
-        Ok(TempStatusDiff { cells })
+        let lines = temp_line_changes(temp, now);
+        Ok(TempStatusDiff { cells, lines })
     }
 
     /// Evaluate a formula (with its leading `=`) as a condition on this sheet
@@ -1536,6 +1533,168 @@ impl Workbook {
     }
 }
 
+/// Rows and columns the branch inserted or removed, each run named by the
+/// step that made it — read from the steps' own records ([`LineEvent`]),
+/// oldest first, never by comparing whole sheets. A line inserted and later
+/// removed inside the branch shows up nowhere. A removed line's gap sits
+/// after its anchor; when a later step removed the anchor too, the gap
+/// follows that step's record to the anchor's own anchor, and so on to a
+/// line that still stands.
+fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
+    type Key = (SheetId, bool);
+    // Lines the branch inserted that still stand: id -> step.
+    let mut inserted: HashMap<(Key, u32), usize> = HashMap::new();
+    // Every removal's anchor, branch-inserted lines included, for the chain.
+    let mut anchor_of: HashMap<(Key, u32), Option<u32>> = HashMap::new();
+    // Lines that were there before the branch and are gone: (id, step).
+    let mut removed: Vec<(Key, u32, usize)> = Vec::new();
+    for (idx, step) in temp.steps.iter().enumerate() {
+        for e in &step.lines {
+            let key = (e.sheet_id, e.is_row);
+            match e.kind {
+                LineEventKind::Inserted => {
+                    for id in &e.ids {
+                        inserted.insert((key, *id), idx);
+                    }
+                }
+                LineEventKind::Removed { anchor } => {
+                    for id in &e.ids {
+                        anchor_of.insert((key, *id), anchor);
+                        if inserted.remove(&(key, *id)).is_none() {
+                            removed.push((key, *id, idx));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let standing = |key: Key, mut a: Option<u32>| {
+        while let Some(id) = a {
+            match anchor_of.get(&(key, id)) {
+                Some(next) => a = *next,
+                None => break,
+            }
+        }
+        a
+    };
+
+    let mut keys: Vec<Key> = inserted
+        .keys()
+        .map(|(k, _)| *k)
+        .chain(removed.iter().map(|(k, _, _)| *k))
+        .collect();
+    keys.sort();
+    keys.dedup();
+
+    let mut out = Vec::new();
+    for key in keys {
+        let (sheet_id, is_row) = key;
+        let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
+            continue;
+        };
+        let lines_of = |status: &Status| {
+            status.navigator.sheet_navs.get(&sheet_id).map(|nav| {
+                if is_row {
+                    nav.data.rows.clone()
+                } else {
+                    nav.data.cols.clone()
+                }
+            })
+        };
+        let Some(now_lines) = lines_of(now) else {
+            continue;
+        };
+
+        let ins: Vec<(u32, usize)> = inserted
+            .iter()
+            .filter(|((k, _), _)| *k == key)
+            .map(|((_, id), step)| (*id, *step))
+            .collect();
+        let rem: Vec<(u32, Option<u32>, usize)> = removed
+            .iter()
+            .filter(|(k, _, _)| *k == key)
+            .map(|(_, id, step)| (*id, standing(key, anchor_of[&(key, *id)]), *step))
+            .collect();
+
+        // Where things are now (inserted lines, anchors) and were before the
+        // branch (removed lines): one pass each, as deep as the deepest.
+        let want_now: HashSet<u32> = ins
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(rem.iter().filter_map(|(_, a, _)| *a))
+            .collect();
+        let now_at = positions_of(&now_lines, &want_now);
+        let fork_at = match lines_of(&temp.fork_status) {
+            Some(fork_lines) => {
+                positions_of(&fork_lines, &rem.iter().map(|(id, _, _)| *id).collect())
+            }
+            None => Default::default(),
+        };
+
+        // Inserted: consecutive lines one step put in.
+        let mut placed: Vec<(usize, usize)> = ins
+            .iter()
+            .filter_map(|(id, step)| now_at.get(id).map(|p| (*p, *step)))
+            .collect();
+        placed.sort();
+        let mut it = placed.into_iter().peekable();
+        while let Some((start, step)) = it.next() {
+            let mut count = 1;
+            while it.peek() == Some(&(start + count, step)) {
+                count += 1;
+                it.next();
+            }
+            out.push(TempLineChange {
+                sheet_idx,
+                is_row,
+                kind: TempLineChangeKind::Inserted,
+                start,
+                count,
+                original_start: None,
+                step,
+            });
+        }
+
+        // Removed: lines one step took out of one gap, consecutive before
+        // the branch. A gap whose anchor no longer resolves (pushed off the
+        // sheet's end) is dropped.
+        let mut gaps: Vec<(usize, usize, usize)> = Vec::new(); // (start, step, fork pos)
+        for (id, anchor, step) in rem {
+            let Some(pos) = fork_at.get(&id) else {
+                continue;
+            };
+            let start = match anchor {
+                None => 0,
+                Some(a) => match now_at.get(&a) {
+                    Some(p) => p + 1,
+                    None => continue,
+                },
+            };
+            gaps.push((start, step, *pos));
+        }
+        gaps.sort();
+        let mut it = gaps.into_iter().peekable();
+        while let Some((start, step, first)) = it.next() {
+            let mut count = 1;
+            while it.peek() == Some(&(start, step, first + count)) {
+                count += 1;
+                it.next();
+            }
+            out.push(TempLineChange {
+                sheet_idx,
+                is_row,
+                kind: TempLineChangeKind::Removed,
+                start,
+                count,
+                original_start: Some(first),
+                step,
+            });
+        }
+    }
+    out.sort_by_key(|l| (l.sheet_idx, !l.is_row, l.start, l.original_start));
+    out
+}
+
 /// Read a single cell's display value from a specific Status. The temp
 /// branch and the fork (main) branch are both `Status` instances — this
 /// helper lets `get_temp_status_changes` resolve old/new values without
@@ -1560,24 +1719,49 @@ impl CellInput {
 }
 
 fn cell_input(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> CellInput {
+    cell_input_seen_from(status, status, sheet_id, cell_id)
+}
+
+/// A cell's input as held in `status`, with any formula written out through
+/// `view`'s ids-to-positions. Formulas store references by row/column id, so
+/// a formula nobody rewrote reads the same from either side however lines
+/// moved — `SUM(A1:A6)` from before a row went in reads as today's
+/// `SUM(A1:A7)`. Comparing text written out from one side alone would call
+/// every reference shift a write.
+fn cell_input_seen_from(
+    status: &Status,
+    view: &Status,
+    sheet_id: SheetId,
+    cell_id: &CellId,
+) -> CellInput {
     if let Some(node) = status.formula_manager.formulas.get(&(sheet_id, *cell_id)) {
         let mut fetcher = NameFetcher {
-            func_manager: &status.func_id_manager,
-            sheet_id_manager: &status.sheet_id_manager,
-            external_links_manager: &status.external_links_manager,
-            text_id_manager: &status.text_id_manager,
-            name_id_manager: &status.name_id_manager,
-            navigator: &status.navigator,
-            range_manager: &status.range_manager,
-            cube_manager: &status.cube_manager,
-            ext_ref_manager: &status.ext_ref_manager,
-            block_schema_manager: &status.block_schema_manager,
+            func_manager: &view.func_id_manager,
+            sheet_id_manager: &view.sheet_id_manager,
+            external_links_manager: &view.external_links_manager,
+            text_id_manager: &view.text_id_manager,
+            name_id_manager: &view.name_id_manager,
+            navigator: &view.navigator,
+            range_manager: &view.range_manager,
+            cube_manager: &view.cube_manager,
+            ext_ref_manager: &view.ext_ref_manager,
+            block_schema_manager: &view.block_schema_manager,
         };
         if let Ok(f) = unparse::unparse(node, &mut fetcher, sheet_id) {
             return CellInput::Formula(f);
         }
+        // Something it refers to is gone from `view`: read it as written.
+        if !std::ptr::eq(status, view) {
+            return cell_input(status, sheet_id, cell_id);
+        }
     }
     CellInput::Literal(read_display_value(status, sheet_id, cell_id))
+}
+
+/// Whether someone wrote to the cell between `before` and `after`: its
+/// literal changed, or its formula did beyond references that moved.
+fn input_changed(before: &Status, after: &Status, sheet_id: SheetId, cell_id: &CellId) -> bool {
+    cell_input_seen_from(before, after, sheet_id, cell_id) != cell_input(after, sheet_id, cell_id)
 }
 
 fn read_display_value(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> DisplayValue {
@@ -1649,7 +1833,7 @@ fn is_conditional_formatting_payload(p: &crate::edit_action::EditPayload) -> boo
 mod temp_change_tests {
     use super::Workbook;
     use crate::controller::StepMeta;
-    use crate::controller::display::{TempChangeKind, Value};
+    use crate::controller::display::{TempChangeKind, TempLineChangeKind, Value};
     use crate::edit_action::{
         CellClear, CellInput, CellStyleUpdate, EditPayload, PayloadsAction, StyleUpdateType,
     };
@@ -1784,5 +1968,189 @@ mod temp_change_tests {
         assert_eq!(steps[0].recalculated_count, 1);
         assert_eq!(steps[1].cell_count, 1);
         assert_eq!(steps[1].recalculated_count, 0);
+    }
+
+    fn rows(insert: bool, start: usize, count: usize) -> EditPayload {
+        use crate::edit_action::{DeleteRows, InsertRows};
+        if insert {
+            EditPayload::InsertRows(InsertRows {
+                sheet_idx: 0,
+                start,
+                count,
+            })
+        } else {
+            EditPayload::DeleteRows(DeleteRows {
+                sheet_idx: 0,
+                start,
+                count,
+            })
+        }
+    }
+
+    fn line_summary(
+        wb: &Workbook,
+    ) -> Vec<(bool, TempLineChangeKind, usize, usize, Option<usize>, usize)> {
+        wb.get_temp_status_changes()
+            .unwrap()
+            .lines
+            .into_iter()
+            .map(|l| (l.is_row, l.kind, l.start, l.count, l.original_start, l.step))
+            .collect()
+    }
+
+    #[test]
+    fn inserted_and_removed_rows_are_runs_named_by_their_step() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(true, 3, 2)]);
+        // Now-index 10 and 11 are the original rows 8 and 9.
+        step(&mut wb, vec![rows(false, 10, 2)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Inserted, 3, 2, None, 0),
+                (true, Removed, 10, 2, Some(8), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_removed_run_stays_after_its_anchor_as_lines_shift() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        // Remove original rows 5 and 6: the gap sits after row 4.
+        step(&mut wb, vec![rows(false, 5, 2)]);
+        // Three rows above it push row 4 to index 7; the gap follows.
+        step(&mut wb, vec![rows(true, 1, 3)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Inserted, 1, 3, None, 1),
+                (true, Removed, 8, 2, Some(5), 0),
+            ]
+        );
+        // Now remove the anchor itself (original row 4, at index 7): both
+        // gaps fall back to original row 3, at index 6.
+        step(&mut wb, vec![rows(false, 7, 1)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Inserted, 1, 3, None, 1),
+                (true, Removed, 7, 1, Some(4), 2),
+                (true, Removed, 7, 2, Some(5), 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_inserted_then_removed_in_the_branch_are_not_listed() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(true, 2, 2)]);
+        step(&mut wb, vec![rows(false, 2, 2)]);
+        assert!(line_summary(&wb).is_empty());
+
+        use crate::edit_action::InsertCols;
+        step(
+            &mut wb,
+            vec![EditPayload::InsertCols(InsertCols {
+                sheet_idx: 0,
+                start: 1,
+                count: 1,
+            })],
+        );
+        assert_eq!(
+            line_summary(&wb),
+            vec![(false, TempLineChangeKind::Inserted, 1, 1, None, 2)]
+        );
+    }
+
+    #[test]
+    fn a_reference_that_moved_with_its_lines_is_not_a_write() {
+        let mut wb = Workbook::default();
+        committed(
+            &mut wb,
+            vec![
+                input(0, 0, "1"),
+                input(1, 0, "2"),
+                input(2, 0, "3"),
+                input(3, 0, "=SUM(A1:A3)"),
+            ],
+        );
+        // Removing row 2 turns the text into SUM(A1:A2) and the value into
+        // 4, but nobody touched the formula.
+        step(&mut wb, vec![rows(false, 1, 1)]);
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        let sum = cells
+            .iter()
+            .find(|c| c.row == 2 && c.col == 0)
+            .unwrap_or_else(|| panic!("{cells:?}"));
+        assert_eq!(sum.kind, TempChangeKind::Recalculated);
+        assert_eq!(sum.new_value, Value::Number(4.0));
+        assert!(sum.written_by.is_empty());
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].cell_count, 0);
+        assert_eq!(steps[0].recalculated_count, 1);
+    }
+
+    #[test]
+    fn removals_that_meet_share_one_gap_and_keep_their_steps() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        // Original rows 5 and 6, then 7 (now at index 5), then 4 (index 4):
+        // one gap after row 3, removed by three steps.
+        step(&mut wb, vec![rows(false, 5, 2)]);
+        step(&mut wb, vec![rows(false, 5, 1)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Removed, 5, 2, Some(5), 0),
+                (true, Removed, 5, 1, Some(7), 1),
+            ]
+        );
+        step(&mut wb, vec![rows(false, 4, 1)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Removed, 4, 1, Some(4), 2),
+                (true, Removed, 4, 2, Some(5), 0),
+                (true, Removed, 4, 1, Some(7), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_s_line_record_never_changes_afterwards() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(false, 5, 2)]);
+        let first = wb.controller.temp_steps()[0].lines.clone();
+        // Remove the anchor, insert above it, remove more at the gap.
+        step(&mut wb, vec![rows(false, 4, 1)]);
+        step(&mut wb, vec![rows(true, 0, 3)]);
+        step(&mut wb, vec![rows(false, 7, 1)]);
+        assert_eq!(wb.controller.temp_steps()[0].lines, first);
+    }
+
+    #[test]
+    fn one_step_removing_neighbours_in_two_payloads_is_one_gap() {
+        use crate::controller::LineEventKind;
+        let mut wb = Workbook::default();
+        // Row 5, then row 4: both gone, anchored after row 3.
+        step(&mut wb, vec![rows(false, 5, 1), rows(false, 4, 1)]);
+        let lines = &wb.controller.temp_steps()[0].lines;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].kind, LineEventKind::Removed { anchor: Some(3) });
+        assert_eq!(lines[0].ids, vec![4, 5]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![(true, TempLineChangeKind::Removed, 4, 2, Some(4), 0)]
+        );
+    }
+
+    #[test]
+    fn lines_one_step_inserts_and_removes_leave_no_record() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(true, 2, 2), rows(false, 2, 2)]);
+        assert!(wb.controller.temp_steps()[0].lines.is_empty());
+        assert!(line_summary(&wb).is_empty());
     }
 }
