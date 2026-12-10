@@ -3,12 +3,13 @@ use std::collections::{BTreeSet, HashMap};
 use super::{cell_positioner::CellPositioner, worksheet::Worksheet};
 use crate::{
     CellInfo, Controller,
+    connectors::NameFetcher,
     controller::{
         FormulaFormat, StepMeta,
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
-            ShadowCellInfo, SheetInfo, TempCellChange, TempStatusDiff, TempStepInfo,
-            Value as DisplayValue,
+            ShadowCellInfo, SheetInfo, TempCellChange, TempChangeKind, TempStatusDiff,
+            TempStepInfo, Value as DisplayValue,
         },
         status::Status,
     },
@@ -25,7 +26,7 @@ use logisheets_base::{
     errors::BasicError,
 };
 use logisheets_lexer::lex;
-use logisheets_parser::ast;
+use logisheets_parser::{ast, unparse};
 use logisheets_workbook::logisheets::AppData;
 
 const CALC_CONDITION_EPHEMERAL_ID: u64 = 225715;
@@ -499,6 +500,21 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(idx, step)| {
+                let before = match idx {
+                    0 => self.controller.temp_status.as_ref().map(|t| &t.fork_status),
+                    _ => Some(&self.controller.temp_steps()[idx - 1].status_after),
+                };
+                let written = step
+                    .updated_cells
+                    .iter()
+                    .filter(|(sheet_id, cell_id)| match before {
+                        Some(before) => {
+                            cell_input(before, *sheet_id, cell_id)
+                                != cell_input(&step.status_after, *sheet_id, cell_id)
+                        }
+                        None => true,
+                    })
+                    .count();
                 let mut sheet_idxs: Vec<usize> = step
                     .updated_cells
                     .iter()
@@ -512,7 +528,8 @@ impl Workbook {
                     idx,
                     author: step.meta.author.clone(),
                     label: step.meta.label.clone(),
-                    cell_count: step.updated_cells.len(),
+                    cell_count: written,
+                    recalculated_count: step.updated_cells.len() - written,
                     style_count: step.style_updated.len(),
                     rows_inserted: step.rows_inserted,
                     rows_removed: step.rows_removed,
@@ -1367,42 +1384,95 @@ impl Workbook {
         let Some(temp) = &self.controller.temp_status else {
             return Ok(TempStatusDiff::default());
         };
+        let now = &self.controller.status;
+
+        // Which steps wrote (changed the input of) each cell, and the last
+        // step to touch it at all. A step's own before/after snapshots tell
+        // the two apart, so this stays right after undo and rollback.
+        let mut written_by: HashMap<(SheetId, CellId), Vec<usize>> = HashMap::new();
+        let mut last_value_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
+        let mut last_style_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
+        for (idx, step) in temp.steps.iter().enumerate() {
+            let before = if idx == 0 {
+                &temp.fork_status
+            } else {
+                &temp.steps[idx - 1].status_after
+            };
+            for key in &step.updated_cells {
+                last_value_step.insert(*key, idx);
+                if cell_input(before, key.0, &key.1)
+                    != cell_input(&step.status_after, key.0, &key.1)
+                {
+                    written_by.entry(*key).or_default().push(idx);
+                }
+            }
+            for key in &step.style_updated {
+                last_style_step.insert(*key, idx);
+            }
+        }
+
+        let mut keys: Vec<(SheetId, CellId)> = last_value_step.keys().copied().collect();
+        keys.extend(
+            last_style_step
+                .keys()
+                .filter(|k| !last_value_step.contains_key(k))
+                .copied(),
+        );
 
         let mut cells: Vec<TempCellChange> = Vec::new();
-        for (sheet_id, cell_id) in &temp.updated_cells() {
-            // Resolve to (row, col) via the current navigator (post-
-            // temp). If the cell was deleted (no longer addressable),
-            // skip it — that surfaces as a structural diff, future
-            // work.
-            let (row, col) = match self
-                .controller
-                .status
-                .navigator
-                .clone()
-                .fetch_cell_idx(sheet_id, cell_id)
-            {
-                Ok(rc) => rc,
-                Err(_) => continue,
+        for (sheet_id, cell_id) in keys {
+            // Resolve to (row, col) via the current navigator. A cell that
+            // is no longer addressable (deleted) is a structural change,
+            // which this list does not carry.
+            let Ok((row, col)) = now.navigator.clone().fetch_cell_idx(&sheet_id, &cell_id) else {
+                continue;
             };
-            let sheet_idx = match self
-                .controller
-                .status
-                .sheet_info_manager
-                .get_sheet_idx(sheet_id)
-            {
-                Some(i) => i,
-                None => continue,
+            let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
+                continue;
             };
-            let new_value = read_display_value(&self.controller.status, *sheet_id, cell_id);
-            let old_value = read_display_value(&temp.fork_status, *sheet_id, cell_id);
+            let old_input = cell_input(&temp.fork_status, sheet_id, &cell_id);
+            let new_input = cell_input(now, sheet_id, &cell_id);
+            let old_value = read_display_value(&temp.fork_status, sheet_id, &cell_id);
+            let new_value = read_display_value(now, sheet_id, &cell_id);
+            let styled = last_style_step.contains_key(&(sheet_id, cell_id));
+            let kind = if old_input != new_input {
+                if new_input == CellInput::Literal(DisplayValue::Empty)
+                    && old_input != CellInput::Literal(DisplayValue::Empty)
+                {
+                    TempChangeKind::Cleared
+                } else {
+                    TempChangeKind::Written
+                }
+            } else if old_value != new_value {
+                TempChangeKind::Recalculated
+            } else if styled {
+                TempChangeKind::StyleOnly
+            } else {
+                // Written back to what it was: nothing left to review.
+                continue;
+            };
+            let step = match kind {
+                TempChangeKind::StyleOnly => last_style_step[&(sheet_id, cell_id)],
+                _ => {
+                    let v = last_value_step.get(&(sheet_id, cell_id)).copied();
+                    let s = last_style_step.get(&(sheet_id, cell_id)).copied();
+                    v.max(s).unwrap_or(0)
+                }
+            };
             cells.push(TempCellChange {
                 sheet_idx,
                 row,
                 col,
+                kind,
                 old_value,
                 new_value,
+                old_formula: old_input.formula(),
+                new_formula: new_input.formula(),
+                step,
+                written_by: written_by.remove(&(sheet_id, cell_id)).unwrap_or_default(),
             });
         }
+        cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
         Ok(TempStatusDiff { cells })
     }
 
@@ -1470,6 +1540,46 @@ impl Workbook {
 /// branch and the fork (main) branch are both `Status` instances — this
 /// helper lets `get_temp_status_changes` resolve old/new values without
 /// going through `Worksheet` (which is tied to the live status only).
+/// What was typed into a cell: its formula (normalised text, no `=`) or,
+/// when it has none, its literal value. Two statuses disagree on a cell's
+/// input exactly when someone wrote to it; a value that moved while the
+/// input stayed put was recalculated.
+#[derive(Debug, PartialEq)]
+enum CellInput {
+    Formula(String),
+    Literal(DisplayValue),
+}
+
+impl CellInput {
+    fn formula(&self) -> Option<String> {
+        match self {
+            CellInput::Formula(f) => Some(f.clone()),
+            CellInput::Literal(_) => None,
+        }
+    }
+}
+
+fn cell_input(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> CellInput {
+    if let Some(node) = status.formula_manager.formulas.get(&(sheet_id, *cell_id)) {
+        let mut fetcher = NameFetcher {
+            func_manager: &status.func_id_manager,
+            sheet_id_manager: &status.sheet_id_manager,
+            external_links_manager: &status.external_links_manager,
+            text_id_manager: &status.text_id_manager,
+            name_id_manager: &status.name_id_manager,
+            navigator: &status.navigator,
+            range_manager: &status.range_manager,
+            cube_manager: &status.cube_manager,
+            ext_ref_manager: &status.ext_ref_manager,
+            block_schema_manager: &status.block_schema_manager,
+        };
+        if let Ok(f) = unparse::unparse(node, &mut fetcher, sheet_id) {
+            return CellInput::Formula(f);
+        }
+    }
+    CellInput::Literal(read_display_value(status, sheet_id, cell_id))
+}
+
 fn read_display_value(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> DisplayValue {
     let Some(cell) = status.container.get_cell(sheet_id, cell_id) else {
         return DisplayValue::Empty;
@@ -1533,4 +1643,146 @@ fn is_conditional_formatting_payload(p: &crate::edit_action::EditPayload) -> boo
             | EditPayload::MoveConditionalFormattingRule(_)
             | EditPayload::DeleteConditionalFormattingRule(_)
     )
+}
+
+#[cfg(test)]
+mod temp_change_tests {
+    use super::Workbook;
+    use crate::controller::StepMeta;
+    use crate::controller::display::{TempChangeKind, Value};
+    use crate::edit_action::{
+        CellClear, CellInput, CellStyleUpdate, EditPayload, PayloadsAction, StyleUpdateType,
+    };
+
+    fn step(wb: &mut Workbook, payloads: Vec<EditPayload>) {
+        wb.handle_action_in_temp_status_with(
+            PayloadsAction {
+                payloads,
+                undoable: true,
+                init: false,
+            },
+            StepMeta::default(),
+        );
+    }
+
+    fn input(row: usize, col: usize, content: &str) -> EditPayload {
+        EditPayload::CellInput(CellInput {
+            sheet_idx: 0,
+            row,
+            col,
+            content: content.to_string(),
+        })
+    }
+
+    fn committed(wb: &mut Workbook, payloads: Vec<EditPayload>) {
+        wb.handle_action(crate::edit_action::EditAction::Payloads(PayloadsAction {
+            payloads,
+            undoable: true,
+            init: false,
+        }));
+    }
+
+    #[test]
+    fn classifies_written_recalculated_cleared_and_style_only() {
+        let mut wb = Workbook::default();
+        // Committed: A1=1, A2=2, A3=SUM(A1:A2), B1="old", C1=5.
+        committed(
+            &mut wb,
+            vec![
+                input(0, 0, "1"),
+                input(1, 0, "2"),
+                input(2, 0, "=SUM(A1:A2)"),
+                input(0, 1, "old"),
+                input(0, 2, "5"),
+            ],
+        );
+
+        step(&mut wb, vec![input(0, 0, "10")]);
+        step(
+            &mut wb,
+            vec![EditPayload::CellClear(CellClear {
+                sheet_idx: 0,
+                row: 0,
+                col: 1,
+            })],
+        );
+        step(
+            &mut wb,
+            vec![EditPayload::CellStyleUpdate(CellStyleUpdate {
+                sheet_idx: 0,
+                row: 0,
+                col: 2,
+                ty: StyleUpdateType {
+                    set_font_bold: Some(true),
+                    ..Default::default()
+                },
+            })],
+        );
+
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        let at = |row, col| {
+            cells
+                .iter()
+                .find(|c| c.row == row && c.col == col)
+                .unwrap_or_else(|| panic!("no change at ({row},{col})"))
+        };
+
+        let a1 = at(0, 0);
+        assert_eq!(a1.kind, TempChangeKind::Written);
+        assert_eq!(a1.old_value, Value::Number(1.0));
+        assert_eq!(a1.new_value, Value::Number(10.0));
+        assert_eq!(a1.written_by, vec![0]);
+        assert_eq!(a1.step, 0);
+
+        let a3 = at(2, 0);
+        assert_eq!(a3.kind, TempChangeKind::Recalculated);
+        assert_eq!(a3.old_formula.as_deref(), Some("SUM(A1:A2)"));
+        assert_eq!(a3.new_formula, a3.old_formula);
+        assert_eq!(a3.new_value, Value::Number(12.0));
+        assert!(a3.written_by.is_empty());
+        assert_eq!(a3.step, 0);
+
+        let b1 = at(0, 1);
+        assert_eq!(b1.kind, TempChangeKind::Cleared);
+        assert_eq!(b1.old_value, Value::Str("old".to_string()));
+        assert_eq!(b1.step, 1);
+
+        let c1 = at(0, 2);
+        assert_eq!(c1.kind, TempChangeKind::StyleOnly);
+        assert_eq!(c1.step, 2);
+
+        // Untouched A2 is not listed.
+        assert!(cells.iter().all(|c| !(c.row == 1 && c.col == 0)));
+    }
+
+    #[test]
+    fn a_cell_written_back_to_its_value_is_not_listed() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, vec![input(0, 0, "1")]);
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        assert!(cells.is_empty(), "{cells:?}");
+    }
+
+    #[test]
+    fn written_by_lists_every_writing_step_and_counts_split() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1"), input(1, 0, "=A1*2")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, vec![input(0, 1, "x")]);
+        step(&mut wb, vec![input(0, 0, "3")]);
+
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        let a1 = cells.iter().find(|c| c.row == 0 && c.col == 0).unwrap();
+        assert_eq!(a1.written_by, vec![0, 2]);
+        assert_eq!(a1.step, 2);
+
+        let steps = wb.get_temp_steps();
+        // Step 0 wrote A1 and moved A2 through its formula.
+        assert_eq!(steps[0].cell_count, 1);
+        assert_eq!(steps[0].recalculated_count, 1);
+        assert_eq!(steps[1].cell_count, 1);
+        assert_eq!(steps[1].recalculated_count, 0);
+    }
 }

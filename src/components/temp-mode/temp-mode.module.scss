@@ -4,7 +4,7 @@ $edge: #f3c86b;
 $fill: #fdf5e4;
 $ink: #92620a;
 
-// The bar and its step list float together, centred over the grid.
+// The bar floats centred over the grid.
 .wrap {
     position: absolute;
     top: 8px;
@@ -88,18 +88,96 @@ $ink: #92620a;
     }
 }
 
-.steps {
-    margin: 0;
-    padding: 4px;
-    list-style: none;
-    max-height: 40vh;
-    overflow-y: auto;
-    border: 1px solid $edge;
-    border-radius: 8px;
+.nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.outOfView {
+    margin-left: 4px;
+    color: #b07d1c;
+    font-size: 11px;
+}
+
+// A quiet square button for an icon: ↑ ↓, the eye, the panel's close.
+.iconBtn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:hover {
+        background: #fbedd0;
+    }
+}
+
+.on {
+    color: $ink;
+}
+
+.pressed {
+    background: #fbedd0;
+}
+
+// The review panel: docked right below the toolbar, like the left dock.
+.panel {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
     background: #fff;
-    color: #333;
+    border-left: 1px solid #e4e7ec;
+    box-shadow: -2px 0 8px rgba(16, 24, 40, 0.06);
+    color: #344054;
     font-size: 12px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.panelHead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 8px 0 14px;
+    border-bottom: 1px solid #f2f4f7;
+    color: #667085;
+}
+
+.panelTitle {
+    color: #101828;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.panelCount {
+    flex: 1;
+}
+
+.panelHint {
+    margin: 0;
+    padding: 8px 14px;
+    color: #98a2b3;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.steps {
+    flex: 1;
+    margin: 0;
+    padding: 0 6px 8px;
+    list-style: none;
+    overflow-y: auto;
 }
 
 .empty {
@@ -111,18 +189,49 @@ $ink: #92620a;
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 28px;
-    padding: 0 6px;
-    border-radius: 5px;
+    padding: 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
     white-space: nowrap;
+    cursor: pointer;
 
     &:hover {
-        background: $fill;
+        background: #fffaf0;
 
         .keep {
             visibility: visible;
         }
     }
+}
+
+// Singled out: held by a click, or lit because the pointer is on one of
+// its cells on the grid.
+.stepSelected {
+    background: $fill;
+    border-color: $edge;
+
+    &:hover {
+        background: $fill;
+    }
+}
+
+.stepPointed {
+    background: #fffaf0;
+}
+
+.stepBody {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.stepLine {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
 }
 
 .stepNo {
@@ -162,4 +271,12 @@ $ink: #92620a;
 
 .stepSummary {
     color: #888;
+    font-size: 11px;
+}
+
+.sheetDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #e9b44c;
 }

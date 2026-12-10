@@ -1,25 +1,27 @@
 import {EngineCanvas} from '@/components/engine-canvas'
-import {useState, useEffect} from 'react'
+import {useState, useEffect, useCallback} from 'react'
 import {observer} from 'mobx-react-lite'
 import styles from './content.module.scss'
 import {EditBarComponent} from './edit-bar'
 import {SheetsTabComponent} from '@/components/sheets-tab'
 import {Grid} from 'logisheets-engine'
 import {SelectedData} from 'logisheets-engine'
-import {useDiffLayer} from '@/components/diff-layer'
 import {SpreadsheetView} from '@/components/spreadsheet-view'
 import {ActiveViewBadge} from '@/components/spreadsheet-view/active-view-badge'
 import {FormulaEditReminder} from '@/components/formula-edit-reminder'
 import {
     TempModeBar,
+    adjacentChange,
+    currentPlace,
+    goToChange,
     useTempModeControls,
-    useTempSteps,
+    useTempReviewSync,
 } from '@/components/temp-mode'
+import {useChangeNavigationKeys} from '@/components/temp-mode/use-change-keys'
 import {globalStore, POPOUT_VIEW_ID} from '@/store'
 import {PopoutWindow} from '@/ui/popout-window'
 import {useTranslation} from 'react-i18next'
 import {useEngine} from '@/core/engine/provider'
-// import {DiffLayerTestPanel} from '@/components/diff-layer/DiffLayerTestPanel'
 
 export interface ContentProps {
     selectedData$: (cell: SelectedData) => void
@@ -40,9 +42,8 @@ export const ContentComponent = observer(function ContentComponent({
 }: ContentProps) {
     const [selectedDataContentChanged, setSelectedDataContentChanged] =
         useState({})
-    const diffLayer = useDiffLayer()
+    useTempReviewSync()
     const tempControls = useTempModeControls()
-    const tempSteps = useTempSteps()
     const {t} = useTranslation()
     const engine = useEngine()
 
@@ -73,23 +74,32 @@ export const ContentComponent = observer(function ContentComponent({
             selectedDataContentChanged$={setSelectedDataContentChanged}
             grid={grid}
             setGrid={setGrid}
-            diffState={
-                globalStore.diffLayerEnabled ? diffLayer.diffState : undefined
-            }
         />
     )
+    // Step to the previous / next changed cell, across sheets, from wherever
+    // the selection is now.
+    const stepChange = useCallback(
+        (dir: 1 | -1) => {
+            const c = adjacentChange(
+                globalStore.tempChanges,
+                currentPlace(),
+                dir
+            )
+            if (c) goToChange(c, activeSheet, setActiveSheet, selectedData$)
+        },
+        [activeSheet, setActiveSheet, selectedData$]
+    )
+    useChangeNavigationKeys(stepChange)
+
     // Temp mode is a mode, and a mode needs a visible way out. It floats over
     // the grid — the cells it is about to keep or throw away — rather than
-    // over the edit bar, so it covers nothing you need while deciding. The
-    // count is the diff layer's engine query, so it is the real number of
-    // changed cells, and it is there whether or not the overlay is switched on.
+    // over the edit bar, so it covers nothing you need while deciding.
     const tempBar = (
         <TempModeBar
-            changeCount={diffLayer.diffState.cells.length}
-            steps={tempSteps}
+            outOfView={outOfView(grid, activeSheet)}
+            onStep={stepChange}
             onCommit={() => void tempControls.commit()}
             onDiscard={() => void tempControls.discard()}
-            onRollback={(keep) => void tempControls.rollback(keep)}
         />
     )
 
@@ -164,3 +174,26 @@ export const ContentComponent = observer(function ContentComponent({
         </div>
     )
 })
+
+/** Changed cells the reviewer cannot see: off this sheet, or scrolled away. */
+function outOfView(grid: Grid | null, activeSheet: number): number {
+    const changes = globalStore.tempChanges
+    if (changes.length === 0) return 0
+    const r0 = grid?.rows[0]?.idx
+    const r1 = grid?.rows[grid.rows.length - 1]?.idx
+    const c0 = grid?.columns[0]?.idx
+    const c1 = grid?.columns[grid.columns.length - 1]?.idx
+    let n = 0
+    for (const c of changes) {
+        const seen =
+            c.sheetIdx === activeSheet &&
+            r0 !== undefined &&
+            c0 !== undefined &&
+            c.row >= r0 &&
+            c.row <= r1! &&
+            c.col >= c0 &&
+            c.col <= c1!
+        if (!seen) n++
+    }
+    return n
+}

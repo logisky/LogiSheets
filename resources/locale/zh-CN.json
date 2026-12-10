@@ -1178,7 +1178,6 @@
             "splitView": "拆分视图（第二视图）",
             "popoutView": "独立窗口",
             "popoutTitle": "LogiSheets — 第二视图",
-            "diffLayer": "差异图层",
             "blockOverlays": "始终显示块覆盖层",
             "showGridlines": "显示网格线",
             "showFormulas": "显示公式",
@@ -1919,8 +1918,7 @@
             "discardTip": "丢弃所有步骤，回到已提交的值，并退出暂存模式",
             "review": "审阅",
             "reviewTip": "显示等待审阅的步骤",
-            "hide": "收起",
-            "hideTip": "收起步骤列表",
+            "hideTip": "关闭步骤列表",
             "empty": "还没有步骤。现在做的改动会先在这里等你接受。",
             "keepToHere": "保留到这一步",
             "keepToHereTip": "丢弃这一步之后的所有步骤，暂存模式保持开启",
@@ -1942,10 +1940,35 @@
                 "colsInserted_one": "+{{count}} 列",
                 "colsInserted_other": "+{{count}} 列",
                 "colsRemoved_one": "−{{count}} 列",
-                "colsRemoved_other": "−{{count}} 列"
+                "colsRemoved_other": "−{{count}} 列",
+                "recalculated_one": "连带 {{count}} 格",
+                "recalculated_other": "连带 {{count}} 格"
             },
             "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
-            "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。"
+            "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
+            "panelTitle": "审阅",
+            "panelHint": "指向某一步，单独突出它改的格子；点击保持突出并跳到它。",
+            "prevTip": "上一处改动（Alt+↑）",
+            "nextTip": "下一处改动（Alt+↓）",
+            "outOfView_one": "视野外 {{count}} 处",
+            "outOfView_other": "视野外 {{count}} 处",
+            "showMarksTip": "在表格上标出改动",
+            "hideMarksTip": "隐藏改动标记（不退出临时模式）",
+            "sheetChanges_one": "此工作表有 {{count}} 处改动",
+            "sheetChanges_other": "此工作表有 {{count}} 处改动",
+            "kind": {
+                "written": "直接改动",
+                "recalculated": "连带变化",
+                "cleared": "已清空",
+                "styleOnly": "只改格式"
+            },
+            "card": {
+                "before": "之前",
+                "after": "之后",
+                "blank": "（空）",
+                "madeBy": "第 {{n}} 步",
+                "causedBy": "由第 {{n}} 步引起"
+            }
         },
         "nameManager": {
             "title": "已定义名称",

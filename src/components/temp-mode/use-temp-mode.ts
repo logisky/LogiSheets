@@ -18,9 +18,10 @@
  * rewind them underneath a canvas that has no idea.
  */
 
-import {useCallback, useEffect, useState} from 'react'
+import {useCallback, useEffect} from 'react'
 import {autorun} from 'mobx'
 import type {TempStepInfo} from 'logisheets-web'
+import {isErrorMessage} from 'logisheets-engine'
 import {useEngine, useOps} from '@/core/engine/provider'
 import {globalStore} from '@/store'
 
@@ -90,25 +91,40 @@ export function useTempModeControls(): TempModeControls {
 }
 
 /**
- * The live steps of the temp branch, kept current: re-read whenever a cell or
- * sheet changes (every step, undo and rollback produces one of those) and
- * cleared when temp mode turns off.
+ * Keeps the store's picture of the open review current: its steps and every
+ * changed cell, re-read whenever a cell or sheet changes (every step, undo
+ * and rollback produces one of those) and cleared when temp mode turns off.
+ * Mount it once; everything else reads `globalStore.tempSteps` /
+ * `globalStore.tempChanges`.
  */
-export function useTempSteps(): readonly TempStepInfo[] {
+export function useTempReviewSync(): void {
     const engine = useEngine()
     const ops = useOps()
-    const [steps, setSteps] = useState<readonly TempStepInfo[]>([])
 
     useEffect(() => {
         let alive = true
+        // Replies can arrive out of order; only the latest ask may land.
+        let seq = 0
         const refresh = () => {
+            const mine = ++seq
             if (!globalStore.isTempMode) {
-                setSteps([])
+                globalStore.setTempReviewData([], [])
                 return
             }
-            ops.getTempSteps()
-                .then((s) => alive && setSteps(s))
-                .catch(() => alive && setSteps([]))
+            const workbook = engine.getWorkbook()
+            Promise.all([
+                ops.getTempSteps().catch(() => [] as const),
+                workbook.getTempStatusChanges(),
+            ])
+                .then(([steps, diff]) => {
+                    if (!alive || mine !== seq || !globalStore.isTempMode)
+                        return
+                    globalStore.setTempReviewData(
+                        steps,
+                        isErrorMessage(diff) ? [] : diff.cells
+                    )
+                })
+                .catch(() => undefined)
         }
         const dispose = autorun(refresh)
         const onChange = () => queueMicrotask(refresh)
@@ -121,6 +137,4 @@ export function useTempSteps(): readonly TempStepInfo[] {
             engine.off('sheetChange', onChange)
         }
     }, [engine, ops])
-
-    return steps
 }

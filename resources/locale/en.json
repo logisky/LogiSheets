@@ -1178,7 +1178,6 @@
             "splitView": "Split view (2nd view)",
             "popoutView": "Separate window",
             "popoutTitle": "LogiSheets — second view",
-            "diffLayer": "Diff layer",
             "blockOverlays": "Block overlays always visible",
             "showGridlines": "Show gridlines",
             "showFormulas": "Show formulas",
@@ -1919,8 +1918,7 @@
             "discardTip": "Throw every step away, go back to the committed values and leave temp mode",
             "review": "Review",
             "reviewTip": "Show the steps waiting for review",
-            "hide": "Hide",
-            "hideTip": "Hide the step list",
+            "hideTip": "Close the step list",
             "empty": "No steps yet. Edits made now wait here until you accept them.",
             "keepToHere": "Keep up to here",
             "keepToHereTip": "Drop every step after this one; temp mode stays on",
@@ -1942,10 +1940,35 @@
                 "colsInserted_one": "+{{count}} column",
                 "colsInserted_other": "+{{count}} columns",
                 "colsRemoved_one": "−{{count}} column",
-                "colsRemoved_other": "−{{count}} columns"
+                "colsRemoved_other": "−{{count}} columns",
+                "recalculated_one": "{{count}} recalculated",
+                "recalculated_other": "{{count}} recalculated"
             },
             "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
-            "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them."
+            "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
+            "panelTitle": "Review",
+            "panelHint": "Point at a step to single out its cells; click to keep it singled out and jump to it.",
+            "prevTip": "Previous change (Alt+↑)",
+            "nextTip": "Next change (Alt+↓)",
+            "outOfView_one": "{{count}} out of view",
+            "outOfView_other": "{{count}} out of view",
+            "showMarksTip": "Mark the changes on the grid",
+            "hideMarksTip": "Hide the change marks (temp mode stays on)",
+            "sheetChanges_one": "{{count}} change on this sheet",
+            "sheetChanges_other": "{{count}} changes on this sheet",
+            "kind": {
+                "written": "Changed",
+                "recalculated": "Recalculated",
+                "cleared": "Cleared",
+                "styleOnly": "Formatting only"
+            },
+            "card": {
+                "before": "Before",
+                "after": "After",
+                "blank": "(blank)",
+                "madeBy": "Step {{n}}",
+                "causedBy": "Caused by step {{n}}"
+            }
         },
         "nameManager": {
             "title": "Defined names",

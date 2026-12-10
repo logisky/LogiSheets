@@ -1569,12 +1569,6 @@ export const Toolbar = observer(
                                         },
                                     },
                                     {
-                                        label: t('toolbar.view.diffLayer'),
-                                        checked: globalStore.diffLayerEnabled,
-                                        onChange: (v: boolean) =>
-                                            globalStore.setDiffLayerEnabled(v),
-                                    },
-                                    {
                                         label: t('toolbar.view.blockOverlays'),
                                         checked:
                                             globalStore.alwaysShowBlockInfo,

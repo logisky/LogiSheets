@@ -21,6 +21,7 @@ import IconButton from '@mui/material/IconButton'
 import {ContextMenuComponent} from './contextmenu'
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
 import styles from './sheets-tab.module.scss'
+import {TempChangeDot} from '@/components/temp-mode/TempChangeDot'
 import {
     cellRangeStats,
     formatStat,
@@ -263,6 +264,7 @@ export const SheetsTabComponent: FC<SheetTabProps> = ({
                                 }}
                             >
                                 <span>{sheet.name}</span>
+                                <TempChangeDot sheetIdx={i} />
                             </Box>
                         }
                     />

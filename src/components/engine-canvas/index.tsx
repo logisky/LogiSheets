@@ -18,7 +18,6 @@ import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
 import {ViewOverlayLayer} from '@/components/spreadsheet-view/view-overlay-layer'
 import {InlineCellEditor} from '@/components/spreadsheet-view/inline-cell-editor'
 import {DiffLayer} from '@/components/diff-layer'
-import type {DiffState} from '@/components/diff-layer'
 import {CanvasContextMenu, type ContextMenuTrigger} from './canvas-context-menu'
 import {useCraftInputInterception} from '@/core/craft-input/use-interception'
 import {globalStore} from '@/store'
@@ -39,8 +38,6 @@ export interface EngineCanvasProps {
     selectedDataContentChanged$: (e: object) => void
     grid: Grid | null
     setGrid: (grid: Grid | null) => void
-    /** Diff state for showing uncommitted temp transaction changes */
-    diffState?: DiffState
 }
 
 export const EngineCanvas: FC<EngineCanvasProps> = ({
@@ -51,7 +48,6 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
     selectedDataContentChanged$,
     grid,
     setGrid,
-    diffState,
 }) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const engine = useEngine()
@@ -236,7 +232,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
 
     return (
         <div ref={containerRef} className={styles.host}>
-            {diffState && <DiffLayer diffState={diffState} grid={grid} />}
+            <DiffLayer grid={grid} sheetIdx={activeSheet} />
             <InlineCellEditor
                 eventSource={engine}
                 grid={grid}

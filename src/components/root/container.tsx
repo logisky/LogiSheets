@@ -12,8 +12,15 @@ import {parseCraftDeepLink} from '@/core/craft-deeplink'
 import {reaction} from 'mobx'
 import {globalStore} from '@/store'
 import {NO_SELECTION, nextSelection} from './selection-suppression'
+import {observer} from 'mobx-react-lite'
+import {
+    TempReviewPanel,
+    TEMP_REVIEW_PANEL_WIDTH,
+    goToChange,
+    useTempModeControls,
+} from '../temp-mode'
 
-export const RootContainer = () => {
+export const RootContainer = observer(function RootContainer() {
     const [craftDeepLink] = useState(() => parseCraftDeepLink())
     const [selectedData, setSelectedData] = useState<SelectedData>({
         source: 'none',
@@ -61,6 +68,9 @@ export const RootContainer = () => {
     // Watson and the craft panel share one left dock; the workbook is pushed
     // right by its width whenever either is open (never covered).
     const dockOpen = isWatsonVisible || isCraftPanelVisible
+    // The review panel docks right, beside the cells it is about.
+    const reviewOpen = globalStore.isTempMode && globalStore.tempReviewPanelOpen
+    const {rollback} = useTempModeControls()
 
     return (
         <div className={styles.container}>
@@ -78,7 +88,10 @@ export const RootContainer = () => {
                 </div>
                 <div
                     className={styles.content}
-                    style={{paddingLeft: dockOpen ? LEFT_DOCK_WIDTH : 0}}
+                    style={{
+                        paddingLeft: dockOpen ? LEFT_DOCK_WIDTH : 0,
+                        paddingRight: reviewOpen ? TEMP_REVIEW_PANEL_WIDTH : 0,
+                    }}
                 >
                     <ContentComponent
                         selectedData$={applySelectedData}
@@ -114,6 +127,17 @@ export const RootContainer = () => {
                     />
                 }
             />
+            <TempReviewPanel
+                onRollback={(keep) => void rollback(keep)}
+                goTo={(place) =>
+                    goToChange(
+                        place,
+                        activeSheet,
+                        setActiveSheet,
+                        applySelectedData
+                    )
+                }
+            />
         </div>
     )
-}
+})

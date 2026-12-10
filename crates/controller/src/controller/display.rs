@@ -716,7 +716,7 @@ pub fn get_default_col_width() -> f64 {
     8.43
 }
 
-#[derive(Debug, Clone, Default, TS)]
+#[derive(Debug, Clone, Default, PartialEq, TS)]
 #[ts(file_name = "value.ts", tag = "type")]
 pub enum Value {
     Str(String),
@@ -770,8 +770,39 @@ pub struct TempCellChange {
     pub sheet_idx: usize,
     pub row: usize,
     pub col: usize,
+    /// How the cell changed, judged by its INPUT (formula, or literal when
+    /// neither side has a formula) against its OUTPUT (value) — see
+    /// [`TempChangeKind`].
+    pub kind: TempChangeKind,
     pub old_value: Value,
     pub new_value: Value,
+    /// The formula before the branch, without the leading `=`; absent when
+    /// the cell had none.
+    pub old_formula: Option<String>,
+    /// The formula now, without the leading `=`; absent when there is none.
+    pub new_formula: Option<String>,
+    /// The last step that changed this cell (its value, or its style for a
+    /// `styleOnly` change) — the one to name when asked "who did this".
+    pub step: usize,
+    /// Every step that changed this cell's INPUT, ascending. Empty for a
+    /// `recalculated` or `styleOnly` cell. Lets a review UI light up
+    /// exactly the cells a step wrote.
+    pub written_by: Vec<usize>,
+}
+
+/// What happened to a cell on the temp branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_change_kind.ts", rename_all = "camelCase")]
+pub enum TempChangeKind {
+    /// Its formula or literal was set to something else.
+    Written,
+    /// Its input is unchanged; its value moved because something it
+    /// depends on did.
+    Recalculated,
+    /// It held something and is now empty.
+    Cleared,
+    /// Only its style changed.
+    StyleOnly,
 }
 
 /// One live step of the open temp branch, as the review list shows it. Steps
@@ -786,8 +817,11 @@ pub struct TempStepInfo {
     pub author: Option<String>,
     /// One line describing the step, when the writer gave one.
     pub label: Option<String>,
-    /// Cells whose value changed, recalculated dependents included.
+    /// Cells this step wrote: their formula or literal changed.
     pub cell_count: usize,
+    /// Cells whose value moved because of this step without being written
+    /// (formula dependents).
+    pub recalculated_count: usize,
     /// Cells whose style changed.
     pub style_count: usize,
     pub rows_inserted: usize,

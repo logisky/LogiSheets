@@ -281,6 +281,9 @@ impl<'a> Executor<'a> {
         result
             .updated_cells
             .extend(container_executor.value_changed);
+        result
+            .style_updated
+            .extend(container_executor.style_changed);
 
         let (exclusive, exclusive_updated) = result.execute_exclusive(payload.clone())?;
         result.status.exclusive_manager = exclusive.manager;

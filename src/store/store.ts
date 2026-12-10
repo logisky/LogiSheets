@@ -1,10 +1,12 @@
-import {makeObservable, observable, observableRef, action} from 'mobx'
+import {makeObservable, observable, observableRef, action, computed} from 'mobx'
 import {createContext} from 'react'
 import {SelectedData} from 'logisheets-engine'
-import type {CellLayout, TempStepInfo} from 'logisheets-web'
+import type {CellLayout, TempCellChange, TempStepInfo} from 'logisheets-web'
 
 /** Persisted choice: route Watson's edits through temp mode for review. */
 const KEY_REVIEW_AI_EDITS = 'logisheets.reviewAiEdits'
+/** Persisted choice: mark temp-mode changes on the grid. */
+const KEY_SHOW_TEMP_CHANGES = 'logisheets.showTempChanges'
 
 /**
  * How a temp-mode review ended, as Watson relays it to the model so the next
@@ -47,18 +49,30 @@ export class GlobalStore {
             isTempMode: observable,
             tempModeOpenedBy: observable,
             reviewAiEdits: observable,
-            tempReviewRequests: observable,
             tempReviewOutcome: observableRef,
+            tempReviewPanelOpen: observable,
+            tempSteps: observableRef,
+            tempChanges: observableRef,
+            hoveredTempStep: observable,
+            selectedTempStep: observable,
+            focusedTempStep: computed,
+            pointedTempStep: observable,
+            setPointedTempStep: action,
+            showTempChanges: observable,
             setReviewAiEdits: action,
             requestTempReview: action,
             reportTempReview: action,
+            setTempReviewPanelOpen: action,
+            setTempReviewData: action,
+            setHoveredTempStep: action,
+            setSelectedTempStep: action,
+            setShowTempChanges: action,
             llmSetupRequests: observable,
             alwaysShowBlockInfo: observable,
             splitView: observable,
             popoutWindow: observableRef,
             activeViewId: observable,
             activeViewContext: observableRef,
-            diffLayerEnabled: observable,
             showGridlines: observable,
             showComments: observable,
             showFormulas: observable,
@@ -77,7 +91,6 @@ export class GlobalStore {
             setPopoutWindow: action,
             setActiveViewId: action,
             setActiveViewContext: action,
-            setDiffLayerEnabled: action,
             setShowGridlines: action,
             setShowComments: action,
             setShowFormulas: action,
@@ -115,7 +128,15 @@ export class GlobalStore {
      */
     setTempMode(v: boolean, by = 'user') {
         if (v && !this.isTempMode) this.tempModeOpenedBy = by
-        if (!v) this.tempModeOpenedBy = null
+        if (!v) {
+            this.tempModeOpenedBy = null
+            this.tempReviewPanelOpen = false
+            this.tempSteps = []
+            this.tempChanges = []
+            this.hoveredTempStep = null
+            this.selectedTempStep = null
+            this.pointedTempStep = null
+        }
         this.isTempMode = v
     }
 
@@ -135,14 +156,87 @@ export class GlobalStore {
     }
 
     /**
-     * Bumped when something asks to show the temp-mode review list — the
-     * toolbar's temp-mode button while there are steps to decide on, or
-     * Watson's "review" link. A counter, so two asks open it twice.
+     * Show the review panel — the toolbar's temp-mode button while there are
+     * steps to decide on, or Watson's "review" link.
      */
-    tempReviewRequests = 0
-
     requestTempReview() {
-        this.tempReviewRequests += 1
+        this.tempReviewPanelOpen = true
+    }
+
+    /** Whether the review panel (the step list, docked right) is open. */
+    tempReviewPanelOpen = false
+
+    setTempReviewPanelOpen(v: boolean) {
+        this.tempReviewPanelOpen = v
+        if (!v) {
+            this.hoveredTempStep = null
+            this.selectedTempStep = null
+        }
+    }
+
+    /**
+     * The open review, as the engine reports it: its steps, oldest first, and
+     * every cell that differs from the committed workbook (all sheets). Kept
+     * here so the grid marks, the bar, the sheet tabs and the panel all read
+     * the same snapshot. Refreshed by `useTempReviewSync`.
+     */
+    tempSteps: readonly TempStepInfo[] = []
+    tempChanges: readonly TempCellChange[] = []
+
+    setTempReviewData(
+        steps: readonly TempStepInfo[],
+        changes: readonly TempCellChange[]
+    ) {
+        this.tempSteps = steps
+        this.tempChanges = changes
+        // A step rolled away cannot stay focused.
+        if (
+            this.hoveredTempStep !== null &&
+            this.hoveredTempStep >= steps.length
+        )
+            this.hoveredTempStep = null
+        if (
+            this.selectedTempStep !== null &&
+            this.selectedTempStep >= steps.length
+        )
+            this.selectedTempStep = null
+    }
+
+    /**
+     * The step the grid singles out: the one under the pointer in the review
+     * panel, else the one clicked there. Its cells stay marked, the rest fade.
+     */
+    hoveredTempStep: number | null = null
+    selectedTempStep: number | null = null
+
+    get focusedTempStep(): number | null {
+        return this.hoveredTempStep ?? this.selectedTempStep
+    }
+
+    setHoveredTempStep(idx: number | null) {
+        this.hoveredTempStep = idx
+    }
+
+    setSelectedTempStep(idx: number | null) {
+        this.selectedTempStep = idx
+    }
+
+    /**
+     * The step behind the changed cell under the pointer on the grid, so the
+     * review panel can light that step's row. `null` off a change.
+     */
+    pointedTempStep: number | null = null
+
+    setPointedTempStep(idx: number | null) {
+        this.pointedTempStep = idx
+    }
+
+    /** Whether temp-mode changes are marked on the grid. On by default. */
+    showTempChanges = readFlag(KEY_SHOW_TEMP_CHANGES, true)
+
+    setShowTempChanges(v: boolean) {
+        this.showTempChanges = v
+        writeFlag(KEY_SHOW_TEMP_CHANGES, v)
     }
 
     /** The latest end of a review; see {@link TempReviewOutcome}. */
@@ -214,14 +308,6 @@ export class GlobalStore {
 
     setActiveViewContext(c: ActiveViewContext | null) {
         this.activeViewContext = c
-    }
-
-    // When true (default), the temp-mode diff overlay is rendered. Turning
-    // it off hides the overlay without leaving temp mode.
-    diffLayerEnabled = true
-
-    setDiffLayerEnabled(v: boolean) {
-        this.diffLayerEnabled = v
     }
 
     // When true (default), the engine draws the default cell gridlines. The
@@ -375,5 +461,22 @@ function readReviewAiEdits(): boolean {
         return localStorage.getItem(KEY_REVIEW_AI_EDITS) !== '0'
     } catch {
         return true
+    }
+}
+
+function readFlag(key: string, fallback: boolean): boolean {
+    try {
+        const v = localStorage.getItem(key)
+        return v === null ? fallback : v !== '0'
+    } catch {
+        return fallback
+    }
+}
+
+function writeFlag(key: string, v: boolean) {
+    try {
+        localStorage.setItem(key, v ? '1' : '0')
+    } catch {
+        // Private mode / quota: the choice just won't survive a reload.
     }
 }
