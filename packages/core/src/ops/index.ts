@@ -25,9 +25,11 @@ import type {
     StPatternType,
     Value,
     SheetCellId,
+    TempStepInfo,
 } from 'logisheets-web'
 import type {Client} from '../port.js'
 import {makeTransaction} from '../transaction/index.js'
+import type {StepMeta} from '../transaction/index.js'
 import {csvFieldToInput, csvSheetName, parseCsv} from '../csv/index.js'
 import {
     checkValidations as checkValidationsPure,
@@ -64,6 +66,12 @@ const MAX_LINES = {row: 1048576, col: 16384} as const
  * the default (always committed).
  */
 export type TempModeProvider = () => boolean
+
+/**
+ * Who the steps WorkbookOps writes in temp mode belong to, for the review
+ * list. The app's own UI leaves it out (the user); an agent host says `ai`.
+ */
+export type StepMetaProvider = () => StepMeta
 
 /** One field of a form-backed block, resolved by the host. */
 export interface FormBlockField {
@@ -431,7 +439,8 @@ export class WorkbookOps {
 
     constructor(
         private readonly client: Client,
-        private readonly tempMode: TempModeProvider = () => false
+        private readonly tempMode: TempModeProvider = () => false,
+        private readonly stepMeta: StepMetaProvider = () => ({})
     ) {}
 
     /**
@@ -445,7 +454,12 @@ export class WorkbookOps {
         payloads: readonly Payload[],
         undoable: boolean
     ): Promise<ActionEffect> {
-        const transaction = makeTransaction(payloads, undoable, this.tempMode())
+        const transaction = makeTransaction(
+            payloads,
+            undoable,
+            this.tempMode(),
+            this.stepMeta()
+        )
         const res = await this.client.handleTransaction({transaction})
         if (isErrorMessage(res)) {
             throw new Error('Transaction failed: ' + res.msg)
@@ -2135,6 +2149,31 @@ export class WorkbookOps {
         undoable = true
     ): Promise<ActionEffect> {
         return this.apply(payloads, undoable)
+    }
+
+    /**
+     * The live steps of the open temp branch, oldest first (empty without
+     * one) — what the temp-mode review list shows.
+     */
+    async getTempSteps(): Promise<readonly TempStepInfo[]> {
+        const res = await this.client.getTempSteps()
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to read temp steps: ' + res.msg)
+        }
+        return res
+    }
+
+    /**
+     * Keep the first `keep` steps of the temp branch and drop the rest (`0`
+     * discards it). Only a prefix can be kept. Returns whether anything
+     * changed.
+     */
+    async rollbackTempStatus(keep: number): Promise<boolean> {
+        const res = await this.client.rollbackTempStatus({keep})
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to roll back temp status: ' + res.msg)
+        }
+        return res
     }
 
     /** Commit the workbook's temp (speculative) branch into the main branch. */

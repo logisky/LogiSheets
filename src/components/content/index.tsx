@@ -10,7 +10,11 @@ import {useDiffLayer} from '@/components/diff-layer'
 import {SpreadsheetView} from '@/components/spreadsheet-view'
 import {ActiveViewBadge} from '@/components/spreadsheet-view/active-view-badge'
 import {FormulaEditReminder} from '@/components/formula-edit-reminder'
-import {TempModeBar} from '@/components/temp-mode'
+import {
+    TempModeBar,
+    useTempModeControls,
+    useTempSteps,
+} from '@/components/temp-mode'
 import {globalStore, POPOUT_VIEW_ID} from '@/store'
 import {PopoutWindow} from '@/ui/popout-window'
 import {useTranslation} from 'react-i18next'
@@ -37,6 +41,8 @@ export const ContentComponent = observer(function ContentComponent({
     const [selectedDataContentChanged, setSelectedDataContentChanged] =
         useState({})
     const diffLayer = useDiffLayer()
+    const tempControls = useTempModeControls()
+    const tempSteps = useTempSteps()
     const {t} = useTranslation()
     const engine = useEngine()
 
@@ -80,8 +86,10 @@ export const ContentComponent = observer(function ContentComponent({
     const tempBar = (
         <TempModeBar
             changeCount={diffLayer.diffState.cells.length}
-            onCommit={() => void diffLayer.commit()}
-            onDiscard={() => void diffLayer.discard()}
+            steps={tempSteps}
+            onCommit={() => void tempControls.commit()}
+            onDiscard={() => void tempControls.discard()}
+            onRollback={(keep) => void tempControls.rollback(keep)}
         />
     )
 

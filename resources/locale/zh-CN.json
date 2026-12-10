@@ -1225,8 +1225,8 @@
             "crafts": "逻辑器",
             "craftsTip": "打开逻辑器面板",
             "tempMode": "暂存模式",
-            "tempModeEnterTip": "进入暂存模式（在草稿分支上编辑）",
-            "tempModeExitTip": "退出暂存模式（提交该分支）",
+            "tempModeEnterTip": "进入暂存模式（改动先等待你审阅）",
+            "tempModeExitTip": "审阅暂存模式中的步骤",
             "help": "帮助",
             "helpTip": "块、逻辑器和 Watson 是什么？—— 打开文档"
         },
@@ -1521,9 +1521,9 @@
         "working": "Watson 正在处理…",
         "composerPlaceholder": "给 Watson 发消息…",
         "tempModeOn": "暂存模式已开启。",
-        "tempModeBody": "你的改动在草稿分支上。Watson 仍可读取和预览，但在你保留或丢弃这些改动之前不会写入。",
-        "commit": "提交",
-        "discard": "丢弃",
+        "tempModeBody": "你和 Watson 的改动都是暂存分支上的步骤，接受之前不会进入工作簿。",
+        "commit": "全部接受",
+        "discard": "全部丢弃",
         "provider": "服务商",
         "model": "模型",
         "baseUrl": "API 基础地址",
@@ -1563,7 +1563,10 @@
             "ollama": "Ollama（本地）",
             "ollamaKey": "API key（本地 Ollama 不需要）",
             "ollamaNote": "任何 OpenAI 兼容的本地服务都可以 —— LM Studio 是 http://localhost:1234/v1，vLLM 用你启动时的端口。模型必须支持工具调用。"
-        }
+        },
+        "review": "审阅",
+        "reviewEdits": "先审阅 Watson 的改动",
+        "reviewEditsTip": "Watson 的改动先进入暂存模式，你接受后才进入工作簿"
     },
     "app": {
         "language": "语言",
@@ -1905,13 +1908,44 @@
         },
         "tempMode": {
             "label": "暂存模式",
-            "body": "改动在草稿分支上",
+            "body": "改动在这里等待你审阅",
+            "steps_one": "{{count}} 步",
+            "steps_other": "{{count}} 步",
             "changed_one": "{{count}} 个单元格已更改",
             "changed_other": "{{count}} 个单元格已更改",
-            "commit": "提交",
-            "discard": "丢弃",
-            "commitTip": "保留这些改动，作为一次可撤销的操作",
-            "discardTip": "丢弃这些改动，回到已提交的值"
+            "commit": "全部接受",
+            "discard": "全部丢弃",
+            "commitTip": "保留所有步骤，作为一次可撤销的操作，并退出暂存模式",
+            "discardTip": "丢弃所有步骤，回到已提交的值，并退出暂存模式",
+            "review": "审阅",
+            "reviewTip": "显示等待审阅的步骤",
+            "hide": "收起",
+            "hideTip": "收起步骤列表",
+            "empty": "还没有步骤。现在做的改动会先在这里等你接受。",
+            "keepToHere": "保留到这一步",
+            "keepToHereTip": "丢弃这一步之后的所有步骤，暂存模式保持开启",
+            "author": {
+                "user": "你",
+                "ai": "Watson",
+                "craft": "Craft"
+            },
+            "untitled": "编辑",
+            "summary": {
+                "cells_one": "{{count}} 个单元格",
+                "cells_other": "{{count}} 个单元格",
+                "styles_one": "{{count}} 处格式",
+                "styles_other": "{{count}} 处格式",
+                "rowsInserted_one": "+{{count}} 行",
+                "rowsInserted_other": "+{{count}} 行",
+                "rowsRemoved_one": "−{{count}} 行",
+                "rowsRemoved_other": "−{{count}} 行",
+                "colsInserted_one": "+{{count}} 列",
+                "colsInserted_other": "+{{count}} 列",
+                "colsRemoved_one": "−{{count}} 列",
+                "colsRemoved_other": "−{{count}} 列"
+            },
+            "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
+            "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。"
         },
         "nameManager": {
             "title": "已定义名称",

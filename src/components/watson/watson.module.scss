@@ -247,6 +247,28 @@ $panelBg: #ffffff;
     }
 }
 
+// Whether Watson's edits wait in temp mode for review. Sits just above the
+// composer: it is a property of what you are about to ask for.
+.reviewToggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px 0;
+    border-top: 1px solid $border;
+    font-size: 12px;
+    color: #555;
+    cursor: pointer;
+    user-select: none;
+
+    input {
+        margin: 0;
+    }
+}
+
+.reviewToggle + .composer {
+    border-top: none;
+}
+
 .composer {
     display: flex;
     align-items: flex-end;

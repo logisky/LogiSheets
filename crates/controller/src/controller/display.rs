@@ -774,6 +774,30 @@ pub struct TempCellChange {
     pub new_value: Value,
 }
 
+/// One live step of the open temp branch, as the review list shows it. Steps
+/// are numbered from 0 in the order they were made; rolling back to keep `n`
+/// steps keeps indices `0..n`.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_step_info.ts", rename_all = "camelCase")]
+pub struct TempStepInfo {
+    pub idx: usize,
+    /// Free text the writer gave: `"user"`, `"ai"` or `"craft:<id>"` by
+    /// convention. Absent means the user.
+    pub author: Option<String>,
+    /// One line describing the step, when the writer gave one.
+    pub label: Option<String>,
+    /// Cells whose value changed, recalculated dependents included.
+    pub cell_count: usize,
+    /// Cells whose style changed.
+    pub style_count: usize,
+    pub rows_inserted: usize,
+    pub rows_removed: usize,
+    pub cols_inserted: usize,
+    pub cols_removed: usize,
+    /// Tab positions of the sheets this step changed cells on, ascending.
+    pub sheet_idxs: Vec<usize>,
+}
+
 /// Diff between the active temp branch and the committed branch.
 /// Returned by `Workbook::get_temp_status_changes`; empty when no temp
 /// branch is currently active.

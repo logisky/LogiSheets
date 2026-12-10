@@ -47,6 +47,8 @@ import {useTempModeControls} from '@/components/temp-mode'
 import {getLocale} from '@/core/i18n/i18n'
 import {useWorkbook} from '@/core/engine/provider'
 import {globalStore} from '@/store'
+import type {TempReviewOutcome} from '@/store'
+import type {TempStepInfo} from 'logisheets-web'
 import {IdbConversationStore} from './lib/storage-idb'
 import {makeLlmClient} from './lib/llm-factory'
 import {isTauri} from './lib/net'
@@ -103,6 +105,40 @@ interface PendingConfirm {
 }
 
 // Turn a raw tool id (`cell__set_cells`) into something readable in the UI.
+/**
+ * The note the model gets when a temp-mode review that involved its edits
+ * ends. Model-facing, so English whatever the UI language. `null` when none
+ * of its steps were involved.
+ */
+function reviewNote(outcome: TempReviewOutcome): string | null {
+    const mine = (steps: readonly TempStepInfo[]) =>
+        steps.filter((s) => s.author === 'ai')
+    const kept = mine(outcome.kept)
+    const dropped = mine(outcome.dropped)
+    if (kept.length === 0 && dropped.length === 0) return null
+    const list = (steps: readonly TempStepInfo[]) =>
+        steps.map((s) => `#${s.idx + 1} ${s.label ?? 'edit'}`).join(', ')
+    const parts = ['[Temp-mode review]']
+    if (outcome.kind === 'commit') {
+        parts.push(
+            `The user accepted your edits (${list(kept)}); they are now in the workbook.`
+        )
+    } else if (outcome.kind === 'discard') {
+        parts.push(
+            `The user discarded your edits (${list(dropped)}); the workbook does not contain them.`
+        )
+    } else {
+        if (dropped.length > 0)
+            parts.push(
+                `The user rolled back your edits ${list(dropped)}; the workbook no longer contains them.`
+            )
+        if (kept.length > 0)
+            parts.push(`Your edits ${list(kept)} are still waiting for review.`)
+    }
+    parts.push('Re-read the workbook before building on earlier results.')
+    return parts.join(' ')
+}
+
 const prettyTool = (name: string) =>
     name.replace(/__/g, ' · ').replace(/_/g, ' ')
 
@@ -231,6 +267,41 @@ export const Watson = observer(function Watson({
         injectCraftInteractionAPIs(window)
         return makeCraftInteractionsApi(window)
     }, [])
+    // A Watson write may have opened the temp branch (review is on, or it
+    // joined one). The app's temp-mode flag is what shows the review bar and
+    // routes the user's own edits onto the branch, so follow the engine.
+    const syncTempMode = useCallback(() => {
+        if (globalStore.isTempMode) return
+        void workbook.isInTempMode().then((open) => {
+            if (open === true) globalStore.setTempMode(true, 'ai')
+        })
+    }, [workbook])
+
+    // When a review ends, tell the model which of its edits survived — it
+    // saw them applied while it worked, and would otherwise build on edits
+    // the user threw away. Only reviews that involved its steps are worth a
+    // note.
+    const outcome = globalStore.tempReviewOutcome
+    const lastOutcomeSeq = useRef(outcome?.seq ?? 0)
+    useEffect(() => {
+        if (!outcome || outcome.seq === lastOutcomeSeq.current) return
+        lastOutcomeSeq.current = outcome.seq
+        const convId = convIdRef.current
+        if (!convId) return
+        const text = reviewNote(outcome)
+        if (!text) return
+        void store.appendEvent({
+            kind: 'system_note',
+            id: `evt_${Date.now().toString(36)}_${Math.random()
+                .toString(36)
+                .slice(2, 8)}`,
+            conversation_id: convId,
+            ts: Date.now(),
+            text,
+            visibility: 'summary',
+        })
+    }, [outcome, store])
+
     const agentRef = useRef<Agent | null>(null)
     const convIdRef = useRef<string | null>(null)
     const abortRef = useRef<AbortController | null>(null)
@@ -271,6 +342,9 @@ export const Watson = observer(function Watson({
             ),
             confirm,
             craftInteractions,
+            // Read on every write, so flipping the toggle mid-turn applies to
+            // the next edit.
+            reviewEdits: () => globalStore.reviewAiEdits,
             // eslint-disable-next-line no-console
             log: (msg) => console.log('[watson]', msg),
         })
@@ -307,9 +381,10 @@ export const Watson = observer(function Watson({
                       })
             if (disposed) return
             convIdRef.current = conv.id
-            unsubRef.current = store.subscribeEvents(conv.id, (events) =>
+            unsubRef.current = store.subscribeEvents(conv.id, (events) => {
                 setBubbles(toUiBubbles(events))
-            )
+                syncTempMode()
+            })
         })()
         return () => {
             disposed = true
@@ -345,10 +420,11 @@ export const Watson = observer(function Watson({
         })
         convIdRef.current = conv.id
         setBubbles([])
-        unsubRef.current = store.subscribeEvents(conv.id, (events) =>
+        unsubRef.current = store.subscribeEvents(conv.id, (events) => {
             setBubbles(toUiBubbles(events))
-        )
-    }, [store, workbookId, model])
+            syncTempMode()
+        })
+    }, [store, workbookId, model, syncTempMode])
 
     const send = useCallback(async () => {
         const text = input.trim()
@@ -470,11 +546,9 @@ export const Watson = observer(function Watson({
                 )}
             </div>
 
-            {/* Temp mode changes what Watson is allowed to do, so it has to
-                say so where you are about to ask — the workbook has one
-                scratch branch, and a committed write discards it, so the
-                write tools refuse until the session is ended one way or the
-                other. Both ways are right here rather than back on the grid. */}
+            {/* While temp mode is on, everything Watson writes waits there
+                for review with the user's own edits. Say so where you are
+                about to ask, with the way to the steps and both exits. */}
             {globalStore.isTempMode && (
                 <div
                     className={styles.tempNotice}
@@ -486,6 +560,13 @@ export const Watson = observer(function Watson({
                         {t('watson.tempModeBody')}
                     </div>
                     <div className={styles.tempNoticeRow}>
+                        <button
+                            type="button"
+                            className={styles.btn}
+                            onClick={() => globalStore.requestTempReview()}
+                        >
+                            {t('watson.review')}
+                        </button>
                         <button
                             type="button"
                             className={`${styles.btn} ${styles.btnPrimary}`}
@@ -503,6 +584,21 @@ export const Watson = observer(function Watson({
                     </div>
                 </div>
             )}
+
+            <label
+                className={styles.reviewToggle}
+                title={String(t('watson.reviewEditsTip'))}
+            >
+                <input
+                    type="checkbox"
+                    checked={globalStore.reviewAiEdits}
+                    onChange={(e) =>
+                        globalStore.setReviewAiEdits(e.target.checked)
+                    }
+                    data-testid="watson-review-edits"
+                />
+                {t('watson.reviewEdits')}
+            </label>
 
             <div className={styles.composer}>
                 <textarea

@@ -313,6 +313,7 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
         )),
         Message::GetTempStatusChanges => res_to_js(controller::get_temp_status_changes(&mgr, id)),
         Message::IsInTempMode => res_to_js(controller::is_in_temp_mode(&mgr, id)),
+        Message::GetTempSteps => res_to_js(controller::get_temp_steps(&mgr, id)),
         Message::GetBlockDisplayWindow(params) => {
             res_to_js(controller::get_display_window_for_block(
                 &mut mgr,
@@ -537,6 +538,9 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
         Message::GetAppData => res_to_js(controller::get_app_data(&mgr, id)),
         Message::CleanupTempStatus => res_to_js(controller::clean_temp_status(&mut mgr, id)),
         Message::CommitTempStatus => res_to_js(controller::commit_temp_status(&mut mgr, id)),
+        Message::RollbackTempStatus(params) => {
+            res_to_js(controller::rollback_temp_status(&mut mgr, id, params.keep))
+        }
         Message::CheckBindBlock(params) => res_to_js(controller::check_bind_block(
             &mut mgr,
             id,

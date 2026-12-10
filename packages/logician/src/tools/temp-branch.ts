@@ -1,40 +1,46 @@
 /**
- * The scratch branch, and who owns it.
+ * Temp mode, and how the agent writes into it.
  *
  * The engine keeps exactly ONE temp branch per workbook (`Controller.
- * temp_status`). Everything about it is workbook-wide:
+ * temp_status`), and it is a review workspace: every transaction written
+ * while it is open is a step that a person accepts (commit), cuts back
+ * (rollback to an earlier step) or throws away (discard). Two rules follow,
+ * and everything in this module is one of them:
  *
- *   - a temp transaction opens the branch if none is open, and otherwise
- *     accumulates onto whatever is already there;
- *   - `cleanupTempStatus` discards the branch entirely — not "the part I
- *     wrote", the branch;
- *   - any NON-temp transaction silently discards it too (see
- *     `Controller::handle_action`).
+ *   - **A write made while the branch is open joins it.** The engine refuses
+ *     a non-temp transaction while a branch is open, so the agent's writes go
+ *     onto the branch as `author: 'ai'` steps instead — they are reviewed
+ *     with everything else, never applied around the reviewer.
+ *   - **The agent never ends the branch.** Committing or discarding is the
+ *     reviewer's call. A tool that needs a scratch space of its own (a dry
+ *     run, a goal-seek probe) puts its steps on the branch and cuts back to
+ *     exactly where it found it — see {@link withTempBranch}.
  *
- * A dry run (`edit__preview_changes`) and a goal-seek probe both want a
- * private scratch space, and neither can have one: if the user is mid-way
- * through their own speculative session — the app's "Temp mode" chip, or a
- * craft that called `setTempMode` — then opening a branch writes into THEIR
- * branch and the tidy-up afterwards throws their work away. No prompt, no
- * undo entry, nothing to recover from.
- *
- * So a tool that wants the branch has to ask first, and step aside when it is
- * taken. That is what {@link withTempBranch} does. The alternative — silently
- * skipping the check — is what shipped, and it is the reason this module
- * exists.
+ * Whether the agent should OPEN temp mode for its own edits (rather than
+ * write them straight to the workbook) is the host's choice; see
+ * {@link reviewingClient}.
  */
 
 import {isErrorMessage} from 'logisheets-web/pure'
-import type {Client} from 'logisheets-web/pure'
+import type {
+    ActionEffect,
+    Client,
+    EditPayload,
+    Transaction,
+} from 'logisheets-web/pure'
+import {WorkbookOps} from 'logisheets-core'
+import {transactionFailure} from './effect.js'
+
+/** The step author the agent writes as. */
+export const AI_AUTHOR = 'ai'
 
 /**
  * Is a temp branch open on this workbook right now?
  *
  * Returns `undefined` when the client cannot answer — an older
  * `logisheets-web` that predates the `isInTempMode` RPC. Callers treat that
- * as "unknown" rather than "no": refusing every dry run on an old client
- * would be worse than the race it guards against, but the distinction is
- * worth keeping visible at the call site.
+ * as "no": such an engine also predates the refusal, so a plain write is
+ * still what it expects.
  */
 export async function tempBranchIsOpen(
     client: Client
@@ -47,37 +53,121 @@ export async function tempBranchIsOpen(
 }
 
 /**
- * Refuse to run a committed (non-temp) write while somebody else's scratch
- * branch is open.
+ * The one write path of the agent's tools: apply `payloads` as a single
+ * transaction and throw on an RPC failure or an engine rejection (with the
+ * engine's reason, addressed to the model).
  *
- * This is not politeness. `Controller::handle_action` discards the temp branch
- * before applying any non-temp action, so an agent's `set_cells` landing in
- * the middle of a user's temp-mode session deletes that whole session — no
- * prompt, no undo entry, nothing to restore from. Every write tool calls this
- * first, so the model gets a refusal it can relay instead of the user losing
- * work they were in the middle of.
+ * While temp mode is open the transaction becomes an `ai` step on the branch,
+ * labelled `label` (the tool's name), so the reviewer can tell it apart from
+ * their own edits. Otherwise it is an ordinary committed write — unless the
+ * host wrapped the client with {@link reviewingClient}, which routes it into
+ * temp mode first.
  */
-export async function assertScratchBranchFree(
+export async function commitPayloads(
     client: Client,
-    what: string
-): Promise<void> {
-    if ((await tempBranchIsOpen(client)) !== true) return
-    throw new Error(
-        `${what} was not run: the workbook has uncommitted scratch-branch ` +
-            'edits (the user is in temp mode, or a craft opened a branch). ' +
-            'A committed write discards that branch and everything on it, so ' +
-            'nothing was written. Ask the user to commit or discard their ' +
-            'temp-mode changes, then try again.'
-    )
+    payloads: EditPayload[],
+    label: string,
+    undoable = true
+): Promise<ActionEffect> {
+    const temp = (await tempBranchIsOpen(client)) === true
+    const tx: Transaction = temp
+        ? {payloads, undoable, temp, author: AI_AUTHOR, label}
+        : {payloads, undoable, temp}
+    const result = await client.handleTransaction({transaction: tx})
+    if (isErrorMessage(result)) throw new Error(`${label}: ${result.msg}`)
+    if (result.status.type === 'err') throw transactionFailure(label, result)
+    return result
 }
 
 /**
- * Run `body` on a private scratch branch, then discard the branch.
+ * A `WorkbookOps` for an agent tool: while temp mode is open its
+ * transactions are `ai` steps on the branch, labelled `label`; otherwise
+ * ordinary writes. (Under {@link reviewingClient} they are routed into temp
+ * mode either way.)
+ */
+export async function agentOps(
+    client: Client,
+    label: string
+): Promise<WorkbookOps> {
+    const temp = (await tempBranchIsOpen(client)) === true
+    return new WorkbookOps(
+        client,
+        () => temp,
+        () => ({author: AI_AUTHOR, label})
+    )
+}
+
+export interface ReviewOptions {
+    /**
+     * Whether the agent's edits should go through temp mode even when it is
+     * not open yet — i.e. the user wants to review what the agent does before
+     * it lands. Read on every write, so a host toggle takes effect mid-turn.
+     */
+    review: () => boolean
+    /** Step label for every transaction it routes (the tool's full name). */
+    label: string
+}
+
+/**
+ * Wrap a workbook client so that every transaction the agent's tools send —
+ * through {@link commitPayloads}, through logisheets-core's `WorkbookOps`,
+ * or any future path — is written as an `ai` step on the temp branch when
+ * the host wants edits reviewed or a branch is already open.
  *
- * Refuses — before touching anything — when a branch is already open, because
- * the discard at the end would take the other owner's edits with it. The
- * thrown message is addressed to the model: it says what is in the way and
- * what would clear it, so the agent can relay that instead of retrying.
+ * Doing this at the client, not in each tool, is the point: there is exactly
+ * one place an agent write can slip past review, and it is here.
+ */
+export function reviewingClient(client: Client, opts: ReviewOptions): Client {
+    const handleTransaction: Client['handleTransaction'] = async (
+        params,
+        bookId
+    ) => {
+        const tx = params.transaction
+        const temp =
+            tx.temp ||
+            opts.review() ||
+            (await tempBranchIsOpen(client)) === true
+        const transaction: Transaction = temp
+            ? {
+                  ...tx,
+                  temp: true,
+                  author: tx.author ?? AI_AUTHOR,
+                  // The tool being run names every step it makes, however
+                  // the write was built, so one tool's steps read alike.
+                  label: opts.label,
+              }
+            : tx
+        return client.handleTransaction({...params, transaction}, bookId)
+    }
+    return new Proxy(client, {
+        get(target, prop, receiver) {
+            if (prop === 'handleTransaction') return handleTransaction
+            const v: unknown = Reflect.get(target, prop, receiver)
+            return typeof v === 'function' ? v.bind(target) : v
+        },
+    })
+}
+
+/** How many live steps the open branch has; `undefined` when none is open. */
+async function liveStepCount(client: Client): Promise<number | undefined> {
+    if ((await tempBranchIsOpen(client)) !== true) return undefined
+    const steps = await client.getTempSteps()
+    if (isErrorMessage(steps)) {
+        throw new Error(`could not read the temp branch: ${steps.msg}`)
+    }
+    return steps.length
+}
+
+/**
+ * Run `body` against a scratch state and leave the workbook exactly as it
+ * was found.
+ *
+ * With no branch open, it opens one and discards it afterwards. With a
+ * branch open — the user is reviewing in temp mode — it writes onto that
+ * branch and then cuts back to the step count it found, so the reviewer's
+ * steps are untouched and the probe leaves no step behind. It used to refuse
+ * outright in that case, which made dry runs unavailable exactly when the
+ * user was being careful.
  *
  * `what` names the caller in errors (e.g. `'preview_changes'`).
  */
@@ -86,21 +176,8 @@ export async function withTempBranch<T>(
     what: string,
     body: () => Promise<T>
 ): Promise<T> {
-    if ((await tempBranchIsOpen(client)) === true) {
-        throw new Error(
-            `${what} needs the workbook's scratch branch, and it is already in ` +
-                'use — the user is editing in temp mode, or a craft opened a ' +
-                'branch. There is only one branch per workbook and discarding ' +
-                'it would throw those edits away, so this tool will not touch ' +
-                'it. Ask the user to commit or discard their temp-mode changes ' +
-                'first, then run this again.'
-        )
-    }
+    const keep = await liveStepCount(client)
 
-    const toggled = await client.toggleStatus({useTemp: true})
-    if (isErrorMessage(toggled)) {
-        throw new Error(`toggleStatus failed: ${toggled.msg}`)
-    }
     // The body's outcome is held rather than rethrown from a `finally`, so a
     // failing cleanup cannot swallow the error that explains the failure.
     let outcome: {ok: true; value: T} | {ok: false; error: unknown}
@@ -110,14 +187,15 @@ export async function withTempBranch<T>(
         outcome = {ok: false, error}
     }
 
-    // A cleanup that fails leaves the branch — and therefore whatever the body
-    // wrote — as the live state, the exact opposite of what a dry run
-    // promises. Swallowing the result is how that went unnoticed once already:
-    // the engine's RPC was named `cleanTempStatus` while the client interface
-    // said `cleanupTempStatus`, so on any host that forwards method names
-    // verbatim the discard was a silent no-op and every dry run committed
-    // itself.
-    const cleaned = await client.cleanupTempStatus()
+    // A cleanup that fails leaves the probe's writes as the live state — the
+    // exact opposite of what a dry run promises — so its result is checked.
+    // (The engine's RPC was once named `cleanTempStatus` while the client
+    // said `cleanupTempStatus`; on a host that forwards names verbatim every
+    // dry run silently committed itself.)
+    const cleaned =
+        keep === undefined
+            ? await client.cleanupTempStatus()
+            : await client.rollbackTempStatus({keep})
     if (isErrorMessage(cleaned)) {
         // Of the two failures this is the one the user has to hear about: the
         // other merely didn't finish, this one changed the workbook.
@@ -125,7 +203,7 @@ export async function withTempBranch<T>(
             ? ''
             : ` The run itself also failed: ${errorText(outcome.error)}`
         throw new Error(
-            `${what} could not discard its temp branch (${cleaned.msg}) — ` +
+            `${what} could not undo its scratch writes (${cleaned.msg}) — ` +
                 `the workbook may now hold the values it wrote.${also}`
         )
     }

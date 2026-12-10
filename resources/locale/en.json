@@ -1225,8 +1225,8 @@
             "crafts": "Crafts",
             "craftsTip": "Open the craft panel",
             "tempMode": "Temp mode",
-            "tempModeEnterTip": "Enter temp mode (edit on a scratch branch)",
-            "tempModeExitTip": "Exit temp mode (commit the branch)",
+            "tempModeEnterTip": "Enter temp mode (edits wait for your review)",
+            "tempModeExitTip": "Review the steps in temp mode",
             "help": "Help",
             "helpTip": "What are blocks, crafts and Watson? — opens the docs"
         },
@@ -1521,9 +1521,9 @@
         "working": "Watson is working…",
         "composerPlaceholder": "Message Watson…",
         "tempModeOn": "Temp mode is on.",
-        "tempModeBody": "Your edits are on a scratch branch. Watson can still read and preview, but it will not write until you keep or drop them.",
-        "commit": "Commit",
-        "discard": "Discard",
+        "tempModeBody": "Your edits and Watson's are steps on the temp-mode branch. Nothing reaches the workbook until you accept it.",
+        "commit": "Accept all",
+        "discard": "Discard all",
         "provider": "Provider",
         "model": "Model",
         "baseUrl": "API base URL",
@@ -1563,7 +1563,10 @@
             "ollama": "Ollama (local)",
             "ollamaKey": "API key (not needed for a local Ollama)",
             "ollamaNote": "Any OpenAI-compatible local server works here — LM Studio is http://localhost:1234/v1, vLLM whatever port you started it on. The model must support tool calling."
-        }
+        },
+        "review": "Review",
+        "reviewEdits": "Review Watson's edits first",
+        "reviewEditsTip": "Watson's edits go into temp mode, and only reach the workbook once you accept them"
     },
     "app": {
         "language": "Language",
@@ -1905,13 +1908,44 @@
         },
         "tempMode": {
             "label": "Temp mode",
-            "body": "edits are on a scratch branch",
+            "body": "edits wait here for your review",
+            "steps_one": "{{count}} step",
+            "steps_other": "{{count}} steps",
             "changed_one": "{{count}} cell changed",
             "changed_other": "{{count}} cells changed",
-            "commit": "Commit",
-            "discard": "Discard",
-            "commitTip": "Keep these edits, as a single undo step",
-            "discardTip": "Throw these edits away and go back to the committed values"
+            "commit": "Accept all",
+            "discard": "Discard all",
+            "commitTip": "Keep every step, as a single undo step, and leave temp mode",
+            "discardTip": "Throw every step away, go back to the committed values and leave temp mode",
+            "review": "Review",
+            "reviewTip": "Show the steps waiting for review",
+            "hide": "Hide",
+            "hideTip": "Hide the step list",
+            "empty": "No steps yet. Edits made now wait here until you accept them.",
+            "keepToHere": "Keep up to here",
+            "keepToHereTip": "Drop every step after this one; temp mode stays on",
+            "author": {
+                "user": "You",
+                "ai": "Watson",
+                "craft": "Craft"
+            },
+            "untitled": "Edit",
+            "summary": {
+                "cells_one": "{{count}} cell",
+                "cells_other": "{{count}} cells",
+                "styles_one": "{{count}} formatted",
+                "styles_other": "{{count}} formatted",
+                "rowsInserted_one": "+{{count}} row",
+                "rowsInserted_other": "+{{count}} rows",
+                "rowsRemoved_one": "−{{count}} row",
+                "rowsRemoved_other": "−{{count}} rows",
+                "colsInserted_one": "+{{count}} column",
+                "colsInserted_other": "+{{count}} columns",
+                "colsRemoved_one": "−{{count}} column",
+                "colsRemoved_other": "−{{count}} columns"
+            },
+            "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
+            "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them."
         },
         "nameManager": {
             "title": "Defined names",

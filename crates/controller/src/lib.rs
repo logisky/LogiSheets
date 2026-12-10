@@ -70,7 +70,7 @@ use logisheets_base::CellId;
 use logisheets_base::SheetId;
 
 pub use controller::{
-    Controller, FormulaFormat,
+    Controller, FormulaFormat, StepMeta, TEMP_MODE_OPEN_REFUSAL,
     display::{Comment, CommentMentionInfo, CommentNote, CommentPerson, MergeCell, Value},
     style::{Border, BorderPr, Fill, Font, Style},
     take_last_error,

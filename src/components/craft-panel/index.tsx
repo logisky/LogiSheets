@@ -15,7 +15,7 @@ import {Selection, SelectedData, CellLayout} from 'logisheets-engine'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useEngine} from '@/core/engine/provider'
 import {hydrateEnumSetsFromWorkbook} from '@/core/blocks/enum-hydrate'
-import {buildSelectedDataFromCell} from 'logisheets-engine'
+import {buildSelectedDataFromCell, isErrorMessage} from 'logisheets-engine'
 import {
     callerRegistry,
     getCraftState,
@@ -217,9 +217,11 @@ export const CraftPanel = ({
             sheetIdx: DATA_SERVICE.getCurrentSheetIdx(),
             data: selectedData,
         } as Selection
+        const stepAuthor = `craft:${craftIdFromSrc(craftId)}`
         win.workbook = wrapWorkbookForCraft(
             DATA_SERVICE.getWorkbook(),
             craftUuid,
+            stepAuthor,
             async () => {
                 try {
                     await hydrateEnumSetsFromWorkbook(
@@ -263,7 +265,23 @@ export const CraftPanel = ({
         // into temp mode for a series of speculative edits, or pinning
         // block overlays open while the craft sets up tables).
         win.uiSettings = {
-            setTempMode: (v: boolean) => globalStore.setTempMode(v),
+            // A craft may open temp mode (and is then recorded as its opener),
+            // but turning it off while steps are waiting would strand them on
+            // a branch nothing shows: that request is ignored until the steps
+            // are accepted or discarded.
+            setTempMode: (v: boolean) => {
+                if (v) {
+                    globalStore.setTempMode(true, stepAuthor)
+                    return
+                }
+                void (async () => {
+                    const steps =
+                        await DATA_SERVICE.getWorkbook().getTempSteps()
+                    if (isErrorMessage(steps) || steps.length === 0) {
+                        globalStore.setTempMode(false)
+                    }
+                })()
+            },
             getTempMode: () => globalStore.isTempMode,
             setAlwaysShowBlockInfo: (v: boolean) =>
                 globalStore.setAlwaysShowBlockInfo(v),
@@ -641,9 +659,36 @@ function touchesEnumSets(params: Record<string, unknown>): boolean {
     )
 }
 
+/** The calls that end or cut back temp mode. */
+const TEMP_END_METHODS = new Set([
+    'commitTempStatus',
+    'cleanupTempStatus',
+    'rollbackTempStatus',
+])
+
+/**
+ * Whether a craft may end (or cut back) temp mode right now: only a review it
+ * opened itself, and only while every step on it is its own. That keeps a
+ * game's "write a move, settle the round" loop working, and keeps a craft
+ * from accepting — or throwing away — anyone else's edits under review.
+ */
+async function craftMayEndTempMode(
+    workbook: {getTempSteps(): Promise<unknown>},
+    author: string
+): Promise<boolean> {
+    if (!globalStore.isTempMode) return true
+    if (globalStore.tempModeOpenedBy !== author) return false
+    const steps = await workbook.getTempSteps()
+    if (isErrorMessage(steps) || !Array.isArray(steps)) return false
+    return (steps as readonly {author?: string}[]).every(
+        (s) => s.author === author
+    )
+}
+
 function wrapWorkbookForCraft<T extends object>(
     workbook: T,
     craftUuid: string,
+    author: string,
     onEnumSetsChanged: () => Promise<void>
 ): T {
     return new Proxy(workbook, {
@@ -652,13 +697,47 @@ function wrapWorkbookForCraft<T extends object>(
             if (
                 typeof original === 'function' &&
                 typeof prop === 'string' &&
+                TEMP_END_METHODS.has(prop)
+            ) {
+                return async (...args: unknown[]) => {
+                    const ok = await craftMayEndTempMode(
+                        target as unknown as {
+                            getTempSteps(): Promise<unknown>
+                        },
+                        author
+                    )
+                    if (!ok) {
+                        // Addressed to the craft's author, not shown to users.
+                        return {
+                            msg:
+                                `${prop} refused: temp mode holds edits this ` +
+                                'craft did not make (or it did not open temp ' +
+                                'mode). Only the user can accept or discard them.',
+                            ty: 0,
+                        }
+                    }
+                    return (original as (...a: unknown[]) => unknown).apply(
+                        target,
+                        args
+                    )
+                }
+            }
+            if (
+                typeof original === 'function' &&
+                typeof prop === 'string' &&
                 TX_METHODS.has(prop)
             ) {
                 return async (params: Record<string, unknown>) => {
+                    // The host, not the craft, names who made a temp step:
+                    // the review list must not be spoofable.
+                    const tx = params?.transaction as
+                        {temp?: boolean} | undefined
+                    const transaction = tx?.temp === true ? {...tx, author} : tx
                     const out = await (
                         original as (p: unknown) => unknown
                     ).call(target, {
                         ...params,
+                        ...(transaction ? {transaction} : {}),
                         [CALLER_UUID_PARAM_KEY]: craftUuid,
                     })
                     // The host's registry is hydrated from the workbook on

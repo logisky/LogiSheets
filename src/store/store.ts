@@ -1,7 +1,24 @@
 import {makeObservable, observable, observableRef, action} from 'mobx'
 import {createContext} from 'react'
 import {SelectedData} from 'logisheets-engine'
-import type {CellLayout} from 'logisheets-web'
+import type {CellLayout, TempStepInfo} from 'logisheets-web'
+
+/** Persisted choice: route Watson's edits through temp mode for review. */
+const KEY_REVIEW_AI_EDITS = 'logisheets.reviewAiEdits'
+
+/**
+ * How a temp-mode review ended, as Watson relays it to the model so the next
+ * turn knows which of its edits are really in the workbook.
+ */
+export interface TempReviewOutcome {
+    /** Bumped on every report, so an observer sees two equal outcomes twice. */
+    seq: number
+    kind: 'commit' | 'discard' | 'rollback'
+    /** Steps that remain (committed, or still on the branch after a rollback). */
+    kept: readonly TempStepInfo[]
+    /** Steps thrown away. */
+    dropped: readonly TempStepInfo[]
+}
 
 /**
  * The selection context of whichever view is currently active. The single
@@ -28,6 +45,13 @@ export class GlobalStore {
     constructor() {
         makeObservable(this, {
             isTempMode: observable,
+            tempModeOpenedBy: observable,
+            reviewAiEdits: observable,
+            tempReviewRequests: observable,
+            tempReviewOutcome: observableRef,
+            setReviewAiEdits: action,
+            requestTempReview: action,
+            reportTempReview: action,
             llmSetupRequests: observable,
             alwaysShowBlockInfo: observable,
             splitView: observable,
@@ -69,10 +93,66 @@ export class GlobalStore {
         })
     }
 
+    /**
+     * Temp mode: the workbook's review workspace. While it is on, every edit
+     * — the user's, Watson's, a craft's — lands as a step on the engine's
+     * temp branch, and nothing reaches the workbook until the user accepts
+     * it. See the engine's `TempStatus`.
+     */
     isTempMode = false
 
-    setTempMode(v: boolean) {
+    /**
+     * Who turned temp mode on: `'user'`, `'ai'` or `'craft:<id>'`. A craft
+     * may end temp mode itself only when it opened it and every step on the
+     * branch is its own (see the craft panel's workbook wrapper); anything
+     * else is the user's to accept or throw away. `null` while off.
+     */
+    tempModeOpenedBy: string | null = null
+
+    /**
+     * `by` is recorded only when temp mode turns on — re-asserting it while
+     * already on does not change who opened it.
+     */
+    setTempMode(v: boolean, by = 'user') {
+        if (v && !this.isTempMode) this.tempModeOpenedBy = by
+        if (!v) this.tempModeOpenedBy = null
         this.isTempMode = v
+    }
+
+    /**
+     * Whether Watson's edits go through temp mode, so the user reviews them
+     * before they land. On by default.
+     */
+    reviewAiEdits = readReviewAiEdits()
+
+    setReviewAiEdits(v: boolean) {
+        this.reviewAiEdits = v
+        try {
+            localStorage.setItem(KEY_REVIEW_AI_EDITS, v ? '1' : '0')
+        } catch {
+            // Private mode / quota: the choice just won't survive a reload.
+        }
+    }
+
+    /**
+     * Bumped when something asks to show the temp-mode review list — the
+     * toolbar's temp-mode button while there are steps to decide on, or
+     * Watson's "review" link. A counter, so two asks open it twice.
+     */
+    tempReviewRequests = 0
+
+    requestTempReview() {
+        this.tempReviewRequests += 1
+    }
+
+    /** The latest end of a review; see {@link TempReviewOutcome}. */
+    tempReviewOutcome: TempReviewOutcome | null = null
+
+    reportTempReview(outcome: Omit<TempReviewOutcome, 'seq'>) {
+        this.tempReviewOutcome = {
+            ...outcome,
+            seq: (this.tempReviewOutcome?.seq ?? 0) + 1,
+        }
     }
 
     // Bumped when something asks the host to open LLM setup — a craft whose
@@ -289,3 +369,11 @@ export interface PendingComment {
 export const globalStore = new GlobalStore()
 
 export const GlobalContext = createContext({})
+
+function readReviewAiEdits(): boolean {
+    try {
+        return localStorage.getItem(KEY_REVIEW_AI_EDITS) !== '0'
+    } catch {
+        return true
+    }
+}

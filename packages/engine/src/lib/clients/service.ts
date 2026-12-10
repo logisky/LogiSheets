@@ -420,12 +420,22 @@ export class DataService {
      * Apply a transaction. Resolves undefined on success or the ErrorMessage
      * from the engine. Views
      * re-render via the resulting cell/sheet events, not from this call.
+     *
+     * This is the path the grid's own edits take (typing, clearing, resizing,
+     * sheet tabs). While temp mode is open, every such edit is a step for the
+     * user's review, so a transaction written as non-temp is routed onto the
+     * branch here rather than at each call site — the engine refuses a plain
+     * write while a branch is open, and the grid would otherwise just drop it.
      */
     public async handleTransaction(
         transaction: Transaction,
         temp = false
     ): Resp<void> {
-        const r = await this._workbook.handleTransaction({transaction, temp})
+        transaction = await this._followBranch(transaction)
+        const r = await this._workbook.handleTransaction({
+            transaction,
+            temp: temp || transaction.temp,
+        })
         if (isErrorMessage(r)) return r
         return
     }
@@ -508,7 +518,30 @@ export class DataService {
             type: 'cellInput',
             value,
         }))
-        return this.handleTransaction({payloads, undoable: true, temp: false})
+        return this.handleTransaction({
+            payloads,
+            undoable: true,
+            temp: await this._writesToBranch(),
+        })
+    }
+
+    /**
+     * Whether a write this service makes on its own (fill, auto-fit) should
+     * land on the temp branch. While temp mode is open every edit is a step
+     * for review, and a plain write is refused by the engine.
+     */
+    private async _writesToBranch(): Promise<boolean> {
+        return (await this._workbook.isInTempMode()) === true
+    }
+
+    /** `transaction`, made temp when a branch is open. */
+    private async _followBranch(
+        transaction: Transaction
+    ): Promise<Transaction> {
+        if (transaction.temp || !(await this._writesToBranch())) {
+            return transaction
+        }
+        return {...transaction, temp: true}
     }
 
     /**
@@ -525,6 +558,7 @@ export class DataService {
         fromRow: number,
         toRow: number
     ): Resp<void> {
+        transaction = await this._followBranch(transaction)
         const effect = await this._workbook.handleTransaction({
             transaction,
             temp: transaction.temp,
@@ -572,6 +606,7 @@ export class DataService {
             true
         )
         if (!Array.isArray(fits) || fits.length === 0) return
+        const temp = await this._writesToBranch()
         const r = await this._workbook.handleTransaction({
             transaction: {
                 payloads: fits.map(({row, height}) => ({
@@ -579,9 +614,9 @@ export class DataService {
                     value: {sheetIdx, row, height, autoFit: true},
                 })),
                 undoable: true,
-                temp: false,
+                temp,
             },
-            temp: false,
+            temp,
         })
         if (isErrorMessage(r)) return r
         return
@@ -603,6 +638,7 @@ export class DataService {
             toCol
         )
         if (!Array.isArray(fits) || fits.length === 0) return
+        const temp = await this._writesToBranch()
         const r = await this._workbook.handleTransaction({
             transaction: {
                 payloads: fits.map(({col, width}) => ({
@@ -610,9 +646,9 @@ export class DataService {
                     value: {sheetIdx, col, width},
                 })),
                 undoable: true,
-                temp: false,
+                temp,
             },
-            temp: false,
+            temp,
         })
         if (isErrorMessage(r)) return r
         return

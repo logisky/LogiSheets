@@ -39,28 +39,31 @@ pub fn save_file(
     controller: &Controller,
     resolve_block_refs: bool,
 ) -> std::result::Result<Wb, SaveError> {
-    let func_manager = &controller.status.func_id_manager;
-    let external_links_manager = &controller.status.external_links_manager;
-    let text_id_manager = &controller.status.text_id_manager;
-    let name_id_manager = &controller.status.name_id_manager;
-    let formula_manager = &controller.status.formula_manager;
-    let range_manager = &controller.status.range_manager;
-    let cube_manager = &controller.status.cube_manager;
-    let ext_ref_manager = &controller.status.ext_ref_manager;
+    // While a temp branch is open this is the fork: unreviewed steps never
+    // reach a file. See `Controller::committed_status`.
+    let status = controller.committed_status();
+    let func_manager = &status.func_id_manager;
+    let external_links_manager = &status.external_links_manager;
+    let text_id_manager = &status.text_id_manager;
+    let name_id_manager = &status.name_id_manager;
+    let formula_manager = &status.formula_manager;
+    let range_manager = &status.range_manager;
+    let cube_manager = &status.cube_manager;
+    let ext_ref_manager = &status.ext_ref_manager;
 
-    let data_container = &controller.status.container;
-    let attachment_manager = &controller.status.cell_attachment_manager;
-    let sheet_pos_manager = &controller.status.sheet_info_manager;
-    let sheet_id_manager = &controller.status.sheet_id_manager;
-    let style_manager = &controller.status.style_manager;
-    let ext_book_manager = &controller.status.external_links_manager;
+    let data_container = &status.container;
+    let attachment_manager = &status.cell_attachment_manager;
+    let sheet_pos_manager = &status.sheet_info_manager;
+    let sheet_id_manager = &status.sheet_id_manager;
+    let style_manager = &status.style_manager;
+    let ext_book_manager = &status.external_links_manager;
     let theme_manager = &controller.settings.theme;
 
     let settings = &controller.settings;
 
-    let mut navigator_replication = controller.status.navigator.clone();
-    let block_schema_manager = &controller.status.block_schema_manager;
-    let field_render_manager = &controller.status.field_render_manager;
+    let mut navigator_replication = status.navigator.clone();
+    let block_schema_manager = &status.block_schema_manager;
+    let field_render_manager = &status.field_render_manager;
     let reserved_ids: std::collections::HashSet<String> = settings
         .unknown_package_parts
         .iter()
@@ -120,18 +123,18 @@ pub fn save_file(
         ext_book_manager,
         theme_manager,
         text_id_manager,
-        &controller.status.navigator,
+        &status.navigator,
         settings,
         controller.app_data.clone(),
         block_schema_manager,
         field_render_manager,
-        &controller.status.enum_set_manager,
-        &controller.status.image_manager,
-        &controller.status.chart_manager,
-        &controller.status.data_validation_manager,
-        &controller.status.conditional_formatting_manager,
-        &controller.status.range_manager,
-        &controller.status.exclusive_manager,
+        &status.enum_set_manager,
+        &status.image_manager,
+        &status.chart_manager,
+        &status.data_validation_manager,
+        &status.conditional_formatting_manager,
+        &status.range_manager,
+        &status.exclusive_manager,
         &mut saver,
     )
 }

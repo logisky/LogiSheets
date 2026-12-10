@@ -37,6 +37,8 @@ import type {ConversationStore} from '../storage.js'
 import {toLlmTool, ToolRegistry} from '../tool.js'
 import type {Tool, ToolContext, WorkbookClient} from '../tool.js'
 import type {CraftInteractionsApi} from '../craft-interactions-api.js'
+import type {Client} from 'logisheets-web/pure'
+import {reviewingClient, tempBranchIsOpen} from '../tools/temp-branch.js'
 
 // ---------------------------------------------------------------------------
 // LlmClient — minimal surface the loop needs
@@ -121,6 +123,16 @@ export interface AgentOptions {
      *  ToolContext so craft-interaction tools can reach the host's
      *  overlay-widget state. Omit on headless hosts. */
     craftInteractions?: CraftInteractionsApi
+    /**
+     * Whether the user wants to review the agent's edits before they land.
+     * When it returns true, every write the agent's tools make opens (or
+     * joins) the workbook's temp branch as an `ai` step instead of changing
+     * the workbook directly, and the per-tool confirmation prompt is skipped
+     * — the review is the confirmation. Read on every write. Omitted means
+     * false; writes still join a branch that is already open, since the
+     * engine refuses a plain write while one is.
+     */
+    reviewEdits?: () => boolean
 }
 
 /**
@@ -140,6 +152,7 @@ export class Agent {
     private confirm: NonNullable<AgentOptions['confirm']>
     private log: NonNullable<AgentOptions['log']>
     private craftInteractions?: CraftInteractionsApi
+    private reviewEdits: () => boolean
 
     constructor(opts: AgentOptions) {
         this.store = opts.store
@@ -155,6 +168,13 @@ export class Agent {
         this.confirm = opts.confirm ?? (async () => ({approved: true}))
         this.log = opts.log ?? (() => {})
         this.craftInteractions = opts.craftInteractions
+        this.reviewEdits = opts.reviewEdits ?? (() => false)
+    }
+
+    /** Will a write made now land in temp mode for the user to review? */
+    private async writesAreReviewed(): Promise<boolean> {
+        if (this.reviewEdits()) return true
+        return (await tempBranchIsOpen(this.workbook as Client)) === true
     }
 
     /**
@@ -317,7 +337,10 @@ export class Agent {
 
         // Confirmation gate.
         const policy = tool.confirmation ?? (tool.mutates ? 'always' : 'never')
-        if (policy !== 'never') {
+        // A write that lands in temp mode is reviewed there, step by step,
+        // before anything is kept — asking first as well would only teach
+        // people to click "allow" without reading.
+        if (policy !== 'never' && !(await this.writesAreReviewed())) {
             const decision = await this.confirm(
                 call.name,
                 call.input,
@@ -353,7 +376,10 @@ export class Agent {
 
         // Run handler.
         const ctx: ToolContext = {
-            workbook: this.workbook,
+            workbook: reviewingClient(this.workbook as Client, {
+                review: this.reviewEdits,
+                label: call.name,
+            }),
             signal: signal ?? new AbortController().signal,
             confirm: async (msg, detail) => {
                 const d = await this.confirm(

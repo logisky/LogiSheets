@@ -4,10 +4,11 @@ use super::{cell_positioner::CellPositioner, worksheet::Worksheet};
 use crate::{
     CellInfo, Controller,
     controller::{
-        FormulaFormat,
+        FormulaFormat, StepMeta,
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
-            ShadowCellInfo, SheetInfo, TempCellChange, TempStatusDiff, Value as DisplayValue,
+            ShadowCellInfo, SheetInfo, TempCellChange, TempStatusDiff, TempStepInfo,
+            Value as DisplayValue,
         },
         status::Status,
     },
@@ -109,10 +110,9 @@ impl Workbook {
         let had_dv = !self.controller.status.data_validation_manager.is_empty();
         let effect = self.controller.handle_action_amend(action, temp);
         self.invalidate_positioners();
-        if !temp {
-            self.resync_conditional_formatting(&effect, restores_snapshot);
-            self.resync_data_validation(&effect, dv_full, had_dv);
-        }
+        // On the branch too: shadow installs take the internal path there.
+        self.resync_conditional_formatting(&effect, restores_snapshot);
+        self.resync_data_validation(&effect, dv_full, had_dv);
         effect
     }
 
@@ -283,12 +283,13 @@ impl Workbook {
                 },
             ));
         }
-        self.controller
-            .handle_action(EditAction::Payloads(PayloadsAction {
-                payloads,
-                undoable: false,
-                init: false,
-            }));
+        // Through the internal path: on the branch head while temp mode is
+        // open (a plain write would be refused there), else as usual.
+        self.controller.handle_internal_action(PayloadsAction {
+            payloads,
+            undoable: false,
+            init: false,
+        });
     }
 
     /// Install the conditional-formatting shadows for every non-empty cell
@@ -414,12 +415,13 @@ impl Workbook {
                 },
             ));
         }
-        self.controller
-            .handle_action(EditAction::Payloads(PayloadsAction {
-                payloads,
-                undoable: false,
-                init: false,
-            }));
+        // Through the internal path: on the branch head while temp mode is
+        // open (a plain write would be refused there), else as usual.
+        self.controller.handle_internal_action(PayloadsAction {
+            payloads,
+            undoable: false,
+            init: false,
+        });
     }
 
     /// Name of the sheet at tab position `idx`; errors when out of range.
@@ -440,17 +442,86 @@ impl Workbook {
         Ok(name)
     }
 
-    /// Execute the `EditAction` on the temp branch. Subsequent calls accumulate on the same branch
-    /// until `commit_temp_status` or `clean_temp_status` is called.
+    /// Execute the action as a new step on the temp branch, opening it if none
+    /// is open. Steps accumulate until the branch is committed, rolled back or
+    /// cleaned. See `Controller::handle_action_in_temp_status`.
     pub fn handle_action_in_temp_status(&mut self, action: PayloadsAction) -> ActionEffect {
-        let effect = self.controller.handle_action_in_temp_status(action);
+        self.handle_action_in_temp_status_with(action, StepMeta::default())
+    }
+
+    /// [`Workbook::handle_action_in_temp_status`], recording who made the step
+    /// and what it was for the review list.
+    ///
+    /// Shadows are kept in step on the branch exactly as on a committed write:
+    /// temp mode is where people now do real work before accepting it, so a
+    /// validation or conditional format that stopped tracking edits there
+    /// would show the reviewer the wrong thing.
+    pub fn handle_action_in_temp_status_with(
+        &mut self,
+        action: PayloadsAction,
+        meta: StepMeta,
+    ) -> ActionEffect {
+        let restores_snapshot = action
+            .payloads
+            .iter()
+            .any(is_conditional_formatting_payload);
+        let dv_full = action.payloads.iter().any(is_data_validation_payload);
+        let had_dv = !self.controller.status.data_validation_manager.is_empty();
+        let effect = self
+            .controller
+            .handle_action_in_temp_status_with(action, meta);
         self.invalidate_positioners();
+        self.resync_conditional_formatting(&effect, restores_snapshot);
+        self.resync_data_validation(&effect, dv_full, had_dv);
         effect
     }
 
     /// Keep the temp branch and record it as one undo step. No-op without one.
     pub fn commit_temp_status(&mut self) {
         self.controller.commit_temp_status();
+    }
+
+    /// Keep the first `keep` steps of the temp branch and drop the rest. See
+    /// `Controller::rollback_temp_status`. Returns whether anything changed.
+    pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
+        let changed = self.controller.rollback_temp_status(keep);
+        if changed {
+            self.invalidate_positioners();
+        }
+        changed
+    }
+
+    /// The live steps of the open temp branch, oldest first; empty without one.
+    pub fn get_temp_steps(&self) -> Vec<TempStepInfo> {
+        let sheets = &self.controller.status.sheet_info_manager;
+        self.controller
+            .temp_steps()
+            .iter()
+            .enumerate()
+            .map(|(idx, step)| {
+                let mut sheet_idxs: Vec<usize> = step
+                    .updated_cells
+                    .iter()
+                    .chain(step.style_updated.iter())
+                    .filter_map(|(sheet_id, _)| sheets.get_sheet_idx(sheet_id))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                sheet_idxs.dedup();
+                TempStepInfo {
+                    idx,
+                    author: step.meta.author.clone(),
+                    label: step.meta.label.clone(),
+                    cell_count: step.updated_cells.len(),
+                    style_count: step.style_updated.len(),
+                    rows_inserted: step.rows_inserted,
+                    rows_removed: step.rows_removed,
+                    cols_inserted: step.cols_inserted,
+                    cols_removed: step.cols_removed,
+                    sheet_idxs,
+                }
+            })
+            .collect()
     }
 
     /// Discard the temp branch, restoring the state it forked from. No-op
@@ -1298,7 +1369,7 @@ impl Workbook {
         };
 
         let mut cells: Vec<TempCellChange> = Vec::new();
-        for (sheet_id, cell_id) in &temp.accumulated_updated_cells {
+        for (sheet_id, cell_id) in &temp.updated_cells() {
             // Resolve to (row, col) via the current navigator (post-
             // temp). If the cell was deleted (no longer addressable),
             // skip it — that surfaces as a structural diff, future

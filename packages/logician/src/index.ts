@@ -13,8 +13,8 @@
  *     wholesale: `BUILDER_TOOLS`, `INSPECT_TOOLS`, `EDIT_TOOLS`, `CELL_TOOLS`,
  *     `FORMAT_TOOLS`, `STRUCTURE_TOOLS`, `HISTORY_TOOLS`, `COMMENT_TOOLS`,
  *     `NAME_TOOLS`, `BLOCK_OPS_TOOLS`, `LINK_TOOLS`, `CHART_TOOLS`,
- *     `CRAFT_INTERACTION_TOOLS`. Committed writes refuse while a temp branch
- *     is open (tools/temp-branch.ts).
+ *     `CRAFT_INTERACTION_TOOLS`. Every write joins the temp branch as an
+ *     `ai` step while one is open (tools/temp-branch.ts).
  *   - `Agent` (agent/loop.ts): the LLM <-> tools loop over an append-only
  *     event stream (`ConversationEvent`, conversation.ts) persisted through a
  *     host `ConversationStore` (storage.ts), projected to LLM messages / chat

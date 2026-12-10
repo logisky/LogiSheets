@@ -1,21 +1,18 @@
 import {describe, expect, it} from 'vitest'
 import type {Client} from 'logisheets-web/pure'
-import type {ToolContext} from '../tool.js'
+import {ToolRegistry, type Tool, type ToolContext} from '../tool.js'
+import {Agent, type LlmClient, type LlmResponse} from '../agent/loop.js'
+import {MemoryConversationStore} from '../storage.js'
 import {setCells} from './cells.js'
 import {previewChanges} from './edit.js'
-import {
-    createPivot,
-    editAnalysisBlock,
-    editPivot,
-    refreshPivot,
-} from './builder.js'
-import {assertScratchBranchFree, withTempBranch} from './temp-branch.js'
+import {createPivot} from './builder.js'
+import {commitPayloads, reviewingClient, withTempBranch} from './temp-branch.js'
 
 /**
- * The workbook keeps ONE temp branch, and discarding it discards all of it.
- * These tests pin the two ways that used to cost a user their work: a
- * committed write (which the engine answers by throwing the branch away), and
- * a dry run (which opened the branch it found and then cleaned it up).
+ * Temp mode is a review workspace. These tests pin its two rules as the agent
+ * sees them: a write made while the branch is open joins it as an `ai` step
+ * (the engine refuses a plain write there), and the agent never ends the
+ * branch — a probe that needs scratch space cuts back to where it found it.
  */
 
 /** One two-cell block, enough for a tool to resolve (block, row_key, field). */
@@ -43,44 +40,64 @@ const ORDERS_BLOCK = {
     },
 }
 
-interface Recorded {
-    committed: Array<{temp: boolean}>
-    toggled: number
-    cleaned: number
+interface Sent {
+    temp: boolean
+    author?: string
+    label?: string
 }
 
-/** A workbook that reports `inTempMode` and records what was done to it. */
+interface Recorded {
+    sent: Sent[]
+    cleaned: number
+    rolledBackTo: number[]
+}
+
+/**
+ * A fake workbook with an engine-like temp branch: a temp write opens it and
+ * adds a step, cleanup closes it, rollback cuts it. A plain write while it is
+ * open is refused, as the real engine does.
+ */
 function client(
-    opts: {inTempMode?: boolean; legacy?: boolean; block?: boolean} = {}
+    opts: {steps?: number; legacy?: boolean; block?: boolean} = {}
 ) {
-    const {inTempMode = false, legacy = false, block = false} = opts
-    const rec: Recorded = {committed: [], toggled: 0, cleaned: 0}
+    const {legacy = false, block = false} = opts
+    let steps: number | undefined = opts.steps
+    const rec: Recorded = {sent: [], cleaned: 0, rolledBackTo: []}
     const base: Record<string, unknown> = {
         getAllBlocks: async () => (block ? [ORDERS_BLOCK] : []),
         getAllSheetInfo: async () => [{name: 'Sheet1'}],
         getCells: async () => [],
         getTempStatusChanges: async () => ({cells: []}),
-        handleTransaction: async ({
-            transaction,
-        }: {
-            transaction: {temp: boolean}
-        }) => {
-            rec.committed.push({temp: transaction.temp})
+        getTempSteps: async () =>
+            Array.from({length: steps ?? 0}, (_, idx) => ({idx})),
+        handleTransaction: async ({transaction}: {transaction: Sent}) => {
+            const {temp, author, label} = transaction
+            rec.sent.push(temp ? {temp, author, label} : {temp})
+            if (!temp && steps !== undefined) {
+                return {
+                    status: {type: 'err', value: 1},
+                    errorMessage:
+                        'temp mode is open: this write was not applied.',
+                }
+            }
+            if (temp) steps = (steps ?? 0) + 1
             return {status: {type: 'ok'}, taskIdx: [], asyncTasks: []}
-        },
-        toggleStatus: async () => {
-            rec.toggled += 1
-            return undefined
         },
         cleanupTempStatus: async () => {
             rec.cleaned += 1
+            steps = undefined
             return undefined
+        },
+        rollbackTempStatus: async ({keep}: {keep: number}) => {
+            rec.rolledBackTo.push(keep)
+            steps = keep === 0 ? undefined : keep
+            return true
         },
     }
     // A host built against a `logisheets-web` older than the isInTempMode RPC
     // has no such method at all — that case must still work, not throw.
-    if (!legacy) base.isInTempMode = async () => inTempMode
-    return {client: base as unknown as Client, rec}
+    if (!legacy) base.isInTempMode = async () => steps !== undefined
+    return {client: base as unknown as Client, rec, steps: () => steps}
 }
 
 function ctxFor(c: Client): ToolContext {
@@ -92,66 +109,100 @@ function ctxFor(c: Client): ToolContext {
     }
 }
 
-describe('assertScratchBranchFree', () => {
-    it('lets a write through when no branch is open', async () => {
-        const {client: c} = client({inTempMode: false})
-        await expect(
-            assertScratchBranchFree(c, 'set_cells')
-        ).resolves.toBeUndefined()
+const ONE_CELL = {sheetIdx: 0, cells: [{row: 0, col: 0, content: 1}]}
+
+describe('commitPayloads', () => {
+    it('writes directly when no branch is open', async () => {
+        const {client: c, rec} = client()
+        await commitPayloads(c, [], 'set_cells')
+        expect(rec.sent).toEqual([{temp: false}])
     })
 
-    it('refuses while somebody else holds the branch', async () => {
-        const {client: c} = client({inTempMode: true})
-        await expect(assertScratchBranchFree(c, 'set_cells')).rejects.toThrow(
-            /uncommitted scratch-branch edits/
-        )
+    it('joins an open branch as an ai step', async () => {
+        const {client: c, rec} = client({steps: 2})
+        await commitPayloads(c, [], 'set_cells')
+        expect(rec.sent).toEqual([
+            {temp: true, author: 'ai', label: 'set_cells'},
+        ])
     })
 
-    it('proceeds when the client cannot answer', async () => {
-        // Refusing every write against an older client would be a worse
-        // failure than the race it guards against.
-        const {client: c} = client({legacy: true})
-        await expect(
-            assertScratchBranchFree(c, 'set_cells')
-        ).resolves.toBeUndefined()
+    it('writes directly when the client cannot answer', async () => {
+        const {client: c, rec} = client({legacy: true})
+        await commitPayloads(c, [], 'set_cells')
+        expect(rec.sent).toEqual([{temp: false}])
     })
 })
 
 describe('cell__set_cells', () => {
-    it('writes nothing while the user is in temp mode', async () => {
-        // The engine discards the temp branch before applying any non-temp
-        // action, so letting this through would delete the user's session.
-        const {client: c, rec} = client({inTempMode: true})
-        await expect(
-            setCells.handler(
-                {sheetIdx: 0, cells: [{row: 0, col: 0, content: 1}]},
-                ctxFor(c)
-            )
-        ).rejects.toThrow(/temp mode|scratch-branch/)
-        expect(rec.committed).toEqual([])
+    it('lands on the user’s temp branch instead of being refused', async () => {
+        const {client: c, rec, steps} = client({steps: 1})
+        await setCells.handler(ONE_CELL, ctxFor(c))
+        expect(rec.sent).toEqual([
+            {temp: true, author: 'ai', label: 'set_cells'},
+        ])
+        expect(steps()).toBe(2)
+        expect(rec.cleaned).toBe(0)
+    })
+})
+
+describe('reviewingClient', () => {
+    it('routes a plain write into temp mode when review is on', async () => {
+        const {client: c, rec, steps} = client()
+        const wrapped = reviewingClient(c, {
+            review: () => true,
+            label: 'cell__set_cells',
+        })
+        await setCells.handler(ONE_CELL, ctxFor(wrapped))
+        expect(rec.sent).toEqual([
+            {temp: true, author: 'ai', label: 'cell__set_cells'},
+        ])
+        expect(steps()).toBe(1)
     })
 
-    it('writes normally otherwise', async () => {
-        const {client: c, rec} = client({inTempMode: false})
-        await setCells.handler(
-            {sheetIdx: 0, cells: [{row: 0, col: 0, content: 1}]},
-            ctxFor(c)
-        )
-        expect(rec.committed).toEqual([{temp: false}])
+    it('leaves writes alone when review is off and no branch is open', async () => {
+        const {client: c, rec} = client()
+        const wrapped = reviewingClient(c, {review: () => false, label: 'x'})
+        await setCells.handler(ONE_CELL, ctxFor(wrapped))
+        expect(rec.sent).toEqual([{temp: false}])
+    })
+
+    it('covers writes that bypass commitPayloads (WorkbookOps)', async () => {
+        // create_pivot commits through logisheets-core's WorkbookOps. The
+        // wrapper is the one place every agent write passes, so it must catch
+        // these too.
+        const {client: c, rec} = client({block: true})
+        const wrapped = reviewingClient(c, {
+            review: () => true,
+            label: 'build__create_pivot',
+        })
+        await createPivot
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .handler({source: 'orders'} as any, ctxFor(wrapped))
+            .catch(() => undefined) // the fake block is too thin to pivot
+        for (const tx of rec.sent) expect(tx.temp).toBe(true)
+    })
+
+    it('forwards every other method to the real client', async () => {
+        const {client: c} = client({steps: 3})
+        const wrapped = reviewingClient(c, {review: () => false, label: 'x'})
+        expect(await wrapped.isInTempMode()).toBe(true)
     })
 })
 
 describe('withTempBranch', () => {
     it('opens and discards its own branch', async () => {
-        const {client: c, rec} = client({inTempMode: false})
-        const out = await withTempBranch(c, 'preview_changes', async () => 42)
+        const {client: c, rec, steps} = client()
+        const out = await withTempBranch(c, 'preview_changes', async () => {
+            await commitPayloads(c, [], 'probe')
+            return 42
+        })
         expect(out).toBe(42)
-        expect(rec.toggled).toBe(1)
         expect(rec.cleaned).toBe(1)
+        expect(steps()).toBeUndefined()
     })
 
     it('discards the branch even when the body throws', async () => {
-        const {client: c, rec} = client({inTempMode: false})
+        const {client: c, rec} = client()
         await expect(
             withTempBranch(c, 'preview_changes', async () => {
                 throw new Error('boom')
@@ -160,61 +211,103 @@ describe('withTempBranch', () => {
         expect(rec.cleaned).toBe(1)
     })
 
-    it('never touches a branch it does not own', async () => {
-        const {client: c, rec} = client({inTempMode: true})
-        await expect(
-            withTempBranch(c, 'preview_changes', async () => 1)
-        ).rejects.toThrow(/already in use/)
-        // The point of the refusal: no cleanup ran, so the other owner's
-        // edits are still there.
-        expect(rec.toggled).toBe(0)
+    it('probes on the user’s branch and cuts back to where it was', async () => {
+        const {client: c, rec, steps} = client({steps: 3})
+        await withTempBranch(c, 'goal_seek', async () => {
+            await commitPayloads(c, [], 'probe')
+            await commitPayloads(c, [], 'probe')
+        })
+        // The user's three steps survive; the probe's two are gone; the
+        // branch itself was never discarded.
+        expect(rec.rolledBackTo).toEqual([3])
         expect(rec.cleaned).toBe(0)
+        expect(steps()).toBe(3)
     })
 })
 
 describe('edit__preview_changes', () => {
-    it('refuses rather than discarding the user’s temp-mode edits', async () => {
-        const {client: c, rec} = client({inTempMode: true, block: true})
-        await expect(
-            previewChanges.handler(
-                {
-                    changes: [
-                        {
-                            block: 'orders',
-                            row_key: 'k1',
-                            field: 'qty',
-                            value: 1,
-                        },
-                    ],
-                },
-                ctxFor(c)
-            )
-        ).rejects.toThrow(/already in use/)
-        // Nothing was opened and nothing was discarded, so the edits the user
-        // had on the branch are still on it.
-        expect(rec.toggled).toBe(0)
+    it('runs during temp mode without touching the user’s steps', async () => {
+        const {client: c, rec, steps} = client({steps: 2, block: true})
+        await previewChanges.handler(
+            {
+                changes: [
+                    {block: 'orders', row_key: 'k1', field: 'qty', value: 1},
+                ],
+            },
+            ctxFor(c)
+        )
         expect(rec.cleaned).toBe(0)
+        expect(rec.rolledBackTo).toEqual([2])
+        expect(steps()).toBe(2)
     })
 })
 
-describe('pivot and analysis tools', () => {
-    // These commit through logisheets-core's WorkbookOps rather than
-    // `commitTransaction`, so they need their own guard.
-    const tools = [
-        ['edit_analysis_block', editAnalysisBlock],
-        ['create_pivot', createPivot],
-        ['edit_pivot', editPivot],
-        ['refresh_pivot', refreshPivot],
-    ] as const
-
-    for (const [name, tool] of tools) {
-        it(`${name} writes nothing while the user is in temp mode`, async () => {
-            const {client: c, rec} = client({inTempMode: true, block: true})
-            await expect(
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                tool.handler({name: 'orders'} as any, ctxFor(c))
-            ).rejects.toThrow(/scratch-branch/)
-            expect(rec.committed).toEqual([])
-        })
+describe('Agent with reviewEdits', () => {
+    /** An LLM that asks for one cell__set_cells call, then ends the turn. */
+    function scriptedLlm(): LlmClient {
+        let call = 0
+        return {
+            createMessage: async () => {
+                call += 1
+                if (call === 1) {
+                    return {
+                        content: [
+                            {
+                                type: 'tool_use',
+                                id: 'tu_1',
+                                name: 'cell__set_cells',
+                                input: ONE_CELL,
+                            },
+                        ],
+                        stop_reason: 'tool_use',
+                    } as LlmResponse
+                }
+                return {
+                    content: [{type: 'text', text: 'done'}],
+                    stop_reason: 'end_turn',
+                } as LlmResponse
+            },
+        }
     }
+
+    async function run(review: boolean) {
+        const {client: c, rec, steps} = client()
+        const store = new MemoryConversationStore()
+        const conv = await store.createConversation({title: 't', model: 'm'})
+        const registry = new ToolRegistry()
+        registry.register(setCells as unknown as Tool)
+        const confirms: string[] = []
+        const agent = new Agent({
+            store,
+            registry,
+            llm: scriptedLlm(),
+            workbook: c,
+            systemPrompt: '',
+            confirm: async (name) => {
+                confirms.push(name)
+                return {approved: true}
+            },
+            reviewEdits: () => review,
+        })
+        await agent.runTurn(conv.id, 'write A1')
+        return {rec, confirms, steps: steps()}
+    }
+
+    it('opens temp mode for the write and skips the confirmation', async () => {
+        const {rec, confirms, steps} = await run(true)
+        expect(confirms).toEqual([])
+        expect(rec.sent).toEqual([
+            {temp: true, author: 'ai', label: 'cell__set_cells'},
+        ])
+        // The agent leaves the branch open for the user to review.
+        expect(steps).toBe(1)
+        expect(rec.cleaned).toBe(0)
+    })
+
+    it('asks and writes directly when review is off', async () => {
+        const {rec, confirms, steps} = await run(false)
+        expect(confirms).toEqual(['cell__set_cells'])
+        expect(rec.sent).toEqual([{temp: false}])
+        expect(steps).toBeUndefined()
+    })
 })

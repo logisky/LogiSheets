@@ -2,8 +2,8 @@ use crate::{
     ActionEffect, AppData, BasicError, BlockDataRow, BlockField, BlockId, BlockSortOrder,
     CellCoordinateWithSheet, CellInfo, ColId, DisplayWindow, EditAction, Error, ErrorMessage,
     FormulaDisplayInfo, PayloadsAction, PivotExcelNote, PivotPlan, PivotSpecParts, RowId, RowInfo,
-    SaveFileResult, ShadowCellInfo, SheetCellId, SheetId, SheetInfo, TempStatusDiff, Workbook,
-    lex_and_fmt, lex_success,
+    SaveFileResult, ShadowCellInfo, SheetCellId, SheetId, SheetInfo, StepMeta, TempStatusDiff,
+    TempStepInfo, Workbook, lex_and_fmt, lex_success,
 };
 
 use super::{Manager, Transaction};
@@ -92,6 +92,18 @@ pub fn commit_temp_status(mgr: &mut Manager, id: usize) -> Result<(), ErrorMessa
 pub fn clean_temp_status(mgr: &mut Manager, id: usize) -> Result<(), ErrorMessage> {
     mgr.workbook_mut(id)?.clean_temp_status();
     Ok(())
+}
+
+pub fn rollback_temp_status(
+    mgr: &mut Manager,
+    id: usize,
+    keep: usize,
+) -> Result<bool, ErrorMessage> {
+    Ok(mgr.workbook_mut(id)?.rollback_temp_status(keep))
+}
+
+pub fn get_temp_steps(mgr: &Manager, id: usize) -> Result<Vec<TempStepInfo>, ErrorMessage> {
+    Ok(mgr.workbook(id)?.get_temp_steps())
 }
 
 pub fn is_in_temp_mode(mgr: &Manager, id: usize) -> Result<bool, ErrorMessage> {
@@ -601,7 +613,13 @@ pub fn handle_transaction(
         return Ok(wb.handle_action_amend(payloads_action, transaction.temp));
     }
     Ok(if transaction.temp {
-        wb.handle_action_in_temp_status(payloads_action)
+        wb.handle_action_in_temp_status_with(
+            payloads_action,
+            StepMeta {
+                author: transaction.author,
+                label: transaction.label,
+            },
+        )
     } else {
         wb.handle_action(EditAction::Payloads(payloads_action))
     })

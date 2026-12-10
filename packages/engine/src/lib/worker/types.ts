@@ -83,6 +83,8 @@ export enum MethodName {
 
     CleanupTempStatus = 'cleanupTempStatus',
     IsInTempMode = 'isInTempMode',
+    GetTempSteps = 'getTempSteps',
+    RollbackTempStatus = 'rollbackTempStatus',
     ToggleStatus = 'toggleStatus',
     CommitTempStatus = 'commitTempStatus',
     BatchGetCellInfoById = 'batchGetCellInfoById',

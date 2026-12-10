@@ -397,6 +397,17 @@ Everything below appears **after** the iframe loads — guard with `whenReady`.
   in a browser, which keeps a few chords (Ctrl+T, Ctrl+9/0, Ctrl+=/-) for itself,
   so the grid binds those actions to other keys there. It doesn't change during a
   session. Read it before showing a shortcut hint for one of those actions.
+- **Temp mode** — the user's review workspace. While it is on
+  (`window.uiSettings.getTempMode()`), every edit is a step waiting for the user
+  to accept or discard it, and a write with `temp: false` is **refused** — it
+  does not apply. So a craft that writes from its page should send
+  `temp: window.uiSettings.getTempMode()`; its steps show up in the review list
+  under the craft's name (the host stamps the author, so do not bother setting
+  one). A craft may turn temp mode on itself (`setTempMode(true)`) and, as long
+  as every step on it is its own, end it with `commitTempStatus()` /
+  `cleanupTempStatus()` — a game settling a round, say. Once the user or
+  Watson has a step there, those calls are refused: the review is theirs.
+  Tools Watson calls need none of this: the host routes their writes for you.
 - **Language** — `window.locale` is the language the host is speaking (a BCP-47
   tag: `'en'`, `'zh-CN'`), and `window.onLocaleChange(cb)` calls back when the
   user switches (returns a disposer). The host also puts the same tag in your

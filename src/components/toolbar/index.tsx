@@ -419,14 +419,23 @@ export const Toolbar = observer(
         const undo = () => DATA_SERVICE.undo()
         const redo = () => DATA_SERVICE.redo()
 
-        // Temp mode toggle
-        const onToggleTempMode = () => {
-            const next = !globalStore.isTempMode
-            if (!next) {
-                // Exiting temp mode: commit accumulated temp work as one undo step
-                DATA_SERVICE.getWorkbook().commitTempStatus()
+        // Temp mode toggle. Turning it on opens the review workspace. Turning
+        // it off is a decision about the steps on it, and the toolbar is not
+        // where to make that blind: with steps waiting it opens the review
+        // list instead (it used to commit them silently). With none, there is
+        // nothing to decide and it simply turns off.
+        const onToggleTempMode = async () => {
+            if (!globalStore.isTempMode) {
+                globalStore.setTempMode(true, 'user')
+                return
             }
-            globalStore.setTempMode(next)
+            const steps = await DATA_SERVICE.getWorkbook().getTempSteps()
+            if (!isErrorMessage(steps) && steps.length > 0) {
+                globalStore.requestTempReview()
+                return
+            }
+            await DATA_SERVICE.getWorkbook().cleanupTempStatus()
+            globalStore.setTempMode(false)
         }
 
         // Painter / font / fill
@@ -1310,6 +1319,17 @@ export const Toolbar = observer(
                 appData: envelope,
             })
             if (isErrorMessage(saveResult)) return
+            // Saving writes the committed workbook: steps still waiting in
+            // temp mode are not in the file. Say so, or the file is quietly
+            // missing what is on screen.
+            if (globalStore.isTempMode) {
+                const steps = await DATA_SERVICE.getWorkbook().getTempSteps()
+                if (!isErrorMessage(steps) && steps.length > 0) {
+                    toast.warn(
+                        String(t('ui.tempMode.notSaved', {count: steps.length}))
+                    )
+                }
+            }
             const {code, data} = saveResult
             if (code !== 0) throw Error('error saving')
             // data is Vec<u8> from Rust, serialized as a JS array by serde_wasm_bindgen
@@ -1907,7 +1927,7 @@ export const Toolbar = observer(
                                               )
                                     }
                                     icon={<ScienceIcon fontSize="small" />}
-                                    onClick={onToggleTempMode}
+                                    onClick={() => void onToggleTempMode()}
                                     active={globalStore.isTempMode}
                                 />
                             </div>

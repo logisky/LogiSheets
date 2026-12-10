@@ -418,7 +418,9 @@ when `DataService` doesn't have what you need. Selected methods:
 | `handleTransaction` | `({transaction, temp}): Promise<void>` | Apply edits. |
 | `handleTransactionWithoutEvents` | `(...)` | Apply edits without firing update callbacks. |
 | `undo` / `redo` | `(): Promise<void>` | History. |
-| `commitTempStatus` / `cleanTempStatus` | `(): Promise<void>` | Commit or discard a temp (preview) transaction. |
+| `commitTempStatus` / `cleanupTempStatus` | `(): Promise<void>` | Accept every step of temp mode (as one undo step), or discard them all. |
+| `rollbackTempStatus` | `({keep}): Promise<boolean>` | Keep the first `keep` steps of temp mode and drop the rest. |
+| `getTempSteps` | `(): Promise<TempStepInfo[]>` | The steps waiting in temp mode: author, label, what each changed. |
 | `getTempStatusChanges` | `(): Promise<TempStatusDiff>` | Pending temp changes. |
 | `checkFormula` | `({formula}): Promise<boolean>` | Validate a formula. |
 | `getDisplayUnitsOfFormula` | `(f: string): Promise<FormulaDisplayInfo>` | Tokenized formula for display/highlighting. |

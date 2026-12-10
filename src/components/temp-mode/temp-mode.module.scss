@@ -4,16 +4,24 @@ $edge: #f3c86b;
 $fill: #fdf5e4;
 $ink: #92620a;
 
-.bar {
+// The bar and its step list float together, centred over the grid.
+.wrap {
     position: absolute;
     top: 8px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 1200;
+    max-width: 92%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.bar {
     display: flex;
     align-items: center;
     gap: 10px;
-    max-width: 92%;
     height: 32px;
     padding: 0 8px 0 12px;
     border: 1px solid $edge;
@@ -64,4 +72,94 @@ $ink: #92620a;
     &:hover {
         background: #fbedd0;
     }
+}
+
+.keep {
+    margin-left: auto;
+    background: #fff;
+    border-color: $edge;
+    color: $ink;
+    font-weight: 500;
+    // Only the row under the pointer offers it, so the list stays quiet.
+    visibility: hidden;
+
+    &:hover {
+        background: #fbedd0;
+    }
+}
+
+.steps {
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    max-height: 40vh;
+    overflow-y: auto;
+    border: 1px solid $edge;
+    border-radius: 8px;
+    background: #fff;
+    color: #333;
+    font-size: 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.empty {
+    padding: 6px 8px;
+    color: #777;
+}
+
+.step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 5px;
+    white-space: nowrap;
+
+    &:hover {
+        background: $fill;
+
+        .keep {
+            visibility: visible;
+        }
+    }
+}
+
+.stepNo {
+    flex: 0 0 18px;
+    color: #999;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.author {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.user {
+    background: #eef2f7;
+    color: #475569;
+}
+
+.ai {
+    background: #ede9fe;
+    color: #5b21b6;
+}
+
+.craft {
+    background: #e0f2f1;
+    color: #0f766e;
+}
+
+.stepLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stepSummary {
+    color: #888;
 }
