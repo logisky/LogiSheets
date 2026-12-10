@@ -18,6 +18,7 @@ import {
     useTempReviewSync,
 } from '@/components/temp-mode'
 import {useChangeNavigationKeys} from '@/components/temp-mode/use-change-keys'
+import {placeInView, type ViewWindow} from '@/components/temp-mode/review-model'
 import {globalStore, POPOUT_VIEW_ID} from '@/store'
 import {PopoutWindow} from '@/ui/popout-window'
 import {useTranslation} from 'react-i18next'
@@ -46,6 +47,10 @@ export const ContentComponent = observer(function ContentComponent({
     const tempControls = useTempModeControls()
     const {t} = useTranslation()
     const engine = useEngine()
+    // What the main grid shows, for the review panel's per-step "jump" hint.
+    useEffect(() => {
+        globalStore.setTempViewWindow(viewWindow(grid, activeSheet))
+    }, [grid, activeSheet])
 
     // While the main view is active, publish its selection context so the top
     // edit bar targets it. (Secondary views publish their own.)
@@ -176,23 +181,17 @@ export const ContentComponent = observer(function ContentComponent({
 })
 
 /** Changes the reviewer cannot see: off this sheet, or scrolled away. */
-function outOfView(grid: Grid | null, activeSheet: number): number {
-    const changes = globalStore.tempPlaces
-    if (changes.length === 0) return 0
+function viewWindow(grid: Grid | null, activeSheet: number): ViewWindow | null {
     const r0 = grid?.rows[0]?.idx
     const r1 = grid?.rows[grid.rows.length - 1]?.idx
     const c0 = grid?.columns[0]?.idx
     const c1 = grid?.columns[grid.columns.length - 1]?.idx
-    let n = 0
-    for (const c of changes) {
-        const seen =
-            c.sheetIdx === activeSheet &&
-            r0 !== undefined &&
-            c0 !== undefined &&
-            // A row run is seen whatever the columns, and vice versa.
-            (c.line?.isRow === false || (c.row >= r0 && c.row <= r1!)) &&
-            (c.line?.isRow === true || (c.col >= c0 && c.col <= c1!))
-        if (!seen) n++
-    }
-    return n
+    if (r0 === undefined || r1 === undefined) return null
+    if (c0 === undefined || c1 === undefined) return null
+    return {sheetIdx: activeSheet, r0, r1, c0, c1}
+}
+
+function outOfView(grid: Grid | null, activeSheet: number): number {
+    const w = viewWindow(grid, activeSheet)
+    return globalStore.tempPlaces.filter((p) => !placeInView(p, w)).length
 }

@@ -1942,7 +1942,15 @@
                 "colsRemoved_one": "−{{count}} 列",
                 "colsRemoved_other": "−{{count}} 列",
                 "recalculated_one": "连带 {{count}} 格",
-                "recalculated_other": "连带 {{count}} 格"
+                "recalculated_other": "连带 {{count}} 格",
+                "blockRowsInserted_one": "块内 +{{count}} 行",
+                "blockRowsInserted_other": "块内 +{{count}} 行",
+                "blockRowsRemoved_one": "块内 −{{count}} 行",
+                "blockRowsRemoved_other": "块内 −{{count}} 行",
+                "blockColsInserted_one": "块内 +{{count}} 列",
+                "blockColsInserted_other": "块内 +{{count}} 列",
+                "blockColsRemoved_one": "块内 −{{count}} 列",
+                "blockColsRemoved_other": "块内 −{{count}} 列"
             },
             "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
             "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
@@ -1993,8 +2001,34 @@
                     "was_other": "原第 {{from}}–{{to}} 列",
                     "tag_one": "已删除 {{count}} 列",
                     "tag_other": "已删除 {{count}} 列"
+                },
+                "blockRows": {
+                    "inserted_one": "块内插入了 {{count}} 行",
+                    "inserted_other": "块内插入了 {{count}} 行",
+                    "removed_one": "块内删除了 {{count}} 行",
+                    "removed_other": "块内删除了 {{count}} 行",
+                    "at_one": "第 {{from}} 行",
+                    "at_other": "第 {{from}}–{{to}} 行",
+                    "was_one": "原块内第 {{from}} 行",
+                    "was_other": "原块内第 {{from}}–{{to}} 行",
+                    "tag_one": "块内已删除 {{count}} 行",
+                    "tag_other": "块内已删除 {{count}} 行"
+                },
+                "blockCols": {
+                    "inserted_one": "块内插入了 {{count}} 列",
+                    "inserted_other": "块内插入了 {{count}} 列",
+                    "removed_one": "块内删除了 {{count}} 列",
+                    "removed_other": "块内删除了 {{count}} 列",
+                    "at_one": "第 {{from}} 列",
+                    "at_other": "第 {{from}}–{{to}} 列",
+                    "was_one": "原块内第 {{from}} 列",
+                    "was_other": "原块内第 {{from}}–{{to}} 列",
+                    "tag_one": "块内已删除 {{count}} 列",
+                    "tag_other": "块内已删除 {{count}} 列"
                 }
-            }
+            },
+            "jumpTo": "↗ 跳到",
+            "jumpToTip": "这一步的改动都在视野外，跳到第一处"
         },
         "nameManager": {
             "title": "已定义名称",

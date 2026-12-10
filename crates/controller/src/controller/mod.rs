@@ -104,6 +104,9 @@ pub struct TempStep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineEvent {
     pub sheet_id: SheetId,
+    /// Set when the lines are a block's own (its records or fields), whose
+    /// ids are the block's; `None` for the sheet's rows and columns.
+    pub block_id: Option<logisheets_base::BlockId>,
     pub is_row: bool,
     pub kind: LineEventKind,
     /// The lines' ids. For a removal, in their order on the sheet.
@@ -159,6 +162,7 @@ fn line_events(
             if !kept_in.is_empty() {
                 out.push(LineEvent {
                     sheet_id,
+                    block_id: None,
                     is_row,
                     kind: LineEventKind::Inserted,
                     ids: kept_in,
@@ -192,6 +196,7 @@ fn line_events(
                 if let Some((anchor, _, ids)) = run.take() {
                     out.push(LineEvent {
                         sheet_id,
+                        block_id: None,
                         is_row,
                         kind: LineEventKind::Removed { anchor },
                         ids,
@@ -204,6 +209,7 @@ fn line_events(
             if let Some((anchor, _, ids)) = run {
                 out.push(LineEvent {
                     sheet_id,
+                    block_id: None,
                     is_row,
                     kind: LineEventKind::Removed { anchor },
                     ids,
@@ -663,6 +669,7 @@ impl Controller {
             row_removed: vec![],
             col_inserted: vec![],
             col_removed: vec![],
+            block_lines: vec![],
             header_updated: HashSet::new(),
         };
         let result = executor.execute_and_calc(exec_action);
@@ -708,11 +715,24 @@ impl Controller {
                     result.col_removed.len(),
                 );
                 // `self.status` is still the state the step began from.
-                let step_lines = line_events(
+                let mut step_lines = line_events(
                     &self.status,
                     (&result.row_inserted, &result.row_removed),
                     (&result.col_inserted, &result.col_removed),
                 );
+                // Block lines come per payload, already anchored to the
+                // block as each payload found it; reading follows the chain.
+                step_lines.extend(result.block_lines.iter().map(|c| LineEvent {
+                    sheet_id: c.sheet_id,
+                    block_id: Some(c.block_id),
+                    is_row: c.is_row,
+                    kind: if c.inserted {
+                        LineEventKind::Inserted
+                    } else {
+                        LineEventKind::Removed { anchor: c.anchor }
+                    },
+                    ids: c.ids.clone(),
+                }));
                 let header_updated: Vec<u32> = result
                     .header_updated
                     .iter()
@@ -875,6 +895,7 @@ impl Controller {
                     row_removed: vec![],
                     col_inserted: vec![],
                     col_removed: vec![],
+                    block_lines: vec![],
                     header_updated: HashSet::new(),
                 };
 
@@ -997,6 +1018,7 @@ impl Controller {
                     row_removed: vec![],
                     col_inserted: vec![],
                     col_removed: vec![],
+                    block_lines: vec![],
                     header_updated: HashSet::new(),
                 };
                 match executor.calc() {

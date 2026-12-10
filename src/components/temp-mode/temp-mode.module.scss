@@ -280,3 +280,18 @@ $ink: #92620a;
     border-radius: 50%;
     background: #e9b44c;
 }
+
+// "↗ Jump to" after a step whose changes are all out of view.
+.jump {
+    margin-left: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: #b7791f;
+    cursor: pointer;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}

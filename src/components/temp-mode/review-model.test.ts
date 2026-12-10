@@ -8,6 +8,8 @@ import {
     reviewPlaces,
     stepMadeChange,
     stepMadePlace,
+    placeInView,
+    stepOutOfView,
 } from './review-model'
 
 function change(
@@ -103,6 +105,8 @@ describe('outlineEdges', () => {
 describe('reviewPlaces', () => {
     const line = (over: Partial<TempLineChange>): TempLineChange => ({
         sheetIdx: 0,
+        crossStart: 0,
+        crossCount: 0,
         isRow: true,
         kind: 'inserted',
         start: 0,
@@ -141,6 +145,8 @@ describe('lineMarks', () => {
         step: number
     ): TempLineChange => ({
         sheetIdx: 0,
+        crossStart: 0,
+        crossCount: 0,
         isRow: true,
         kind: 'removed',
         start,
@@ -171,5 +177,76 @@ describe('lineMarks', () => {
         const gap2 = removed(9, 10, 1, 0)
         const ins: TempLineChange = {...gap1, kind: 'inserted', start: 4}
         expect(lineMarks([gap1, gap2, ins])).toHaveLength(3)
+    })
+})
+
+describe('block line marks', () => {
+    const blockGap = (blockId: number | undefined): TempLineChange => ({
+        sheetIdx: 0,
+        blockId,
+        crossStart: 2,
+        crossCount: 3,
+        isRow: true,
+        kind: 'removed',
+        start: 6,
+        count: 1,
+        originalStart: 4,
+        step: 0,
+    })
+
+    it('keeps a block gap apart from a sheet gap at the same row', () => {
+        expect(lineMarks([blockGap(1), blockGap(undefined)])).toHaveLength(2)
+    })
+
+    it('visits a block row at the block, not column A', () => {
+        const [p] = reviewPlaces([], lineMarks([blockGap(1)]))
+        expect(p).toMatchObject({row: 6, col: 2})
+    })
+})
+
+describe('placeInView / stepOutOfView', () => {
+    const w = {sheetIdx: 0, r0: 0, r1: 20, c0: 0, c1: 10}
+    const rows = (over: Partial<TempLineChange>): TempLineChange => ({
+        sheetIdx: 0,
+        crossStart: 0,
+        crossCount: 0,
+        isRow: true,
+        kind: 'inserted',
+        start: 5,
+        count: 1,
+        step: 0,
+        ...over,
+    })
+    const place = (l: TempLineChange) => reviewPlaces([], lineMarks([l]))[0]
+
+    it('sees a sheet row run whatever the columns', () => {
+        expect(placeInView(place(rows({})), {...w, c0: 100, c1: 120})).toBe(
+            true
+        )
+    })
+
+    it('needs a block row run to have some of the block across in view', () => {
+        const b = rows({blockId: 1, crossStart: 30, crossCount: 4})
+        expect(placeInView(place(b), w)).toBe(false)
+        expect(placeInView(place(b), {...w, c0: 32, c1: 40})).toBe(true)
+    })
+
+    it('counts a gap at the bottom edge as seen', () => {
+        const g = rows({kind: 'removed', start: 21, originalStart: 21})
+        expect(placeInView(place(g), w)).toBe(false)
+        expect(placeInView(place(rows({kind: 'removed', start: 20})), w)).toBe(
+            true
+        )
+    })
+
+    it('flags a step only when it changed something and none is in view', () => {
+        const ps = reviewPlaces(
+            [change(0, 50, 0), change(0, 2, 2, {step: 1, writtenBy: [1]})],
+            []
+        )
+        expect(stepOutOfView(ps, 0, w)).toBe(true)
+        expect(stepOutOfView(ps, 1, w)).toBe(false)
+        expect(stepOutOfView(ps, 2, w)).toBe(false)
+        expect(stepOutOfView(ps, 1, {...w, sheetIdx: 1})).toBe(true)
     })
 })

@@ -47,5 +47,9 @@ export function stepSummary(step: TempStepInfo, t: TFunction): string {
     add('rowsRemoved', step.rowsRemoved)
     add('colsInserted', step.colsInserted)
     add('colsRemoved', step.colsRemoved)
+    add('blockRowsInserted', step.blockRowsInserted)
+    add('blockRowsRemoved', step.blockRowsRemoved)
+    add('blockColsInserted', step.blockColsInserted)
+    add('blockColsRemoved', step.blockColsRemoved)
     return parts.join(' · ')
 }

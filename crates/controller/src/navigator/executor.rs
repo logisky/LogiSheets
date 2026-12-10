@@ -1,4 +1,4 @@
-use logisheets_base::{CellId, ColId, RowId, SheetId, errors::BasicError};
+use logisheets_base::{BlockId, CellId, ColId, RowId, SheetId, errors::BasicError};
 
 use super::sheet_nav::{MAX_COL_CNT, MAX_ROW_CNT};
 use super::{BlockPlace, Navigator, SheetNav, ctx::NavExecCtx};
@@ -106,12 +106,28 @@ fn check_block_size(row_cnt: u32, col_cnt: u32) -> Result<(), Error> {
     Ok(())
 }
 
+/// Rows or columns inside one block that one payload inserted or removed,
+/// recorded as it ran. Ids are the block's own line ids (see `BlockPlace`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockLineChange {
+    pub sheet_id: SheetId,
+    pub block_id: BlockId,
+    pub is_row: bool,
+    pub inserted: bool,
+    /// In the block's order.
+    pub ids: Vec<u32>,
+    /// Removed only: the block's line just before the removed ones, `None`
+    /// when they started at the block's first line.
+    pub anchor: Option<u32>,
+}
+
 pub struct NavExecutor {
     pub nav: Navigator,
     pub row_inserted: Vec<(SheetId, RowId)>,
     pub row_removed: Vec<(SheetId, RowId)>,
     pub col_inserted: Vec<(SheetId, ColId)>,
     pub col_removed: Vec<(SheetId, ColId)>,
+    pub block_lines: Vec<BlockLineChange>,
 }
 
 impl NavExecutor {
@@ -122,6 +138,7 @@ impl NavExecutor {
             row_removed: vec![],
             col_inserted: vec![],
             col_removed: vec![],
+            block_lines: vec![],
         }
     }
 
@@ -181,6 +198,7 @@ impl NavExecutor {
                         row_removed: self.row_removed,
                         col_inserted: self.col_inserted,
                         col_removed: self.col_removed,
+                        block_lines: self.block_lines,
                     },
                     true,
                 ))
@@ -207,6 +225,7 @@ impl NavExecutor {
                         row_removed: self.row_removed,
                         col_inserted: self.col_inserted,
                         col_removed: self.col_removed,
+                        block_lines: self.block_lines,
                     },
                     true,
                 ))
@@ -371,9 +390,35 @@ impl NavExecutor {
                     p.new_row_cnt.unwrap_or(block_place.rows.len()) as u32,
                     p.new_col_cnt.unwrap_or(block_place.cols.len()) as u32,
                 )?;
-                let new_block_place = block_place.resize(p.new_row_cnt, p.new_col_cnt);
+                let new_block_place = block_place.clone().resize(p.new_row_cnt, p.new_col_cnt);
+                // Growing adds lines at the end, shrinking drops them there.
+                let mut changes = Vec::new();
+                for (is_row, before, after) in [
+                    (true, &block_place.rows, &new_block_place.rows),
+                    (false, &block_place.cols, &new_block_place.cols),
+                ] {
+                    let (b, a) = (before.len(), after.len());
+                    if a == b {
+                        continue;
+                    }
+                    let inserted = a > b;
+                    let (longer, keep) = if inserted { (after, b) } else { (before, a) };
+                    changes.push(BlockLineChange {
+                        sheet_id,
+                        block_id: p.id,
+                        is_row,
+                        inserted,
+                        ids: longer.iter().skip(keep).copied().collect(),
+                        anchor: if inserted {
+                            None
+                        } else {
+                            keep.checked_sub(1).map(|i| before[i])
+                        },
+                    });
+                }
                 sheet_nav.data.blocks.insert(p.id, new_block_place);
                 sheet_nav.cache = Default::default();
+                self.block_lines.extend(changes);
 
                 Ok((self, true))
             }
@@ -406,6 +451,7 @@ impl NavExecutor {
                     row_removed: self.row_removed,
                     col_inserted,
                     col_removed: self.col_removed,
+                    block_lines: self.block_lines,
                 };
                 Ok((res, true))
             }
@@ -425,6 +471,7 @@ impl NavExecutor {
                     row_removed: self.row_removed,
                     col_inserted: self.col_inserted,
                     col_removed,
+                    block_lines: self.block_lines,
                 };
                 Ok((res, true))
             }
@@ -445,6 +492,7 @@ impl NavExecutor {
                     row_removed: self.row_removed,
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
+                    block_lines: self.block_lines,
                 };
                 Ok((res, true))
             }
@@ -464,6 +512,7 @@ impl NavExecutor {
                     row_removed,
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
+                    block_lines: self.block_lines,
                 };
                 Ok((res, true))
             }
@@ -474,13 +523,25 @@ impl NavExecutor {
                 let bp = self.nav.get_block_place(&sheet_id, &p.block_id)?.clone();
                 check_block_line_range(p.start, p.cnt as u32, bp.cols.len(), p.block_id, true)?;
                 let new_bp = bp.add_new_cols(p.start, p.cnt as u32);
+                let lines = &new_bp.cols;
+                let change = BlockLineChange {
+                    sheet_id,
+                    block_id: p.block_id,
+                    is_row: false,
+                    inserted: true,
+                    ids: lines.iter().skip(p.start).take(p.cnt).copied().collect(),
+                    anchor: None,
+                };
                 let nav = self.nav.add_block_place(sheet_id, p.block_id, new_bp);
+                let mut block_lines = self.block_lines;
+                block_lines.push(change);
                 let result = NavExecutor {
                     nav,
                     row_inserted: self.row_inserted,
                     row_removed: self.row_removed,
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
+                    block_lines,
                 };
                 Ok((result, true))
             }
@@ -490,14 +551,26 @@ impl NavExecutor {
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
                 let bp = self.nav.get_block_place(&sheet_id, &p.block_id)?.clone();
                 check_block_line_range(p.start, p.cnt as u32, bp.cols.len(), p.block_id, false)?;
-                let new_bp = bp.delete_cols(p.start, p.cnt as u32);
+                let new_bp = bp.clone().delete_cols(p.start, p.cnt as u32);
+                let lines = &bp.cols;
+                let change = BlockLineChange {
+                    sheet_id,
+                    block_id: p.block_id,
+                    is_row: false,
+                    inserted: false,
+                    ids: lines.iter().skip(p.start).take(p.cnt).copied().collect(),
+                    anchor: p.start.checked_sub(1).map(|i| bp.cols[i]),
+                };
                 let nav = self.nav.add_block_place(sheet_id, p.block_id, new_bp);
+                let mut block_lines = self.block_lines;
+                block_lines.push(change);
                 let result = NavExecutor {
                     nav,
                     row_inserted: self.row_inserted,
                     row_removed: self.row_removed,
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
+                    block_lines,
                 };
                 Ok((result, true))
             }
@@ -508,13 +581,25 @@ impl NavExecutor {
                 let bp = self.nav.get_block_place(&sheet_id, &p.block_id)?.clone();
                 check_block_line_range(p.start, p.cnt as u32, bp.rows.len(), p.block_id, true)?;
                 let new_bp = bp.add_new_rows(p.start, p.cnt as u32);
+                let lines = &new_bp.rows;
+                let change = BlockLineChange {
+                    sheet_id,
+                    block_id: p.block_id,
+                    is_row: true,
+                    inserted: true,
+                    ids: lines.iter().skip(p.start).take(p.cnt).copied().collect(),
+                    anchor: None,
+                };
                 let nav = self.nav.add_block_place(sheet_id, p.block_id, new_bp);
+                let mut block_lines = self.block_lines;
+                block_lines.push(change);
                 let result = NavExecutor {
                     nav,
                     row_inserted: self.row_inserted,
                     row_removed: self.row_removed,
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
+                    block_lines,
                 };
                 Ok((result, true))
             }
@@ -524,14 +609,26 @@ impl NavExecutor {
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
                 let bp = self.nav.get_block_place(&sheet_id, &p.block_id)?.clone();
                 check_block_line_range(p.start, p.cnt as u32, bp.rows.len(), p.block_id, false)?;
-                let new_bp = bp.delete_rows(p.start, p.cnt as u32);
+                let new_bp = bp.clone().delete_rows(p.start, p.cnt as u32);
+                let lines = &bp.rows;
+                let change = BlockLineChange {
+                    sheet_id,
+                    block_id: p.block_id,
+                    is_row: true,
+                    inserted: false,
+                    ids: lines.iter().skip(p.start).take(p.cnt).copied().collect(),
+                    anchor: p.start.checked_sub(1).map(|i| bp.rows[i]),
+                };
                 let nav = self.nav.add_block_place(sheet_id, p.block_id, new_bp);
+                let mut block_lines = self.block_lines;
+                block_lines.push(change);
                 let result = NavExecutor {
                     nav,
                     row_inserted: self.row_inserted,
                     row_removed: self.row_removed,
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
+                    block_lines,
                 };
                 Ok((result, true))
             }

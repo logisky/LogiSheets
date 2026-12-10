@@ -59,6 +59,7 @@ pub struct Executor<'a> {
     pub row_removed: Vec<(SheetId, RowId)>,
     pub col_inserted: Vec<(SheetId, ColId)>,
     pub col_removed: Vec<(SheetId, ColId)>,
+    pub block_lines: Vec<crate::navigator::BlockLineChange>,
 
     pub sheet_updated: bool,
     pub cell_updated: bool, // todo: updated celll
@@ -348,6 +349,7 @@ impl<'a> Executor<'a> {
         result.row_removed.extend(nav_executor.row_removed);
         result.col_inserted.extend(nav_executor.col_inserted);
         result.col_removed.extend(nav_executor.col_removed);
+        result.block_lines.extend(nav_executor.block_lines);
         result.status.range_manager = range_executor.manager;
         result.status.cube_manager = cube_executor.manager;
 
@@ -471,6 +473,7 @@ impl<'a> Executor<'a> {
             row_removed: result.row_removed,
             col_inserted: result.col_inserted,
             col_removed: result.col_removed,
+            block_lines: result.block_lines,
             header_updated,
         })
     }
@@ -497,6 +500,7 @@ impl<'a> Executor<'a> {
             row_removed,
             col_inserted,
             col_removed,
+            block_lines,
             header_updated,
         } = self;
 
@@ -588,6 +592,7 @@ impl<'a> Executor<'a> {
             row_removed,
             col_inserted,
             col_removed,
+            block_lines,
             header_updated,
         })
     }

@@ -107,36 +107,66 @@ function visible(grid: Grid, c: {row: number; col: number}): boolean {
     return c.row >= r0 && c.row <= r1! && c.col >= c0 && c.col <= c1!
 }
 
+/** Width of the bar on a block's edge that marks its inserted lines. */
+const BLOCK_BAR = 3
+
 /**
- * Where a line run shows on screen: for `inserted`, its band in the header
- * strip; for `removed`, a zero-thickness seam at the gap, spanning the whole
- * layer. `null` when the run is scrolled out of view.
+ * Where a line mark shows on screen. A sheet's lines: for `inserted`, the
+ * band in the header strip; for `removed`, a zero-thickness seam spanning the
+ * layer. A block's lines stay inside the block: `inserted` is a thin bar on
+ * its left edge (rows) or top edge (columns), `removed` a seam across just
+ * the block. `null` when scrolled out of view.
  */
 function lineRect(
     grid: Grid,
     l: LineMark,
     host: {w: number; h: number}
 ): Rect | null {
-    const lines = l.isRow ? grid.rows : grid.columns
-    const first = lines[0]?.idx
-    const last = lines[lines.length - 1]?.idx
+    const along = l.isRow ? grid.rows : grid.columns
+    const first = along[0]?.idx
+    const last = along[along.length - 1]?.idx
     if (first === undefined || last === undefined) return null
     const start = l.isRow ? yForRowStart : xForColStart
     const end = l.isRow ? yForRowEnd : xForColEnd
     const offset = l.isRow ? LeftTop.height : LeftTop.width
+
+    // The extent across: the whole layer, or the block's visible part.
+    let across: {a: number; b: number} = l.isRow
+        ? {a: 0, b: host.w}
+        : {a: 0, b: host.h}
+    if (l.blockId !== undefined) {
+        const other = l.isRow ? grid.columns : grid.rows
+        const o0 = other[0]?.idx
+        const o1 = other[other.length - 1]?.idx
+        if (o0 === undefined || o1 === undefined) return null
+        const lo = Math.max(l.crossStart, o0)
+        const hi = Math.min(l.crossStart + l.crossCount - 1, o1)
+        if (lo > hi) return null
+        const oStart = l.isRow ? xForColStart : yForRowStart
+        const oEnd = l.isRow ? xForColEnd : yForRowEnd
+        const oOffset = l.isRow ? LeftTop.width : LeftTop.height
+        across = {a: oOffset + oStart(lo, grid), b: oOffset + oEnd(hi, grid)}
+        // The bar sits on the block's own edge; off-screen edge, no bar.
+        if (l.kind === 'inserted' && lo !== l.crossStart) return null
+    }
+    const box = (pa: number, pb: number, qa: number, qb: number): Rect =>
+        l.isRow
+            ? {x: qa, y: pa, w: qb - qa, h: pb - pa}
+            : {x: pa, y: qa, w: pb - pa, h: qb - qa}
+
     if (l.kind === 'removed') {
         if (l.start < first || l.start > last + 1) return null
         const at =
             offset + (l.start > last ? end(last, grid) : start(l.start, grid))
-        return l.isRow
-            ? {x: 0, y: at, w: host.w, h: 0}
-            : {x: at, y: 0, w: 0, h: host.h}
+        return box(at, at, across.a, across.b)
     }
     const lo = Math.max(l.start, first)
     const hi = Math.min(l.start + l.count - 1, last)
     if (lo > hi) return null
     const a = offset + start(lo, grid)
     const b = offset + end(hi, grid)
+    if (l.blockId !== undefined)
+        return box(a, b, across.a, across.a + BLOCK_BAR)
     return l.isRow
         ? {x: 0, y: a, w: LeftTop.width, h: b - a}
         : {x: a, y: 0, w: b - a, h: LeftTop.height}
@@ -154,14 +184,14 @@ function paintLines(
         if (!r) continue
         ctx.globalAlpha = focus === null || stepMadeLine(l, focus) ? 1 : FADED
         if (l.kind === 'inserted') {
-            ctx.fillStyle = HEADER_FILL
+            ctx.fillStyle = l.blockId !== undefined ? EDGE : HEADER_FILL
             ctx.fillRect(r.x, r.y, r.w, r.h)
             continue
         }
         ctx.fillStyle = SEAM
         // 2px, centred on the boundary between the lines either side.
-        if (l.isRow) ctx.fillRect(0, Math.round(r.y) - 1, r.w, 2)
-        else ctx.fillRect(Math.round(r.x) - 1, 0, 2, r.h)
+        if (l.isRow) ctx.fillRect(r.x, Math.round(r.y) - 1, r.w, 2)
+        else ctx.fillRect(Math.round(r.x) - 1, r.y, 2, r.h)
     }
     ctx.globalAlpha = 1
 }
@@ -379,6 +409,10 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
  * row numbers for a row seam, under the column letters for a column seam.
  */
 function tagPlace(l: LineMark, r: Rect): {x: number; y: number} {
+    if (l.blockId !== undefined)
+        return l.isRow
+            ? {x: r.x + TAG_INSET, y: r.y}
+            : {x: r.x, y: r.y + TAG_INSET}
     return l.isRow
         ? {x: LeftTop.width + TAG_INSET, y: r.y}
         : {x: r.x, y: LeftTop.height + TAG_INSET}
@@ -410,7 +444,7 @@ function SeamTags({
                 const faded = focus !== null && !stepMadeLine(l, focus)
                 return (
                     <span
-                        key={`${l.isRow}:${l.start}`}
+                        key={`${l.blockId ?? '-'}:${l.isRow}:${l.start}`}
                         className={`${styles['seam-tag']} ${
                             l.isRow
                                 ? styles['seam-tag-row']
@@ -423,12 +457,9 @@ function SeamTags({
                         }}
                         data-testid="temp-seam-tag"
                     >
-                        {t(
-                            `ui.tempMode.line.${l.isRow ? 'rows' : 'cols'}.tag`,
-                            {
-                                count: l.count,
-                            }
-                        )}
+                        {t(`ui.tempMode.line.${lineAxis(l)}.tag`, {
+                            count: l.count,
+                        })}
                     </span>
                 )
             })}
@@ -511,6 +542,13 @@ function useHoverCard(
                         (l.isRow
                             ? Math.abs(y - r.y) <= SEAM_REACH
                             : Math.abs(x - r.x) <= SEAM_REACH) || within(tagBox)
+                } else if (l.blockId !== undefined) {
+                    // The bar is thin: reach a little either side of it.
+                    near = within(
+                        l.isRow
+                            ? {...r, x: r.x - 3, w: r.w + 6}
+                            : {...r, y: r.y - 3, h: r.h + 6}
+                    )
                 } else {
                     near = within(r)
                 }
@@ -665,16 +703,23 @@ function lineName(isRow: boolean, idx: number): string {
  * A line mark's card: what happened in all, then each part with the step
  * that made it — a gap several removals met at lists them all.
  */
+/** Which set of line strings: the sheet's rows/columns or a block's. */
+function lineAxis(l: {isRow: boolean; blockId?: number}): string {
+    if (l.blockId !== undefined) return l.isRow ? 'blockRows' : 'blockCols'
+    return l.isRow ? 'rows' : 'cols'
+}
+
 function LineCardBody({line}: {line: LineMark}) {
     const {t} = useTranslation()
-    const axis = line.isRow ? 'rows' : 'cols'
+    const axis = lineAxis(line)
     const rangeOf = (p: TempLineChange) => {
         const from = p.kind === 'removed' ? p.originalStart! : p.start
-        return {
-            count: p.count,
-            from: lineName(p.isRow, from),
-            to: lineName(p.isRow, from + p.count - 1),
-        }
+        // A block's old place is its own row / column number in the block.
+        const name = (i: number) =>
+            p.kind === 'removed' && p.blockId !== undefined
+                ? String(i + 1)
+                : lineName(p.isRow, i)
+        return {count: p.count, from: name(from), to: name(from + p.count - 1)}
     }
     return (
         <>

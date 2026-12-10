@@ -38,6 +38,11 @@ export function stepMadeChange(change: TempCellChange, step: number): boolean {
  */
 export interface LineMark {
     sheetIdx: number
+    /** Set for a block's own records (rows) or fields (columns). */
+    blockId?: number
+    /** For a block's lines: the block's first line across, and its span. */
+    crossStart: number
+    crossCount: number
     isRow: boolean
     kind: TempLineChange['kind']
     start: number
@@ -54,7 +59,7 @@ export function lineMarks(lines: readonly TempLineChange[]): LineMark[] {
             out.push({...pick(l), count: l.count, parts: [l]})
             continue
         }
-        const key = `${l.sheetIdx}:${l.isRow}:${l.start}`
+        const key = `${l.sheetIdx}:${l.blockId ?? '-'}:${l.isRow}:${l.start}`
         const gap = gaps.get(key)
         if (gap) {
             gap.count += l.count
@@ -73,7 +78,15 @@ export function lineMarks(lines: readonly TempLineChange[]): LineMark[] {
 }
 
 function pick(l: TempLineChange) {
-    return {sheetIdx: l.sheetIdx, isRow: l.isRow, kind: l.kind, start: l.start}
+    return {
+        sheetIdx: l.sheetIdx,
+        blockId: l.blockId,
+        crossStart: l.crossStart,
+        crossCount: l.crossCount,
+        isRow: l.isRow,
+        kind: l.kind,
+        start: l.start,
+    }
 }
 
 /** Whether `step` made any part of a line mark. */
@@ -88,15 +101,20 @@ export function stepMadeLine(m: LineMark, step: number): boolean {
 export type ReviewPlace = CellPlace &
     ({cell: TempCellChange; line?: never} | {line: LineMark; cell?: never})
 
-/** Where a line mark is visited: its first line (for a gap, the line after). */
+/**
+ * Where a line mark is visited: its first line (for a gap, the line after),
+ * at the sheet's first column / row — or the block's, for a block's lines.
+ */
 export function placeOfLine(l: {
     sheetIdx: number
     isRow: boolean
     start: number
+    crossStart?: number
 }): CellPlace {
+    const across = l.crossStart ?? 0
     return l.isRow
-        ? {sheetIdx: l.sheetIdx, row: l.start, col: 0}
-        : {sheetIdx: l.sheetIdx, row: 0, col: l.start}
+        ? {sheetIdx: l.sheetIdx, row: l.start, col: across}
+        : {sheetIdx: l.sheetIdx, row: across, col: l.start}
 }
 
 /** Cells and line marks together, in reading order. */
@@ -178,4 +196,49 @@ export function outlineEdges(
 
 function key(row: number, col: number): string {
     return `${row}:${col}`
+}
+
+/** The part of one sheet the grid shows: inclusive row and column ranges. */
+export interface ViewWindow {
+    sheetIdx: number
+    r0: number
+    r1: number
+    c0: number
+    c1: number
+}
+
+/**
+ * Whether a review stop is on screen. A sheet's row run is seen whatever the
+ * columns, and vice versa; a block's lines also need some of the block's
+ * extent across in view.
+ */
+export function placeInView(p: ReviewPlace, w: ViewWindow | null): boolean {
+    if (!w || p.sheetIdx !== w.sheetIdx) return false
+    const rowsIn = (a: number, b: number) => b >= w.r0 && a <= w.r1
+    const colsIn = (a: number, b: number) => b >= w.c0 && a <= w.c1
+    const l = p.line
+    if (!l) return rowsIn(p.row, p.row) && colsIn(p.col, p.col)
+    // A gap shows at the boundary before `start`, so `start` itself counts.
+    const last = l.kind === 'removed' ? l.start : l.start + l.count - 1
+    const along = l.isRow ? rowsIn(l.start, last) : colsIn(l.start, last)
+    if (!along || l.blockId === undefined) return along
+    const acrossEnd = l.crossStart + l.crossCount - 1
+    return l.isRow
+        ? colsIn(l.crossStart, acrossEnd)
+        : rowsIn(l.crossStart, acrossEnd)
+}
+
+/** Whether a step changed anything, and none of it is on screen. */
+export function stepOutOfView(
+    places: readonly ReviewPlace[],
+    step: number,
+    w: ViewWindow | null
+): boolean {
+    let any = false
+    for (const p of places) {
+        if (!stepMadePlace(p, step)) continue
+        if (placeInView(p, w)) return false
+        any = true
+    }
+    return any
 }

@@ -1942,7 +1942,15 @@
                 "colsRemoved_one": "−{{count}} column",
                 "colsRemoved_other": "−{{count}} columns",
                 "recalculated_one": "{{count}} recalculated",
-                "recalculated_other": "{{count}} recalculated"
+                "recalculated_other": "{{count}} recalculated",
+                "blockRowsInserted_one": "+{{count}} block row",
+                "blockRowsInserted_other": "+{{count}} block rows",
+                "blockRowsRemoved_one": "−{{count}} block row",
+                "blockRowsRemoved_other": "−{{count}} block rows",
+                "blockColsInserted_one": "+{{count}} block column",
+                "blockColsInserted_other": "+{{count}} block columns",
+                "blockColsRemoved_one": "−{{count}} block column",
+                "blockColsRemoved_other": "−{{count}} block columns"
             },
             "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
             "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
@@ -1993,8 +2001,34 @@
                     "was_other": "Were columns {{from}}–{{to}}",
                     "tag_one": "{{count}} column deleted",
                     "tag_other": "{{count}} columns deleted"
+                },
+                "blockRows": {
+                    "inserted_one": "Inserted {{count}} block row",
+                    "inserted_other": "Inserted {{count}} block rows",
+                    "removed_one": "Removed {{count}} block row",
+                    "removed_other": "Removed {{count}} block rows",
+                    "at_one": "Row {{from}}",
+                    "at_other": "Rows {{from}}–{{to}}",
+                    "was_one": "Was row {{from}} of the block",
+                    "was_other": "Were rows {{from}}–{{to}} of the block",
+                    "tag_one": "{{count}} block row deleted",
+                    "tag_other": "{{count}} block rows deleted"
+                },
+                "blockCols": {
+                    "inserted_one": "Inserted {{count}} block column",
+                    "inserted_other": "Inserted {{count}} block columns",
+                    "removed_one": "Removed {{count}} block column",
+                    "removed_other": "Removed {{count}} block columns",
+                    "at_one": "Column {{from}}",
+                    "at_other": "Columns {{from}}–{{to}}",
+                    "was_one": "Was column {{from}} of the block",
+                    "was_other": "Were columns {{from}}–{{to}} of the block",
+                    "tag_one": "{{count}} block column deleted",
+                    "tag_other": "{{count}} block columns deleted"
                 }
-            }
+            },
+            "jumpTo": "↗ Jump to",
+            "jumpToTip": "This step's changes are all out of view — jump to the first"
         },
         "nameManager": {
             "title": "Defined names",

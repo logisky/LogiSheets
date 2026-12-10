@@ -15,7 +15,7 @@ import {useTranslation} from 'react-i18next'
 import CloseIcon from '@mui/icons-material/Close'
 import {globalStore} from '@/store'
 import {SETTINGS} from '@/core/settings'
-import {stepMadePlace, type CellPlace} from './review-model'
+import {stepMadePlace, stepOutOfView, type CellPlace} from './review-model'
 import {authorKind, authorText, stepLabel, stepSummary} from './step-text'
 import styles from './temp-mode.module.scss'
 
@@ -39,14 +39,20 @@ export const TempReviewPanel = observer(function TempReviewPanel({
     const selected = globalStore.selectedTempStep
     const pointed = globalStore.pointedTempStep
 
+    const places = globalStore.tempPlaces
+    const view = globalStore.tempViewWindow
+    const jump = (idx: number) => {
+        const first = places.find((p) => stepMadePlace(p, idx))
+        if (first) goTo(first)
+    }
+
     const onPick = (idx: number) => {
         if (selected === idx) {
             globalStore.setSelectedTempStep(null)
             return
         }
         globalStore.setSelectedTempStep(idx)
-        const first = globalStore.tempPlaces.find((p) => stepMadePlace(p, idx))
-        if (first) goTo(first)
+        jump(idx)
     }
 
     return (
@@ -110,6 +116,22 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                                 </div>
                                 <div className={styles.stepSummary}>
                                     {stepSummary(step, t)}
+                                    {stepOutOfView(places, step.idx, view) && (
+                                        <button
+                                            type="button"
+                                            className={styles.jump}
+                                            data-testid="temp-step-jump"
+                                            onClick={(e) => {
+                                                e.stopPropagation()
+                                                jump(step.idx)
+                                            }}
+                                            title={String(
+                                                t('ui.tempMode.jumpToTip')
+                                            )}
+                                        >
+                                            {t('ui.tempMode.jumpTo')}
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                             {step.idx < steps.length - 1 && (

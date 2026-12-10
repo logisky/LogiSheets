@@ -12,6 +12,7 @@ import {
     reviewPlaces,
     type LineMark,
     type ReviewPlace,
+    type ViewWindow,
 } from '@/components/temp-mode/review-model'
 
 /** Persisted choice: route Watson's edits through temp mode for review. */
@@ -67,6 +68,8 @@ export class GlobalStore {
             tempLines: observableRef,
             tempLineMarks: computed,
             tempPlaces: computed,
+            tempViewWindow: observableRef,
+            setTempViewWindow: action,
             hoveredTempStep: observable,
             selectedTempStep: observable,
             focusedTempStep: computed,
@@ -203,6 +206,28 @@ export class GlobalStore {
     /** The line runs as the grid marks them: removals at one gap merged. */
     get tempLineMarks(): readonly LineMark[] {
         return lineMarks(this.tempLines)
+    }
+
+    /**
+     * What the main grid shows now, so the review panel can tell which steps
+     * are entirely out of sight. Set by the content view as it scrolls.
+     */
+    tempViewWindow: ViewWindow | null = null
+
+    setTempViewWindow(w: ViewWindow | null) {
+        const o = this.tempViewWindow
+        if (
+            o === w ||
+            (o &&
+                w &&
+                o.sheetIdx === w.sheetIdx &&
+                o.r0 === w.r0 &&
+                o.r1 === w.r1 &&
+                o.c0 === w.c0 &&
+                o.c1 === w.c1)
+        )
+            return
+        this.tempViewWindow = w
     }
 
     /** Every stop of the review — cells and line marks — in reading order. */

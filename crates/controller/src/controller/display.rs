@@ -816,6 +816,10 @@ pub enum TempChangeKind {
 #[ts(file_name = "temp_line_change.ts", rename_all = "camelCase")]
 pub struct TempLineChange {
     pub sheet_idx: usize,
+    /// Set when these are a block's own rows (records) or columns (fields):
+    /// then `start` is still a sheet index, and the change only spans the
+    /// block's extent across — see `cross_start`.
+    pub block_id: Option<usize>,
     pub is_row: bool,
     pub kind: TempLineChangeKind,
     /// `inserted`: the current index of the run's first line. `removed`: the
@@ -824,9 +828,14 @@ pub struct TempLineChange {
     /// end of the sheet can name an index one past the last line.
     pub start: usize,
     pub count: usize,
-    /// `removed`: the index the run's first line had before the branch.
-    /// Absent for `inserted`.
+    /// `removed`: the index the run's first line had before the branch —
+    /// within the block for a block's lines. Absent for `inserted`.
     pub original_start: Option<usize>,
+    /// For a block's lines: where the block sits on the other axis (its
+    /// first column for rows, first row for columns) and how many it spans.
+    /// Zero for the sheet's own lines, which span the whole sheet.
+    pub cross_start: usize,
+    pub cross_count: usize,
     /// The step that inserted or removed the run.
     pub step: usize,
 }
@@ -861,6 +870,12 @@ pub struct TempStepInfo {
     pub rows_removed: usize,
     pub cols_inserted: usize,
     pub cols_removed: usize,
+    /// Rows and columns inside blocks (records and fields) this step
+    /// inserted or removed.
+    pub block_rows_inserted: usize,
+    pub block_rows_removed: usize,
+    pub block_cols_inserted: usize,
+    pub block_cols_removed: usize,
     /// Tab positions of the sheets this step changed cells on, ascending.
     pub sheet_idxs: Vec<usize>,
 }
