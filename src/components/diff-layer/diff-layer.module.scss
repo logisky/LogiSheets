@@ -60,6 +60,16 @@
     white-space: nowrap;
 }
 
+.card-facet {
+    padding-left: 10px;
+}
+
+.block-tag-settings {
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .block-tag-removed {
     border-color: #f4c7c3;
     color: #b42318;

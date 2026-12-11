@@ -57,6 +57,8 @@ pub struct Executor<'a> {
 
     /// Lines and blocks the payloads inserted, removed, created or moved.
     pub changes: crate::navigator::NavChanges,
+    /// Sheets, merges, sizes and block settings the payloads touched.
+    pub props: Vec<super::step_props::PropKey>,
 
     pub sheet_updated: bool,
     pub cell_updated: bool, // todo: updated celll
@@ -138,7 +140,12 @@ impl<'a> Executor<'a> {
                 }
             }
         }
-        self.execute_payload(payload.clone())
+        let touched = super::step_props::touched_before(&self.status, payload);
+        let mut result = self.execute_payload(payload.clone())?;
+        result.props.extend(touched);
+        let created = super::step_props::touched_after(&result.status, payload);
+        result.props.extend(created);
+        Ok(result)
     }
 
     fn execute_payload(self, payload: EditPayload) -> Result<Self, Error> {
@@ -463,6 +470,7 @@ impl<'a> Executor<'a> {
             checkpoint_manager: result.checkpoint_manager,
             style_updated: result.style_updated,
             changes: result.changes,
+            props: result.props,
             header_updated,
         })
     }
@@ -486,6 +494,7 @@ impl<'a> Executor<'a> {
             sheet_updated,
             cell_updated,
             changes,
+            props,
             header_updated,
         } = self;
 
@@ -574,6 +583,7 @@ impl<'a> Executor<'a> {
             sheet_updated,
             cell_updated,
             changes,
+            props,
             header_updated,
         })
     }

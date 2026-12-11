@@ -30,6 +30,14 @@
  *                   where it was.
  *   - removed:      a dashed red outline, faintly tinted, where it was.
  *
+ * Other changes on the sheet:
+ *
+ *   - merged:       amber dashes round the merged area; split: red dashes
+ *                   round where the merge was.
+ *   - row height / column width: an amber bar on the header's moving edge.
+ *   - block fields, description, permissions: a tag at the right end of
+ *                   the block's top edge naming what changed.
+ *
  * While a step is singled out in the review panel, every other step's marks
  * fade. Hovering a mark opens a card with before/after, the formula and the
  * step that made it. The layer never takes a pointer event: hover is a
@@ -42,7 +50,14 @@ import type {Grid} from 'logisheets-engine'
 import {globalStore} from '@/store'
 import {useHostWindow} from '@/ui/popout-window'
 import {paintAll, prepare} from './paint'
-import {BlockTags, SeamTags, tagTargets} from './tags'
+import {isBlockProp, isSheetProp} from '@/components/temp-mode/prop-text'
+import {
+    BlockTags,
+    blockSettings,
+    SeamTags,
+    SettingsTags,
+    tagTargets,
+} from './tags'
 import {useHoverCard} from './hover'
 import {ChangeCard} from './cards'
 import styles from './diff-layer.module.scss'
@@ -78,6 +93,22 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
         () => (show ? allBlocks.filter((b) => b.sheetIdx === sheetIdx) : []),
         [show, allBlocks, sheetIdx]
     )
+    const allProps = globalStore.tempProps
+    // What sits on this sheet: merges, sizes, block settings. A sheet's own
+    // changes are its tab's business, not the grid's.
+    const props = useMemo(
+        () =>
+            show
+                ? allProps.filter(
+                      (p) => p.sheetIdx === sheetIdx && !isSheetProp(p)
+                  )
+                : [],
+        [show, allProps, sheetIdx]
+    )
+    const settings = useMemo(
+        () => blockSettings(props.filter(isBlockProp)),
+        [props]
+    )
     const focus = globalStore.focusedTempStep
 
     useEffect(() => {
@@ -101,19 +132,33 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
         if (!cells || !headers) return
         if (
             !grid ||
-            (changes.length === 0 && lines.length === 0 && blocks.length === 0)
+            (changes.length === 0 &&
+                lines.length === 0 &&
+                blocks.length === 0 &&
+                props.length === 0)
         )
             return
-        paintAll(cells, headers, grid, {changes, lines, blocks}, focus, size)
-    }, [grid, changes, lines, blocks, focus, size, hostWin])
+        paintAll(
+            cells,
+            headers,
+            grid,
+            {changes, lines, blocks, props},
+            focus,
+            size
+        )
+    }, [grid, changes, lines, blocks, props, focus, size, hostWin])
 
-    const tags = useMemo(() => tagTargets(lines, blocks), [lines, blocks])
+    const tags = useMemo(
+        () => tagTargets(lines, blocks, settings),
+        [lines, blocks, settings]
+    )
     const card = useHoverCard(
         rootRef,
         grid,
         changes,
         lines,
         blocks,
+        props,
         tags,
         hostWin
     )
@@ -142,6 +187,14 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
                 <SeamTags grid={grid} lines={lines} focus={focus} host={size} />
             )}
             {grid && <BlockTags grid={grid} blocks={blocks} focus={focus} />}
+            {grid && (
+                <SettingsTags
+                    grid={grid}
+                    settings={settings}
+                    blocks={blocks}
+                    focus={focus}
+                />
+            )}
             {card && <ChangeCard {...card} />}
         </>
     )

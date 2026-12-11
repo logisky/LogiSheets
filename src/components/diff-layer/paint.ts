@@ -4,7 +4,11 @@
  */
 
 import type {Grid} from 'logisheets-engine'
-import type {TempBlockChange, TempCellChange} from 'logisheets-web'
+import type {
+    TempBlockChange,
+    TempCellChange,
+    TempPropChange,
+} from 'logisheets-web'
 import {
     outlineEdges,
     stepMadeChange,
@@ -17,6 +21,7 @@ import {
     fromArea,
     LeftTop,
     lineRect,
+    sizeRect,
     visible,
     type Rect,
     type Sides,
@@ -35,6 +40,8 @@ const HEADER_FILL = '#f7dca4'
 const SEAM = '#d14343'
 /** A removed block's tint, under its red outline. */
 const REMOVED_FILL = '#fdecea'
+/** The bar on a header edge whose row height or column width was set. */
+const SIZE_BAR = 3
 
 export function strokeSides(
     ctx: CanvasRenderingContext2D,
@@ -104,6 +111,54 @@ export function paintLines(
         // 2px, centred on the boundary between the lines either side.
         if (l.isRow) ctx.fillRect(r.x, Math.round(r.y) - 1, r.w, 2)
         else ctx.fillRect(Math.round(r.x) - 1, r.y, 2, r.h)
+    }
+    ctx.globalAlpha = 1
+}
+
+/**
+ * Merges made (amber dashes round the area) and split (red dashes round
+ * where the merge was), on the cells canvas.
+ */
+export function paintMerges(
+    ctx: CanvasRenderingContext2D,
+    grid: Grid,
+    props: readonly TempPropChange[],
+    focus: number | null
+) {
+    for (const p of props) {
+        if (p.kind !== 'merged' && p.kind !== 'unmerged') continue
+        const box = areaBox(grid, p)
+        if (!box) continue
+        ctx.globalAlpha = focus === null || p.steps.includes(focus) ? 1 : FADED
+        ctx.strokeStyle = p.kind === 'merged' ? EDGE : SEAM
+        ctx.lineWidth = p.kind === 'merged' ? 2 : 1
+        ctx.setLineDash(p.kind === 'merged' ? [4, 2] : [2, 2])
+        strokeSides(ctx, box)
+    }
+    ctx.setLineDash([])
+    ctx.globalAlpha = 1
+}
+
+/**
+ * Row heights and column widths set: a bar on the header's moving edge —
+ * the bottom of a row number, the right of a column letter.
+ */
+export function paintSizes(
+    ctx: CanvasRenderingContext2D,
+    grid: Grid,
+    props: readonly TempPropChange[],
+    focus: number | null,
+    host: {w: number; h: number}
+) {
+    ctx.fillStyle = EDGE
+    for (const p of props) {
+        if (p.kind !== 'rowHeight' && p.kind !== 'colWidth') continue
+        const r = sizeRect(grid, p, host)
+        if (!r) continue
+        ctx.globalAlpha = focus === null || p.steps.includes(focus) ? 1 : FADED
+        if (p.kind === 'rowHeight')
+            ctx.fillRect(r.x, Math.round(r.y + r.h) - SIZE_BAR, r.w, SIZE_BAR)
+        else ctx.fillRect(Math.round(r.x + r.w) - SIZE_BAR, r.y, SIZE_BAR, r.h)
     }
     ctx.globalAlpha = 1
 }
@@ -243,6 +298,7 @@ export function paintAll(
         changes: readonly TempCellChange[]
         lines: readonly LineMark[]
         blocks: readonly TempBlockChange[]
+        props: readonly TempPropChange[]
     },
     focus: number | null,
     size: {w: number; h: number}
@@ -253,6 +309,7 @@ export function paintAll(
     cells.rect(LeftTop.width, LeftTop.height, size.w, size.h)
     cells.clip()
     paintBlocks(cells, grid, marks.blocks, focus)
+    paintMerges(cells, grid, marks.props, focus)
     paint(cells, grid, inView, focus)
     paintLines(cells, grid, marks.lines, focus, size)
     cells.restore()
@@ -262,5 +319,6 @@ export function paintAll(
     headers.rect(LeftTop.width, 0, size.w, LeftTop.height)
     headers.clip()
     paintLines(headers, grid, marks.lines, focus, size)
+    paintSizes(headers, grid, marks.props, focus, size)
     headers.restore()
 }

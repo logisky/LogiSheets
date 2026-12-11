@@ -34,6 +34,7 @@ mod executor;
 mod pivot_guard;
 mod rename_propagation;
 pub mod status;
+pub(crate) mod step_props;
 pub mod style;
 use crate::checkpoint_manager::CheckpointManager;
 use crate::edit_action::{
@@ -96,6 +97,9 @@ pub struct TempStep {
     pub blocks: Vec<crate::navigator::BlockEvent>,
     /// For each block this step removed, what it held just before.
     pub held: std::collections::HashMap<(SheetId, logisheets_base::BlockId), cell_input::BlockHeld>,
+    /// The sheets, merges, sizes and block settings this step touched, in
+    /// order, written when it ran (see [`step_props`]).
+    pub props: Vec<step_props::PropKey>,
     /// The branch head right after this step. `Status` is persistent, so
     /// keeping one per step is cheap, and it is what lets a rollback land on
     /// any step even after the branch's own undo history (capped at 50) has
@@ -764,6 +768,7 @@ impl Controller {
             checkpoint_manager: &self.checkpoint_manager,
             style_updated: HashSet::new(),
             changes: crate::navigator::NavChanges::default(),
+            props: vec![],
             header_updated: HashSet::new(),
         };
         let result = executor.execute_and_calc(exec_action);
@@ -812,6 +817,7 @@ impl Controller {
                 // Block lines come per payload, already anchored to the
                 // block as each payload found it; reading follows the chain.
                 let step_blocks = result.changes.block_events.clone();
+                let step_props = result.props.clone();
                 let step_held: std::collections::HashMap<_, _> = step_blocks
                     .iter()
                     .filter(|e| matches!(e.kind, crate::navigator::BlockEventKind::Removed { .. }))
@@ -902,6 +908,7 @@ impl Controller {
                     lines: step_lines.clone(),
                     blocks: step_blocks.clone(),
                     held: step_held.clone(),
+                    props: step_props.clone(),
                     status_after: status_after.clone(),
                 };
                 match record {
@@ -916,6 +923,7 @@ impl Controller {
                             last.style_updated.extend(step_styles.iter().copied());
                             last.lines.extend(step_lines.iter().cloned());
                             last.blocks.extend(step_blocks.iter().cloned());
+                            last.props.extend(step_props.iter().copied());
                             last.held
                                 .extend(step_held.iter().map(|(k, v)| (*k, v.clone())));
                             last.status_after = status_after.clone();
@@ -1007,6 +1015,7 @@ impl Controller {
                     checkpoint_manager: &self.checkpoint_manager,
                     style_updated: HashSet::new(),
                     changes: crate::navigator::NavChanges::default(),
+                    props: vec![],
                     header_updated: HashSet::new(),
                 };
 
@@ -1130,6 +1139,7 @@ impl Controller {
                     cells_removed: HashSet::new(),
                     style_updated: HashSet::new(),
                     changes: crate::navigator::NavChanges::default(),
+                    props: vec![],
                     header_updated: HashSet::new(),
                 };
                 match executor.calc() {

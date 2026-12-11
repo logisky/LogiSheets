@@ -4,21 +4,27 @@ $edge: #f3c86b;
 $fill: #fdf5e4;
 $ink: #92620a;
 
-// The bar floats centred over the grid.
+// The bar sits in the top bar, beside the document actions.
 .wrap {
-    position: absolute;
-    top: 8px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1200;
-    max-width: 92%;
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
+    align-items: flex-end;
+}
+
+// Without a top bar to sit in, it floats at the grid's top right.
+.floating {
+    position: absolute;
+    top: 8px;
+    right: 20px;
+    z-index: 1200;
+    max-width: 92%;
 }
 
 .bar {
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -30,6 +36,10 @@ $ink: #92620a;
     color: $ink;
     font-size: 12px;
     white-space: nowrap;
+}
+
+// Over the grid it needs lifting off the cells; in the top bar it does not.
+.floating .bar {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
@@ -89,12 +99,17 @@ $ink: #92620a;
 }
 
 .nav {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 2px;
 }
 
 .outOfView {
+    // The first thing to go when the top bar is tight.
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     margin-left: 4px;
     color: #b07d1c;
     font-size: 11px;
@@ -186,6 +201,7 @@ $ink: #92620a;
 }
 
 .step {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -217,6 +233,14 @@ $ink: #92620a;
 
 .stepPointed {
     background: #fffaf0;
+}
+
+// The row's own "keep up to here" floats over its top right instead of
+// holding a column that would squeeze the list of what the step changed.
+.step > .keep {
+    position: absolute;
+    top: 6px;
+    right: 6px;
 }
 
 .stepBody {
@@ -331,9 +355,15 @@ $ink: #92620a;
 }
 
 .whereText {
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    // Up to two lines: the panel is narrow, and the values are the point.
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 
 .whereOld {

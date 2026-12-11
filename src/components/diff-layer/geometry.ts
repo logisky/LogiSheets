@@ -12,7 +12,11 @@ import {
     yForRowEnd,
     yForRowStart,
 } from 'logisheets-engine'
-import type {TempBlockChange, TempCellChange} from 'logisheets-web'
+import type {
+    TempBlockChange,
+    TempCellChange,
+    TempPropChange,
+} from 'logisheets-web'
 import type {LineMark} from '@/components/temp-mode/review-model'
 
 /** Matches LeftTop in EngineCanvas: the row/column header sizes. */
@@ -116,6 +120,40 @@ export function fromArea(b: TempBlockChange) {
 /** Where a block's tag sits: on its top edge, a little in from the left. */
 export function blockTagPlace(r: Rect): {x: number; y: number} {
     return {x: r.x + TAG_INSET, y: r.y}
+}
+
+/**
+ * A block settings tag: where a block's own tag goes, or on its bottom edge
+ * when the block has that tag too (it was moved).
+ */
+export function blockSettingsTagPlace(
+    r: Rect,
+    taken: boolean
+): {x: number; y: number} {
+    return {x: r.x + TAG_INSET, y: taken ? r.y + r.h : r.y}
+}
+
+/** The header cell of a row (`rowHeight`) or column (`colWidth`) change. */
+export function sizeRect(
+    grid: Grid,
+    p: TempPropChange,
+    host: {w: number; h: number}
+): Rect | null {
+    const isRow = p.kind === 'rowHeight'
+    return lineRect(
+        grid,
+        {
+            sheetIdx: p.sheetIdx ?? 0,
+            crossStart: 0,
+            crossCount: 0,
+            isRow,
+            kind: 'inserted',
+            start: isRow ? p.row : p.col,
+            count: 1,
+            parts: [],
+        },
+        host
+    )
 }
 
 /** Whether (x, y) is on a block change's outline, where it is or was. */
@@ -230,9 +268,17 @@ export function lineAxis(l: {isRow: boolean; blockId?: number}): string {
 
 /** A mark the pointer is on, and where that mark is drawn. */
 export type HitTarget = {rect: Rect} & (
-    | {change: TempCellChange; line?: never; block?: never}
-    | {line: LineMark; change?: never; block?: never}
-    | {block: TempBlockChange; change?: never; line?: never}
+    | {change: TempCellChange; line?: never; block?: never; props?: never}
+    | {line: LineMark; change?: never; block?: never; props?: never}
+    | {block: TempBlockChange; change?: never; line?: never; props?: never}
+    /** Sheet-place changes sharing one mark: a merge, a size, or the
+     * settings of one block (several on one tag). */
+    | {
+          props: readonly TempPropChange[]
+          change?: never
+          line?: never
+          block?: never
+      }
 )
 
 /**
@@ -250,6 +296,7 @@ export function hitTest(
         changes: readonly TempCellChange[]
         lines: readonly LineMark[]
         blocks: readonly TempBlockChange[]
+        props?: readonly TempPropChange[]
     }
 ): HitTarget | null {
     const within = (b: Rect) =>
@@ -276,12 +323,23 @@ export function hitTest(
         }
         if (near) return {line: l, rect: r}
     }
+    const props = marks.props ?? []
+    for (const p of props) {
+        if (p.kind !== 'rowHeight' && p.kind !== 'colWidth') continue
+        const r = sizeRect(grid, p, host)
+        if (r && within(r)) return {props: [p], rect: r}
+    }
     const inCells = x >= LeftTop.width && y >= LeftTop.height
     if (!inCells) return null
     for (const c of marks.changes) {
         if (!visible(grid, c)) continue
         const r = cellRect(grid, c.row, c.col)
         if (within(r)) return {change: c, rect: r}
+    }
+    for (const p of props) {
+        if (p.kind !== 'merged' && p.kind !== 'unmerged') continue
+        const box = areaBox(grid, p)
+        if (box && within(box.r)) return {props: [p], rect: box.r}
     }
     for (const b of marks.blocks) {
         const r = hitsBlock(grid, b, x, y)

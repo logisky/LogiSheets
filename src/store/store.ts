@@ -4,6 +4,7 @@ import {SelectedData} from 'logisheets-engine'
 import type {
     CellLayout,
     TempBlockChange,
+    TempPropChange,
     TempCellChange,
     TempLineChange,
     TempStatusDiff,
@@ -69,6 +70,9 @@ export class GlobalStore {
             tempChanges: observableRef,
             tempLines: observableRef,
             tempBlocks: observableRef,
+            tempProps: observableRef,
+            tempBarSlot: observableRef,
+            setTempBarSlot: action,
             tempLineMarks: computed,
             tempPlaces: computed,
             tempViewWindow: observableRef,
@@ -206,6 +210,20 @@ export class GlobalStore {
     /** Blocks the branch created, removed or moved. */
     tempBlocks: readonly TempBlockChange[] = []
 
+    /** Sheets, merges, sizes and block settings the branch changed. */
+    tempProps: readonly TempPropChange[] = []
+
+    /**
+     * Where the temp-mode bar goes: a place in the top bar, beside the
+     * document actions. The bar is rendered by the grid's view (it needs the
+     * grid) and portalled here; without a slot it floats over the grid.
+     */
+    tempBarSlot: HTMLElement | null = null
+
+    setTempBarSlot(el: HTMLElement | null) {
+        this.tempBarSlot = el
+    }
+
     /** The line runs as the grid marks them: removals at one gap merged. */
     get tempLineMarks(): readonly LineMark[] {
         return lineMarks(this.tempLines)
@@ -238,7 +256,8 @@ export class GlobalStore {
         return reviewPlaces(
             this.tempChanges,
             this.tempLineMarks,
-            this.tempBlocks
+            this.tempBlocks,
+            this.tempProps
         )
     }
 
@@ -251,6 +270,7 @@ export class GlobalStore {
         this.tempChanges = diff?.cells ?? []
         this.tempLines = diff?.lines ?? []
         this.tempBlocks = diff?.blocks ?? []
+        this.tempProps = diff?.props ?? []
         this.tempViewedStep = diff?.viewedStep ?? null
         // A step rolled away cannot stay focused.
         if (

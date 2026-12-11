@@ -18,6 +18,7 @@ import {
     type CellText,
     type WhereItem,
 } from './review-model'
+import {propAddr, propSummary, settingsText} from './prop-text'
 import styles from './temp-mode.module.scss'
 
 export interface StepWhereProps {
@@ -34,32 +35,47 @@ export const StepWhere = observer(function StepWhere({
 }: StepWhereProps) {
     const {t} = useTranslation()
     const places = globalStore.tempPlaces
-    const {items, more} = stepWhere(places, step)
+    const gone = globalStore.tempProps.filter(
+        (p) => p.sheetIdx === undefined || p.sheetIdx === null
+    )
+    const {items, more} = stepWhere(places, step, 4, gone)
     if (items.length === 0) return null
     const sheets = new Set(places.map((p) => p.sheetIdx))
-    const sheetOf = (p: CellPlace) =>
-        sheets.size > 1 && sheetNames[p.sheetIdx]
+    const sheetOf = (p: CellPlace | undefined) =>
+        p && sheets.size > 1 && sheetNames[p.sheetIdx]
             ? `${sheetNames[p.sheetIdx]}!`
             : ''
     return (
         <ul className={styles.where} data-testid="temp-step-where">
             {items.map((item, i) => (
                 <li key={i}>
-                    <button
-                        type="button"
-                        className={styles.whereItem}
-                        onClick={(e) => {
-                            e.stopPropagation()
-                            goTo(item.place)
-                        }}
-                        title={String(t('ui.tempMode.where.goTip'))}
-                    >
-                        <WhereText
-                            item={item}
-                            prefix={sheetOf(item.place)}
-                            t={t}
-                        />
-                    </button>
+                    {item.place ? (
+                        <button
+                            type="button"
+                            className={styles.whereItem}
+                            onClick={(e) => {
+                                e.stopPropagation()
+                                goTo(item.place!)
+                            }}
+                            title={String(t('ui.tempMode.where.goTip'))}
+                        >
+                            <WhereText
+                                item={item}
+                                prefix={
+                                    // A sheet's own change names the sheet.
+                                    item.kind === 'prop' &&
+                                    item.prop.kind.startsWith('sheet')
+                                        ? ''
+                                        : sheetOf(item.place)
+                                }
+                                t={t}
+                            />
+                        </button>
+                    ) : (
+                        <div className={styles.whereItem}>
+                            <WhereText item={item} prefix="" t={t} />
+                        </div>
+                    )}
                 </li>
             ))}
             {more > 0 && (
@@ -168,6 +184,43 @@ function WhereText({
                         {b.heldCount > 0
                             ? ` · ${t('ui.tempMode.block.heldTag', {count: b.heldCount})}`
                             : ''}
+                    </span>
+                </>
+            )
+        }
+        case 'settings':
+            return (
+                <>
+                    {addr(areaName(item.props[0]))}
+                    <span className={styles.whereText}>
+                        {settingsText(item.props, t)}
+                        {item.props[0].refName
+                            ? ` · ${item.props[0].refName}`
+                            : ''}
+                    </span>
+                </>
+            )
+        case 'prop':
+        case 'gone': {
+            const p = item.prop
+            const removed = p.kind === 'sheetDeleted' || p.kind === 'unmerged'
+            return (
+                <>
+                    <code
+                        className={`${styles.whereAddr} ${
+                            removed ? styles.whereAddrRemoved : ''
+                        }`}
+                    >
+                        {prefix}
+                        {propAddr(p)}
+                    </code>
+                    <span
+                        className={`${styles.whereText} ${
+                            removed ? styles.whereRemoved : ''
+                        }`}
+                    >
+                        {propSummary(p, t)}
+                        {p.refName ? ` · ${p.refName}` : ''}
                     </span>
                 </>
             )

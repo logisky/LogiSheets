@@ -1956,7 +1956,15 @@
                 "blocksRemoved_one": "−{{count}} 个块",
                 "blocksRemoved_other": "−{{count}} 个块",
                 "blocksMoved_one": "移动 {{count}} 个块",
-                "blocksMoved_other": "移动 {{count}} 个块"
+                "blocksMoved_other": "移动 {{count}} 个块",
+                "sheets_one": "{{count}} 个工作表",
+                "sheets_other": "{{count}} 个工作表",
+                "merges_one": "{{count}} 处合并",
+                "merges_other": "{{count}} 处合并",
+                "sizes_one": "{{count}} 处行高列宽",
+                "sizes_other": "{{count}} 处行高列宽",
+                "blockSettings_one": "{{count}} 个块的设置",
+                "blockSettings_other": "{{count}} 个块的设置"
             },
             "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
             "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
@@ -2058,6 +2066,58 @@
                 "more_other": "还有 {{count}} 处",
                 "cells_one": "写了 {{count}} 格",
                 "cells_other": "写了 {{count}} 格"
+            },
+            "prop": {
+                "sheetCreated": "新建工作表",
+                "sheetDeleted": "删除了工作表",
+                "sheetRenamed": "原名 {{from}}",
+                "merged": "合并单元格",
+                "unmerged": "取消合并",
+                "rowHeight": "行高",
+                "colWidth": "列宽",
+                "sizeDefault": "默认",
+                "blockFields": "字段已改",
+                "blockDescription": "说明已改",
+                "blockPermissions": "权限已改",
+                "descriptionEmpty": "（无）",
+                "field": {
+                    "added": "新增 {{name}}",
+                    "removed": "删除 {{name}}",
+                    "renamed": "{{from}} 改名为 {{name}}"
+                },
+                "facet": {
+                    "kind": "类型",
+                    "required": "必填",
+                    "unique": "唯一",
+                    "valueFormula": "公式",
+                    "validationFormula": "校验",
+                    "defaultValue": "默认值",
+                    "description": "说明",
+                    "writePolicy": "谁能写"
+                },
+                "op": {
+                    "default": "默认",
+                    "insertDeleteLines": "增删行列",
+                    "removeBlock": "删除块",
+                    "modifySchema": "改字段",
+                    "cellInput": "改单元格",
+                    "sortByField": "排序",
+                    "modifyDescription": "改说明",
+                    "overrideValidation": "越过校验"
+                },
+                "policy": {
+                    "inherit": "默认",
+                    "all": "所有人",
+                    "ownerOnly": "仅所有者",
+                    "ownerAndUser": "所有者和用户"
+                },
+                "tag": {
+                    "changed": "已改：{{what}}",
+                    "blockFields": "字段",
+                    "blockDescription": "说明",
+                    "blockPermissions": "权限",
+                    "sep": "、"
+                }
             }
         },
         "nameManager": {

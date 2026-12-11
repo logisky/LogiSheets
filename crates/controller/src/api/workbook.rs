@@ -9,11 +9,12 @@ use crate::{
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
             ShadowCellInfo, SheetInfo, TempBlockChange, TempBlockChangeKind, TempCellChange,
-            TempCellWrite, TempChangeKind, TempLineChange, TempLineChangeKind, TempStatusDiff,
-            TempStepInfo, Value as DisplayValue,
+            TempCellWrite, TempChangeKind, TempLineChange, TempLineChangeKind, TempPropChange,
+            TempPropKind, TempStatusDiff, TempStepInfo, Value as DisplayValue,
         },
         positions_of,
         status::Status,
+        step_props::PropKey,
     },
     edit_action::{ActionEffect, PayloadsAction, SheetCellId, StatusCode},
     lock::{Locked, locked_write, new_locked},
@@ -520,8 +521,10 @@ impl Workbook {
                     .iter()
                     .chain(step.style_updated.iter())
                     .map(|(sheet_id, _)| sheet_id)
-                    .chain(step.blocks.iter().map(|e| &e.sheet_id))
-                    .filter_map(|sheet_id| sheets.get_sheet_idx(sheet_id))
+                    .copied()
+                    .chain(step.blocks.iter().map(|e| e.sheet_id))
+                    .chain(step.props.iter().map(|k| k.sheet_id()))
+                    .filter_map(|sheet_id| sheets.get_sheet_idx(&sheet_id))
                     .collect::<std::collections::BTreeSet<_>>()
                     .into_iter()
                     .collect();
@@ -537,6 +540,15 @@ impl Workbook {
                 };
                 let blocks = |f: fn(&BlockEventKind) -> bool| -> usize {
                     step.blocks.iter().filter(|e| f(&e.kind)).count()
+                };
+                // Distinct things it touched, by kind; a block counts once
+                // however many of its settings changed.
+                let props = |f: fn(&PropKey) -> Option<PropKey>| -> usize {
+                    step.props
+                        .iter()
+                        .filter_map(f)
+                        .collect::<HashSet<_>>()
+                        .len()
                 };
                 TempStepInfo {
                     idx,
@@ -556,6 +568,17 @@ impl Workbook {
                     blocks_created: blocks(|k| matches!(k, BlockEventKind::Created)),
                     blocks_removed: blocks(|k| matches!(k, BlockEventKind::Removed { .. })),
                     blocks_moved: blocks(|k| matches!(k, BlockEventKind::Moved { .. })),
+                    sheets_changed: props(|k| matches!(k, PropKey::Sheet(_)).then_some(*k)),
+                    merges_changed: props(|k| matches!(k, PropKey::Merge(..)).then_some(*k)),
+                    sizes_changed: props(|k| {
+                        matches!(k, PropKey::RowHeight(..) | PropKey::ColWidth(..)).then_some(*k)
+                    }),
+                    block_settings_changed: props(|k| match k {
+                        PropKey::BlockFields(s, b)
+                        | PropKey::BlockDescription(s, b)
+                        | PropKey::BlockPermissions(s, b) => Some(PropKey::BlockFields(*s, *b)),
+                        _ => None,
+                    }),
                     sheet_idxs,
                 }
             })
@@ -1494,10 +1517,12 @@ impl Workbook {
         cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
         let lines = temp_line_changes(temp, now);
         let blocks = temp_block_changes(temp, now);
+        let props = temp_prop_changes(temp, now);
         Ok(TempStatusDiff {
             cells,
             lines,
             blocks,
+            props,
             viewed_step: self.controller.viewed_temp_step(),
         })
     }
@@ -1679,6 +1704,190 @@ fn cell_positions(
 /// The blocks the shown steps created, removed or moved, each folded into one
 /// change. Reads the steps' own records: the cost is the number of block
 /// events, never the size of a sheet.
+/// The branch's sheet, merge, size and block-setting changes: each thing a
+/// step touched, read in the fork and in `now`, kept when the two differ.
+/// Costs the keys the steps recorded, never a pass over a sheet.
+fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
+    use crate::controller::step_props as sp;
+    // Each key once, in the order first touched, with the steps that did.
+    let mut order: Vec<PropKey> = vec![];
+    let mut steps_of: HashMap<PropKey, Vec<usize>> = HashMap::new();
+    for (idx, step) in temp.shown_steps().iter().enumerate() {
+        for key in &step.props {
+            let steps = steps_of.entry(*key).or_insert_with(|| {
+                order.push(*key);
+                vec![]
+            });
+            if steps.last() != Some(&idx) {
+                steps.push(idx);
+            }
+        }
+    }
+    let fork = &temp.fork_status;
+    let mut out = vec![];
+    for key in order {
+        let sheet_id = key.sheet_id();
+        let sheet_idx = now.sheet_info_manager.get_sheet_idx(&sheet_id);
+        let base = TempPropChange {
+            sheet_idx,
+            steps: steps_of.remove(&key).unwrap_or_default(),
+            ..Default::default()
+        };
+        // A block as it stands now: its id, place and name. Gone means its
+        // removal (or its sheet's) is the change to show, not this; made in
+        // the branch means "new block" already says it all.
+        let block = |block_id: BlockId| -> Option<TempPropChange> {
+            fork.navigator.get_block_place(&sheet_id, &block_id).ok()?;
+            let bp = now.navigator.get_block_place(&sheet_id, &block_id).ok()?;
+            let (row, col) = now
+                .navigator
+                .fetch_normal_cell_idx(&sheet_id, &bp.master)
+                .ok()?;
+            let (row_count, col_count) = bp.get_block_size();
+            Some(TempPropChange {
+                row,
+                col,
+                row_count,
+                col_count,
+                block_id: Some(block_id),
+                ref_name: now
+                    .block_schema_manager
+                    .fetch_block_ref_name(sheet_id, block_id),
+                ..base.clone()
+            })
+        };
+        let change = match key {
+            PropKey::Sheet(_) => {
+                let from = sp::sheet_name(fork, sheet_id);
+                let to = sp::sheet_name(now, sheet_id);
+                let kind = match (&from, &to) {
+                    (None, Some(_)) => TempPropKind::SheetCreated,
+                    (Some(_), None) => TempPropKind::SheetDeleted,
+                    (Some(a), Some(b)) if a != b => TempPropKind::SheetRenamed,
+                    _ => continue,
+                };
+                TempPropChange {
+                    kind,
+                    from_text: from,
+                    to_text: to,
+                    ..base
+                }
+            }
+            PropKey::Merge(_, start) => {
+                let from = sp::merge_end(fork, sheet_id, &start);
+                let to = sp::merge_end(now, sheet_id, &start);
+                if from == to || sheet_idx.is_none() {
+                    continue;
+                }
+                // Show the merge that stands now, else the one split.
+                let (kind, end) = match (to, from) {
+                    (Some(end), _) => (TempPropKind::Merged, end),
+                    (None, Some(end)) => (TempPropKind::Unmerged, end),
+                    (None, None) => continue,
+                };
+                let (Some((r0, c0)), Some((r1, c1))) = (
+                    sp::cell_place(now, sheet_id, &start),
+                    sp::cell_place(now, sheet_id, &end),
+                ) else {
+                    continue;
+                };
+                TempPropChange {
+                    kind,
+                    row: r0,
+                    col: c0,
+                    row_count: r1.saturating_sub(r0) + 1,
+                    col_count: c1.saturating_sub(c0) + 1,
+                    ..base
+                }
+            }
+            PropKey::RowHeight(_, row_id) => {
+                let from = sp::row_height(fork, sheet_id, row_id);
+                let to = sp::row_height(now, sheet_id, row_id);
+                let Ok(row) = now.navigator.fetch_row_idx(&sheet_id, &row_id) else {
+                    continue;
+                };
+                if from == to || sheet_idx.is_none() {
+                    continue;
+                }
+                TempPropChange {
+                    kind: TempPropKind::RowHeight,
+                    row,
+                    row_count: 1,
+                    from_size: from,
+                    to_size: to,
+                    ..base
+                }
+            }
+            PropKey::ColWidth(_, col_id) => {
+                let from = sp::col_width(fork, sheet_id, col_id);
+                let to = sp::col_width(now, sheet_id, col_id);
+                let Ok(col) = now.navigator.fetch_col_idx(&sheet_id, &col_id) else {
+                    continue;
+                };
+                if from == to || sheet_idx.is_none() {
+                    continue;
+                }
+                TempPropChange {
+                    kind: TempPropKind::ColWidth,
+                    col,
+                    col_count: 1,
+                    from_size: from,
+                    to_size: to,
+                    ..base
+                }
+            }
+            PropKey::BlockFields(_, block_id) => {
+                let from = sp::block_fields(fork, sheet_id, block_id);
+                let to = sp::block_fields(now, sheet_id, block_id);
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                TempPropChange {
+                    kind: TempPropKind::BlockFields,
+                    from_fields: from,
+                    to_fields: to,
+                    ..at
+                }
+            }
+            PropKey::BlockDescription(_, block_id) => {
+                let from = sp::block_description(fork, sheet_id, block_id).unwrap_or_default();
+                let to = sp::block_description(now, sheet_id, block_id).unwrap_or_default();
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                TempPropChange {
+                    kind: TempPropKind::BlockDescription,
+                    from_text: Some(from),
+                    to_text: Some(to),
+                    ..at
+                }
+            }
+            PropKey::BlockPermissions(_, block_id) => {
+                let from = sp::block_permissions(fork, sheet_id, block_id);
+                let to = sp::block_permissions(now, sheet_id, block_id);
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                let (from_policy, from_permissions) = from.unzip();
+                let (to_policy, to_permissions) = to.unzip();
+                TempPropChange {
+                    kind: TempPropKind::BlockPermissions,
+                    from_policy,
+                    to_policy,
+                    from_permissions,
+                    to_permissions,
+                    ..at
+                }
+            }
+        };
+        out.push(change);
+    }
+    out
+}
+
 fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
     #[derive(Default)]
     struct Fold {
@@ -2877,5 +3086,224 @@ mod temp_change_tests {
         );
         // The cells went with the block; they are not listed one by one.
         assert!(d.cells.is_empty());
+    }
+
+    fn props(wb: &Workbook) -> Vec<crate::controller::display::TempPropChange> {
+        wb.get_temp_status_changes().unwrap().props
+    }
+
+    fn bind(names: &[&str]) -> EditPayload {
+        use crate::edit_action::{BindFormSchema, SchemaFieldSpec};
+        EditPayload::BindFormSchema(BindFormSchema {
+            ref_name: "rec".into(),
+            sheet_idx: 0,
+            block_id: 1,
+            field_from: 0,
+            key_idx: 0,
+            fields: names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| SchemaFieldSpec::new(*n, format!("r{i}")))
+                .collect(),
+            row: true,
+            header_idx: None,
+            unique_together: None,
+        })
+    }
+
+    #[test]
+    fn sheets_created_renamed_and_deleted_are_changes() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{CreateSheet, DeleteSheet, SheetRename};
+        let mut wb = Workbook::default();
+        let sheet = |idx: usize, name: &str| {
+            EditPayload::CreateSheet(CreateSheet {
+                idx,
+                new_name: name.into(),
+            })
+        };
+        committed(&mut wb, vec![sheet(1, "Old"), sheet(2, "Gone")]);
+        step(&mut wb, vec![sheet(3, "New")]);
+        step(
+            &mut wb,
+            vec![EditPayload::SheetRename(SheetRename {
+                old_name: Some("Old".into()),
+                idx: None,
+                new_name: "Renamed".into(),
+            })],
+        );
+        step(
+            &mut wb,
+            vec![EditPayload::DeleteSheet(DeleteSheet { idx: 2 })],
+        );
+        // Made and dropped inside the branch: no trace.
+        step(&mut wb, vec![sheet(1, "Scratch")]);
+        step(
+            &mut wb,
+            vec![EditPayload::DeleteSheet(DeleteSheet { idx: 1 })],
+        );
+
+        let got: Vec<_> = props(&wb)
+            .into_iter()
+            .map(|p| (p.kind, p.from_text, p.to_text, p.steps))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (K::SheetCreated, None, Some("New".into()), vec![0]),
+                (
+                    K::SheetRenamed,
+                    Some("Old".into()),
+                    Some("Renamed".into()),
+                    vec![1]
+                ),
+                (K::SheetDeleted, Some("Gone".into()), None, vec![2]),
+            ]
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].sheets_changed, 1);
+        assert_eq!(steps[0].cell_count, 0);
+    }
+
+    #[test]
+    fn merges_and_sizes_compare_the_fork_with_now() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{MergeCells, SetColWidth, SetRowHeight, SplitMergedCells};
+        let mut wb = Workbook::default();
+        let merge = |r0, c0, r1, c1| {
+            EditPayload::MergeCells(MergeCells {
+                sheet_idx: 0,
+                start_row: r0,
+                start_col: c0,
+                end_row: r1,
+                end_col: c1,
+            })
+        };
+        let split = |row, col| {
+            EditPayload::SplitMergedCells(SplitMergedCells {
+                sheet_idx: 0,
+                row,
+                col,
+            })
+        };
+        let height = |row, height| {
+            EditPayload::SetRowHeight(SetRowHeight {
+                sheet_idx: 0,
+                row,
+                height,
+                auto_fit: None,
+            })
+        };
+        committed(&mut wb, vec![merge(5, 0, 6, 1), height(3, 20.0)]);
+        step(&mut wb, vec![merge(0, 0, 1, 2), split(5, 0)]);
+        step(
+            &mut wb,
+            vec![
+                height(1, 30.0),
+                EditPayload::SetColWidth(SetColWidth {
+                    sheet_idx: 0,
+                    col: 4,
+                    width: 18.0,
+                }),
+            ],
+        );
+        // Set and set back: nothing to review.
+        step(&mut wb, vec![height(3, 25.0)]);
+        step(&mut wb, vec![height(3, 20.0)]);
+        // Merged and split again in the branch: nothing either.
+        step(&mut wb, vec![merge(8, 0, 8, 3), split(8, 0)]);
+
+        let got: Vec<_> = props(&wb)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.kind,
+                    (p.row, p.col, p.row_count, p.col_count),
+                    p.to_size,
+                    p.steps,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (K::Merged, (0, 0, 2, 3), None, vec![0]),
+                (K::Unmerged, (5, 0, 2, 2), None, vec![0]),
+                (K::RowHeight, (1, 0, 1, 0), Some(30.0), vec![1]),
+                (K::ColWidth, (0, 4, 0, 1), Some(18.0), vec![1]),
+            ]
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].merges_changed, 2);
+        assert_eq!(steps[1].sizes_changed, 2);
+    }
+
+    #[test]
+    fn a_block_s_fields_description_and_permissions_are_changes() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{
+            BlockPermissions, ModifyPolicy, SetBlockDescription, SetBlockPermissions,
+        };
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(2, 1, 4, 2), bind(&["k", "v"])]);
+        step(&mut wb, vec![bind(&["k", "qty"])]);
+        step(
+            &mut wb,
+            vec![
+                EditPayload::SetBlockDescription(SetBlockDescription {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    description: "Orders".into(),
+                }),
+                EditPayload::SetBlockPermissions(SetBlockPermissions {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    permissions: BlockPermissions {
+                        remove_block: Some(ModifyPolicy::OwnerOnly),
+                        ..Default::default()
+                    },
+                    modify_policy: None,
+                }),
+            ],
+        );
+
+        let got = props(&wb);
+        assert_eq!(
+            got.iter()
+                .map(|p| (p.kind, p.block_id, p.row, p.col))
+                .collect::<Vec<_>>(),
+            vec![
+                (K::BlockFields, Some(1), 2, 1),
+                (K::BlockDescription, Some(1), 2, 1),
+                (K::BlockPermissions, Some(1), 2, 1),
+            ]
+        );
+        let names = |f: &[crate::controller::display::TempFieldFacets]| {
+            f.iter().map(|f| (f.id, f.name.clone())).collect::<Vec<_>>()
+        };
+        // Same field, new name: matched by id.
+        let (before, after) = (names(&got[0].from_fields), names(&got[0].to_fields));
+        assert_eq!(before[1].0, after[1].0);
+        assert_eq!((before[1].1.as_str(), after[1].1.as_str()), ("v", "qty"));
+        assert_eq!(got[1].from_text.as_deref(), Some(""));
+        assert_eq!(got[1].to_text.as_deref(), Some("Orders"));
+        assert_eq!(
+            got[2].to_permissions.as_ref().unwrap().remove_block,
+            Some(ModifyPolicy::OwnerOnly)
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[1].block_settings_changed, 1);
+
+        // A block made in the branch is a new block, not a settings change.
+        step(&mut wb, vec![block(20, 1, 3, 2).with_id(2)]);
+        step(
+            &mut wb,
+            vec![EditPayload::SetBlockDescription(SetBlockDescription {
+                sheet_idx: 0,
+                block_id: 2,
+                description: "Scratch".into(),
+            })],
+        );
+        assert_eq!(props(&wb).len(), 3);
     }
 }

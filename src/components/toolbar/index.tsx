@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import type {FC, ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
@@ -277,6 +277,10 @@ export const Toolbar = observer(
         craftActive,
     }: ToolbarProps) => {
         const {t} = useTranslation()
+        const tempBarSlot = useCallback(
+            (el: HTMLDivElement | null) => globalStore.setTempBarSlot(el),
+            []
+        )
         const engine = useEngine()
         const DATA_SERVICE = engine.getDataService()
         const ops = useOps()
@@ -1460,6 +1464,9 @@ export const Toolbar = observer(
                         onChange={(_, v) => setActiveTab(v)}
                         sx={{
                             minHeight: 0,
+                            // The temp-mode bar to the right gives way, not
+                            // the tabs.
+                            flexShrink: 0,
                             '& .MuiTab-root': {
                                 minHeight: 0,
                                 minWidth: 0,
@@ -1489,13 +1496,12 @@ export const Toolbar = observer(
                         />
                     </Tabs>
                     <span className={styles.grow} />
+                    {/* The temp-mode bar, when the mode is on: rendered by the
+                        grid's view (it steps through the grid's changes) and
+                        portalled in here, out of the way of the cells. */}
+                    <div ref={tempBarSlot} className={styles.tempBarSlot} />
                     {/* Document-level actions. Saving lives here rather than
-                        only in the File menu because it is the most-used one.
-                        Temp mode used to announce itself here too, as a chip
-                        whose single action was to commit; the bar over the
-                        grid says the same thing with the change count and both
-                        exits, and two amber pills for one state read as two
-                        features. */}
+                        only in the File menu because it is the most-used one. */}
                     <Tooltip
                         title={
                             globalStore.showComments

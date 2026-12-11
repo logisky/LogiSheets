@@ -899,6 +899,84 @@ pub enum TempBlockChangeKind {
     Moved,
 }
 
+/// A change to something other than cell content, rows/columns or a block's
+/// place: a sheet, a merge, a row height or column width, or a block's
+/// fields, description or permissions. Before is the fork, after is the
+/// version on show; a change undone within the branch is not reported.
+///
+/// One flat shape for every kind; `kind` says which fields are set.
+#[derive(Debug, Clone, Default, TS)]
+#[ts(file_name = "temp_prop_change.ts", rename_all = "camelCase")]
+pub struct TempPropChange {
+    pub kind: TempPropKind,
+    /// The sheet's tab position now; absent for a deleted sheet.
+    pub sheet_idx: Option<usize>,
+    /// Every step that touched it, ascending.
+    pub steps: Vec<usize>,
+    /// `sheetCreated` / `sheetRenamed`: the name now. `sheetDeleted` /
+    /// `sheetRenamed`: `fromText` is the name before. Block descriptions:
+    /// before and after.
+    pub from_text: Option<String>,
+    pub to_text: Option<String>,
+    /// The place: a merge's area, a block's area, the row (`rowHeight`) or
+    /// column (`colWidth`). Zero where there is none.
+    pub row: usize,
+    pub col: usize,
+    pub row_count: usize,
+    pub col_count: usize,
+    /// `rowHeight` in points, `colWidth` in characters. Absent means the
+    /// default.
+    pub from_size: Option<f64>,
+    pub to_size: Option<f64>,
+    pub block_id: Option<usize>,
+    /// The block's reference name, when it has one.
+    pub ref_name: Option<String>,
+    /// `blockFields`: the fields before and after, in schema order.
+    pub from_fields: Vec<TempFieldFacets>,
+    pub to_fields: Vec<TempFieldFacets>,
+    /// `blockPermissions`: the default policy and per-operation overrides,
+    /// before and after.
+    pub from_policy: Option<crate::edit_action::ModifyPolicy>,
+    pub to_policy: Option<crate::edit_action::ModifyPolicy>,
+    pub from_permissions: Option<crate::edit_action::BlockPermissions>,
+    pub to_permissions: Option<crate::edit_action::BlockPermissions>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_prop_kind.ts", rename_all = "camelCase")]
+pub enum TempPropKind {
+    #[default]
+    SheetCreated,
+    SheetDeleted,
+    SheetRenamed,
+    Merged,
+    Unmerged,
+    RowHeight,
+    ColWidth,
+    BlockFields,
+    BlockDescription,
+    BlockPermissions,
+}
+
+/// One field of a block as a reviewer compares it.
+#[derive(Debug, Clone, Default, PartialEq, TS)]
+#[ts(file_name = "temp_field_facets.ts", rename_all = "camelCase")]
+pub struct TempFieldFacets {
+    /// Stable across renames: matches a field before to itself after.
+    pub id: u32,
+    pub name: String,
+    /// Field type kind: `unspecified` | `string` | `number` | ...
+    pub kind: String,
+    pub required: bool,
+    pub unique: bool,
+    pub value_formula: Option<String>,
+    pub validation_formula: Option<String>,
+    pub default_value: Option<String>,
+    pub description: Option<String>,
+    /// `inherit` | `ownerOnly` | `anyone`.
+    pub write_policy: String,
+}
+
 /// One live step of the open temp branch, as the review list shows it. Steps
 /// are numbered from 0 in the order they were made; rolling back to keep `n`
 /// steps keeps indices `0..n`.
@@ -932,6 +1010,14 @@ pub struct TempStepInfo {
     pub blocks_created: usize,
     pub blocks_removed: usize,
     pub blocks_moved: usize,
+    /// Sheets this step created, deleted or renamed.
+    pub sheets_changed: usize,
+    /// Merges it made or split.
+    pub merges_changed: usize,
+    /// Row heights and column widths it set.
+    pub sizes_changed: usize,
+    /// Blocks whose fields, description or permissions it changed.
+    pub block_settings_changed: usize,
     /// Tab positions of the sheets this step changed cells on, ascending.
     pub sheet_idxs: Vec<usize>,
 }
@@ -948,6 +1034,8 @@ pub struct TempStatusDiff {
     pub lines: Vec<TempLineChange>,
     /// Blocks created, removed or moved, by sheet, then by place.
     pub blocks: Vec<TempBlockChange>,
+    /// Sheets, merges, sizes and block settings changed.
+    pub props: Vec<TempPropChange>,
     /// The step whose version is on show, when an earlier one is being
     /// viewed (read-only). `cells` and `lines` are then the changes from the
     /// fork up to and including that step: what that version changed in all.

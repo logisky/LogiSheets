@@ -20,6 +20,8 @@ import {globalStore} from '@/store'
 import styles from './temp-mode.module.scss'
 
 export interface TempModeBarProps {
+    /** Float over the grid's top right, for a view with no top bar. */
+    floating?: boolean
     /** Changed cells outside the visible part of the active sheet. */
     outOfView: number
     /** Select the previous (-1) or next (1) changed cell. */
@@ -31,6 +33,7 @@ export interface TempModeBarProps {
 }
 
 export const TempModeBar = observer(function TempModeBar({
+    floating = false,
     outOfView,
     onStep,
     onCommit,
@@ -46,11 +49,19 @@ export const TempModeBar = observer(function TempModeBar({
     const viewed = globalStore.tempViewedStep
 
     return (
-        <div className={styles.wrap} data-testid="temp-mode-bar">
+        <div
+            className={`${styles.wrap} ${floating ? styles.floating : ''}`}
+            data-testid="temp-mode-bar"
+        >
             <div className={styles.bar}>
                 <ScienceIcon fontSize="small" className={styles.icon} />
-                <span className={styles.label}>
-                    <b>{t('ui.tempMode.label')}</b> —{' '}
+                {/* Short, so it can sit in a corner: what the mode is for
+                    is its tooltip. */}
+                <span
+                    className={styles.label}
+                    title={String(t('ui.tempMode.body'))}
+                >
+                    <b>{t('ui.tempMode.label')}</b>
                     {viewed !== null ? (
                         // An earlier version on show: say so first, it is
                         // what the grid is showing.
@@ -58,18 +69,15 @@ export const TempModeBar = observer(function TempModeBar({
                             className={styles.viewing}
                             data-testid="temp-viewing"
                         >
+                            {' · '}
                             {t('ui.tempMode.viewing', {
                                 step: viewed + 1,
                                 count: steps,
                             })}
                         </span>
                     ) : (
-                        <>
-                            {t('ui.tempMode.body')}
-                            {steps > 0
-                                ? ` · ${t('ui.tempMode.steps', {count: steps})}`
-                                : null}
-                        </>
+                        steps > 0 &&
+                        ` · ${t('ui.tempMode.steps', {count: steps})}`
                     )}
                     {changes > 0
                         ? ` · ${t('ui.tempMode.changed', {count: changes})}`

@@ -1,5 +1,6 @@
 import {EngineCanvas} from '@/components/engine-canvas'
 import {useState, useEffect, useCallback} from 'react'
+import {createPortal} from 'react-dom'
 import {observer} from 'mobx-react-lite'
 import styles from './content.module.scss'
 import {EditBarComponent} from './edit-bar'
@@ -96,11 +97,13 @@ export const ContentComponent = observer(function ContentComponent({
     )
     useChangeNavigationKeys(stepChange)
 
-    // Temp mode is a mode, and a mode needs a visible way out. It floats over
-    // the grid — the cells it is about to keep or throw away — rather than
-    // over the edit bar, so it covers nothing you need while deciding.
-    const tempBar = (
+    // Temp mode is a mode, and a mode needs a visible way out. It sits in
+    // the top bar beside the document actions, covering no cells; where
+    // there is no top bar to hold it, it floats over the grid.
+    const slot = globalStore.tempBarSlot
+    const bar = (
         <TempModeBar
+            floating={!slot}
             outOfView={outOfView(grid, activeSheet)}
             onStep={stepChange}
             onCommit={() => void tempControls.commit()}
@@ -108,6 +111,7 @@ export const ContentComponent = observer(function ContentComponent({
             onViewLatest={() => void tempControls.view(null)}
         />
     )
+    const tempBar = slot ? createPortal(bar, slot) : bar
 
     return (
         <div className={styles.host} style={{position: 'relative'}}>

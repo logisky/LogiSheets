@@ -9,6 +9,7 @@ import type {
     TempBlockChange,
     TempCellChange,
     TempLineChange,
+    TempPropChange,
 } from 'logisheets-web'
 import {globalStore} from '@/store'
 import type {LineMark} from '@/components/temp-mode/review-model'
@@ -17,6 +18,13 @@ import {
     authorText,
     stepLabel,
 } from '@/components/temp-mode/step-text'
+import {
+    fieldDiff,
+    policyDiff,
+    policyName,
+    type FieldDiff,
+} from '@/components/temp-mode/prop-diff'
+import {propAddr, sizeText} from '@/components/temp-mode/prop-text'
 import {areaName, fromArea, LeftTop, lineAxis} from './geometry'
 import type {CardState} from './hover'
 import {valueToString} from './types'
@@ -28,6 +36,7 @@ export const ChangeCard = observer(function ChangeCard({
     change,
     line,
     block,
+    props,
     rect,
     hostWidth,
 }: CardState) {
@@ -59,6 +68,15 @@ export const ChangeCard = observer(function ChangeCard({
                     <StepLine idx={block.step} caused={false} />
                 </>
             )}
+            {props?.map((p, i) => (
+                <div key={i} className={styles['card-part']}>
+                    <PropCardBody prop={p} />
+                    <StepLine
+                        idx={p.steps[p.steps.length - 1]}
+                        caused={false}
+                    />
+                </div>
+            ))}
         </div>
     )
 })
@@ -146,6 +164,121 @@ function BlockCardBody({block}: {block: TempBlockChange}) {
                 </div>
             )}
         </>
+    )
+}
+
+/**
+ * A merge, a size or a block setting: what it was and what it is now.
+ */
+function PropCardBody({prop}: {prop: TempPropChange}) {
+    const {t} = useTranslation()
+    const head = (
+        <div className={styles['card-head']}>
+            <b>{propAddr(prop)}</b> ·{' '}
+            {t(`ui.tempMode.prop.${prop.kind}`, {from: prop.fromText ?? ''})}
+            {prop.refName ? ` · ${prop.refName}` : ''}
+        </div>
+    )
+    const beforeAfter = (before: string, after: string) => (
+        <div className={styles['card-values']}>
+            <span className={styles['card-key']}>
+                {t('ui.tempMode.card.before')}
+            </span>
+            <span className={styles['card-old']}>{before}</span>
+            <span className={styles['card-key']}>
+                {t('ui.tempMode.card.after')}
+            </span>
+            <span>{after}</span>
+        </div>
+    )
+    switch (prop.kind) {
+        case 'rowHeight':
+        case 'colWidth':
+            return (
+                <>
+                    {head}
+                    {beforeAfter(
+                        sizeText(prop.fromSize, t),
+                        sizeText(prop.toSize, t)
+                    )}
+                </>
+            )
+        case 'blockDescription': {
+            const text = (s?: string) =>
+                s ? s : String(t('ui.tempMode.prop.descriptionEmpty'))
+            return (
+                <>
+                    {head}
+                    {beforeAfter(text(prop.fromText), text(prop.toText))}
+                </>
+            )
+        }
+        case 'blockFields':
+            return (
+                <>
+                    {head}
+                    {fieldDiff(prop.fromFields, prop.toFields).map((d, i) => (
+                        <FieldLine key={i} d={d} />
+                    ))}
+                </>
+            )
+        case 'blockPermissions':
+            return (
+                <>
+                    {head}
+                    {policyDiff(prop).map((d) => (
+                        <div key={d.op} className={styles['card-label']}>
+                            {t(`ui.tempMode.prop.op.${d.op}`)}:{' '}
+                            <span className={styles['card-old']}>
+                                {t(
+                                    `ui.tempMode.prop.policy.${policyName(d.before)}`
+                                )}
+                            </span>{' '}
+                            →{' '}
+                            {t(
+                                `ui.tempMode.prop.policy.${policyName(d.after)}`
+                            )}
+                        </div>
+                    ))}
+                </>
+            )
+        default:
+            return head
+    }
+}
+
+/** One field's change, with each part of its declaration that moved. */
+function FieldLine({d}: {d: FieldDiff}) {
+    const {t} = useTranslation()
+    const show = (v: unknown) => {
+        if (v === true) return '✓'
+        if (v === false) return '✗'
+        if (v === undefined || v === null || v === '') return '—'
+        return String(v)
+    }
+    if (d.kind !== 'changed')
+        return (
+            <div className={styles['card-label']}>
+                {t(`ui.tempMode.prop.field.${d.kind}`, {name: d.name})}
+                {d.field.kind !== 'unspecified' ? ` (${d.field.kind})` : ''}
+            </div>
+        )
+    return (
+        <div className={styles['card-label']}>
+            {d.from !== undefined
+                ? t('ui.tempMode.prop.field.renamed', {
+                      from: d.from,
+                      name: d.name,
+                  })
+                : d.name}
+            {d.facets.map((f) => (
+                <div key={f.facet} className={styles['card-facet']}>
+                    {t(`ui.tempMode.prop.facet.${f.facet}`)}:{' '}
+                    <span className={styles['card-old']}>{show(f.before)}</span>{' '}
+                    → {show(f.after)}
+                </div>
+            ))}
+        </div>
     )
 }
 

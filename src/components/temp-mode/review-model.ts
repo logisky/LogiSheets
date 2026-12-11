@@ -8,6 +8,7 @@ import type {
     TempBlockChange,
     TempCellChange,
     TempLineChange,
+    TempPropChange,
 } from 'logisheets-web'
 
 /** Where a change sits: sheet, then row, then column. */
@@ -100,15 +101,26 @@ export function stepMadeLine(m: LineMark, step: number): boolean {
 
 /**
  * One stop in the review: a changed cell, a line mark (placed at its first
- * line, in column / row 0), or a block created, removed or moved (placed at
- * its top-left cell).
+ * line, in column / row 0), a block created, removed or moved (placed at its
+ * top-left cell), or another change (see `placeOfProp`).
  */
 export type ReviewPlace = CellPlace &
     (
-        | {cell: TempCellChange; line?: never; block?: never}
-        | {line: LineMark; cell?: never; block?: never}
-        | {block: TempBlockChange; cell?: never; line?: never}
+        | {cell: TempCellChange; line?: never; block?: never; prop?: never}
+        | {line: LineMark; cell?: never; block?: never; prop?: never}
+        | {block: TempBlockChange; cell?: never; line?: never; prop?: never}
+        | {prop: TempPropChange; cell?: never; line?: never; block?: never}
     )
+
+/**
+ * Where a sheet, merge, size or block-setting change is visited: a sheet at
+ * its first cell, a row's height at its first cell, a column's width at its
+ * top, a merge or block at its top-left. A deleted sheet has no place.
+ */
+export function placeOfProp(p: TempPropChange): CellPlace | null {
+    if (p.sheetIdx === undefined || p.sheetIdx === null) return null
+    return {sheetIdx: p.sheetIdx, row: p.row, col: p.col}
+}
 
 /**
  * Where a line mark is visited: its first line (for a gap, the line after),
@@ -126,11 +138,12 @@ export function placeOfLine(l: {
         : {sheetIdx: l.sheetIdx, row: across, col: l.start}
 }
 
-/** Cells, line marks and blocks together, in reading order. */
+/** Every change with a place, in reading order. */
 export function reviewPlaces(
     cells: readonly TempCellChange[],
     lines: readonly LineMark[],
-    blocks: readonly TempBlockChange[] = []
+    blocks: readonly TempBlockChange[] = [],
+    props: readonly TempPropChange[] = []
 ): ReviewPlace[] {
     const out: ReviewPlace[] = cells.map((cell) => ({
         sheetIdx: cell.sheetIdx,
@@ -146,6 +159,10 @@ export function reviewPlaces(
             col: block.col,
             block,
         })
+    for (const prop of props) {
+        const at = placeOfProp(prop)
+        if (at) out.push({...at, prop})
+    }
     return out.sort(comparePlaces)
 }
 
@@ -153,6 +170,7 @@ export function reviewPlaces(
 export function stepMadePlace(p: ReviewPlace, step: number): boolean {
     if (p.cell) return stepMadeChange(p.cell, step)
     if (p.line) return stepMadeLine(p.line, step)
+    if (p.prop) return p.prop.steps.includes(step)
     return p.block.step === step
 }
 
@@ -292,6 +310,11 @@ export type WhereItem =
       }
     | {kind: 'line'; place: CellPlace; line: LineMark}
     | {kind: 'block'; place: CellPlace; block: TempBlockChange}
+    | {kind: 'prop'; place: CellPlace; prop: TempPropChange}
+    /** One block's settings changes (fields, description, permissions). */
+    | {kind: 'settings'; place: CellPlace; props: TempPropChange[]}
+    /** A deleted sheet: nowhere left to go. */
+    | {kind: 'gone'; place?: never; prop: TempPropChange}
 
 /** Cells a step wrote at or below which they are listed one by one. */
 const LIST_CELLS = 3
@@ -306,14 +329,34 @@ const LIST_CELLS = 3
 export function stepWhere(
     places: readonly ReviewPlace[],
     step: number,
-    limit = 4
+    limit = 4,
+    gone: readonly TempPropChange[] = []
 ): {items: WhereItem[]; more: number} {
     const written: ReviewPlace[] = []
     const items: WhereItem[] = []
+    // Deleted sheets lead: they have no place to sort by.
+    const lead: WhereItem[] = gone
+        .filter((p) => p.steps.includes(step))
+        .map((prop) => ({kind: 'gone', prop}))
     for (const p of places) {
         if (!stepMadePlace(p, step)) continue
         const at = {sheetIdx: p.sheetIdx, row: p.row, col: p.col}
         if (p.line) items.push({kind: 'line', place: at, line: p.line})
+        else if (
+            p.prop &&
+            p.prop.blockId !== undefined &&
+            p.prop.blockId !== null
+        ) {
+            // A block's settings are one line, however many changed.
+            const same = items.find(
+                (i) =>
+                    i.kind === 'settings' &&
+                    i.place.sheetIdx === at.sheetIdx &&
+                    i.props[0].blockId === p.prop!.blockId
+            )
+            if (same && same.kind === 'settings') same.props.push(p.prop)
+            else items.push({kind: 'settings', place: at, props: [p.prop]})
+        } else if (p.prop) items.push({kind: 'prop', place: at, prop: p.prop})
         else if (p.block) items.push({kind: 'block', place: at, block: p.block})
         else if (p.cell.kind === 'written' || p.cell.kind === 'cleared')
             written.push(p)
@@ -341,10 +384,11 @@ export function stepWhere(
             items.push(one ? cellItem(one) : g)
         }
     }
-    items.sort((a, b) => comparePlaces(a.place, b.place))
+    items.sort((a, b) => comparePlaces(a.place!, b.place!))
+    const all = [...lead, ...items]
     return {
-        items: items.slice(0, limit),
-        more: Math.max(0, items.length - limit),
+        items: all.slice(0, limit),
+        more: Math.max(0, all.length - limit),
     }
 }
 

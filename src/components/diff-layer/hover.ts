@@ -6,7 +6,11 @@
 
 import {useEffect, useState} from 'react'
 import type {Grid} from 'logisheets-engine'
-import type {TempBlockChange, TempCellChange} from 'logisheets-web'
+import type {
+    TempBlockChange,
+    TempCellChange,
+    TempPropChange,
+} from 'logisheets-web'
 import {globalStore} from '@/store'
 import type {LineMark} from '@/components/temp-mode/review-model'
 import {hitTest, type HitTarget, type Rect} from './geometry'
@@ -62,6 +66,7 @@ export function useHoverCard(
     changes: readonly TempCellChange[],
     lines: readonly LineMark[],
     blocks: readonly TempBlockChange[],
+    props: readonly TempPropChange[],
     tags: TagTargets,
     hostWin: Window
 ): CardState | null {
@@ -74,7 +79,10 @@ export function useHoverCard(
         setCard(null)
         if (
             !grid ||
-            (changes.length === 0 && lines.length === 0 && blocks.length === 0)
+            (changes.length === 0 &&
+                lines.length === 0 &&
+                blocks.length === 0 &&
+                props.length === 0)
         )
             return
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -114,12 +122,13 @@ export function useHoverCard(
                         box,
                         tags
                     )) ||
-                hitTest(grid, x, y, host, {changes, lines, blocks})
+                hitTest(grid, x, y, host, {changes, lines, blocks, props})
             if (!hit) {
                 release()
                 return
             }
-            const target = hit.change ?? hit.line ?? hit.block
+            // A prop hit is a fresh array each move: compare what it holds.
+            const target = hit.change ?? hit.line ?? hit.block ?? hit.props?.[0]
             if (target === pending) return
             clear()
             pending = target
@@ -134,7 +143,9 @@ export function useHoverCard(
                 ? found.change.step
                 : found.line
                   ? found.line.parts[0].step
-                  : found.block!.step
+                  : found.block
+                    ? found.block.step
+                    : Math.max(...found.props!.flatMap((p) => p.steps))
             timer = setTimeout(() => {
                 setCard(found)
                 globalStore.setPointedTempStep(step)
@@ -148,7 +159,7 @@ export function useHoverCard(
             if (owned) globalStore.setPointedTempStep(null)
             doc.removeEventListener('mousemove', onMove)
         }
-    }, [rootRef, grid, changes, lines, blocks, tags, hostWin])
+    }, [rootRef, grid, changes, lines, blocks, props, tags, hostWin])
 
     return card
 }

@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {
+    TempPropChange,
     TempBlockChange,
     TempCellChange,
     TempLineChange,
@@ -360,5 +361,33 @@ describe('stepWhere', () => {
         )
         expect(items.map((i) => i.kind)).toEqual(['cell', 'cell', 'cell'])
         expect(more).toBe(1)
+    })
+
+    it('lists sheet, merge and block-setting changes, deleted sheets first', () => {
+        const prop = (more: Partial<TempPropChange>) =>
+            ({
+                kind: 'merged',
+                sheetIdx: 0,
+                steps: [0],
+                row: 0,
+                col: 0,
+                rowCount: 1,
+                colCount: 1,
+                fromFields: [],
+                toFields: [],
+                ...more,
+            }) as TempPropChange
+        const merge = prop({row: 4, col: 1, rowCount: 2, colCount: 2})
+        const gone = prop({kind: 'sheetDeleted', sheetIdx: undefined})
+        const other = prop({kind: 'rowHeight', row: 9, steps: [1]})
+        const places = reviewPlaces([], [], [], [merge, gone, other])
+        // The deleted sheet has no place to visit.
+        expect(places.map((p) => p.prop)).toEqual([merge, other])
+        const {items} = stepWhere(places, 0, 4, [gone])
+        expect(items.map((i) => i.kind)).toEqual(['gone', 'prop'])
+        expect(items[1]).toMatchObject({
+            place: {sheetIdx: 0, row: 4, col: 1},
+            prop: merge,
+        })
     })
 })

@@ -46,6 +46,18 @@ $btn: 28px;
   flex: 1;
 }
 
+// Holds the temp-mode bar while the mode is on; empty and zero-wide otherwise.
+.tempBarSlot {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 8px;
+
+  &:empty {
+    display: none;
+  }
+}
+
 /* ---------------------------------------------------------------- row 1 */
 
 /* Identity, the File menu and the tab strip on one line. Three rows was the

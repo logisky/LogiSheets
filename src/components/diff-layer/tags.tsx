@@ -7,37 +7,112 @@
 
 import {useTranslation} from 'react-i18next'
 import type {Grid} from 'logisheets-engine'
-import type {TempBlockChange} from 'logisheets-web'
+import type {TempBlockChange, TempPropChange} from 'logisheets-web'
 import {stepMadeLine, type LineMark} from '@/components/temp-mode/review-model'
-import {areaBox, blockTagPlace, lineAxis, lineRect, tagPlace} from './geometry'
+import {settingsText} from '@/components/temp-mode/prop-text'
+import {
+    areaBox,
+    blockSettingsTagPlace,
+    blockTagPlace,
+    lineAxis,
+    lineRect,
+    tagPlace,
+} from './geometry'
 import {FADED} from './paint'
 import styles from './diff-layer.module.scss'
 
 /** The attribute a tag's key is in. */
 export const TAG_ATTR = 'data-diff-tag'
 
+type TagTarget =
+    | {line: LineMark; block?: never; props?: never}
+    | {block: TempBlockChange; line?: never; props?: never}
+    | {props: readonly TempPropChange[]; line?: never; block?: never}
+
 /** What each tag names, by its key. */
-export type TagTargets = ReadonlyMap<
-    string,
-    {line: LineMark; block?: never} | {block: TempBlockChange; line?: never}
->
+export type TagTargets = ReadonlyMap<string, TagTarget>
 
 const seamKey = (l: LineMark) =>
     `line:${l.blockId ?? '-'}:${l.isRow}:${l.start}`
 const blockKey = (b: TempBlockChange) => `block:${b.kind}:${b.blockId}`
+const settingsKey = (blockId: number) => `settings:${blockId}`
+
+/** A block's settings changes together, one tag per block, in order. */
+export function blockSettings(
+    props: readonly TempPropChange[]
+): readonly (readonly TempPropChange[])[] {
+    const by = new Map<number, TempPropChange[]>()
+    for (const p of props) {
+        if (p.blockId === undefined || p.blockId === null) continue
+        const list = by.get(p.blockId)
+        if (list) list.push(p)
+        else by.set(p.blockId, [p])
+    }
+    return [...by.values()]
+}
 
 export function tagTargets(
     lines: readonly LineMark[],
-    blocks: readonly TempBlockChange[]
+    blocks: readonly TempBlockChange[],
+    settings: readonly (readonly TempPropChange[])[] = []
 ): TagTargets {
-    const out = new Map<
-        string,
-        {line: LineMark; block?: never} | {block: TempBlockChange; line?: never}
-    >()
+    const out = new Map<string, TagTarget>()
     for (const l of lines)
         if (l.kind === 'removed') out.set(seamKey(l), {line: l})
     for (const b of blocks) out.set(blockKey(b), {block: b})
+    for (const s of settings) out.set(settingsKey(s[0].blockId!), {props: s})
     return out
+}
+
+/**
+ * The words on each block whose settings changed, on its top edge:
+ * "Changed: fields (v→qty), description".
+ */
+export function SettingsTags({
+    grid,
+    settings,
+    blocks,
+    focus,
+}: {
+    grid: Grid
+    settings: readonly (readonly TempPropChange[])[]
+    /** The block changes, whose tags sit where these would. */
+    blocks: readonly TempBlockChange[]
+    focus: number | null
+}) {
+    const {t} = useTranslation()
+    return (
+        <>
+            {settings.map((s) => {
+                const box = areaBox(grid, s[0])
+                if (!box) return null
+                const taken = blocks.some(
+                    (b) => b.kind !== 'removed' && b.blockId === s[0].blockId
+                )
+                if (!(taken ? box.sides.bottom : box.sides.top)) return null
+                const at = blockSettingsTagPlace(box.r, taken)
+                const faded =
+                    focus !== null && !s.some((p) => p.steps.includes(focus))
+                const key = settingsKey(s[0].blockId!)
+                return (
+                    <span
+                        key={key}
+                        {...{[TAG_ATTR]: key}}
+                        className={`${styles['block-tag']} ${styles['block-tag-settings']}`}
+                        style={{
+                            left: at.x,
+                            top: at.y,
+                            opacity: faded ? FADED : 1,
+                        }}
+                        data-testid="temp-settings-tag"
+                    >
+                        {settingsText(s, t)}
+                        {s[0].refName ? ` · ${s[0].refName}` : ''}
+                    </span>
+                )
+            })}
+        </>
+    )
 }
 
 /**

@@ -1956,7 +1956,15 @@
                 "blocksRemoved_one": "−{{count}} block",
                 "blocksRemoved_other": "−{{count}} blocks",
                 "blocksMoved_one": "{{count}} block moved",
-                "blocksMoved_other": "{{count}} blocks moved"
+                "blocksMoved_other": "{{count}} blocks moved",
+                "sheets_one": "{{count}} sheet",
+                "sheets_other": "{{count}} sheets",
+                "merges_one": "{{count}} merge",
+                "merges_other": "{{count}} merges",
+                "sizes_one": "{{count}} size",
+                "sizes_other": "{{count}} sizes",
+                "blockSettings_one": "{{count}} block's settings",
+                "blockSettings_other": "{{count}} blocks' settings"
             },
             "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
             "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
@@ -2058,6 +2066,58 @@
                 "more_other": "+{{count}} more",
                 "cells_one": "{{count}} cell written",
                 "cells_other": "{{count}} cells written"
+            },
+            "prop": {
+                "sheetCreated": "New sheet",
+                "sheetDeleted": "Sheet deleted",
+                "sheetRenamed": "Renamed from {{from}}",
+                "merged": "Merged",
+                "unmerged": "Unmerged",
+                "rowHeight": "Height",
+                "colWidth": "Width",
+                "sizeDefault": "default",
+                "blockFields": "Fields changed",
+                "blockDescription": "Description changed",
+                "blockPermissions": "Permissions changed",
+                "descriptionEmpty": "(none)",
+                "field": {
+                    "added": "Added {{name}}",
+                    "removed": "Removed {{name}}",
+                    "renamed": "{{from}} renamed to {{name}}"
+                },
+                "facet": {
+                    "kind": "type",
+                    "required": "required",
+                    "unique": "unique",
+                    "valueFormula": "formula",
+                    "validationFormula": "validation",
+                    "defaultValue": "default value",
+                    "description": "description",
+                    "writePolicy": "who may write"
+                },
+                "op": {
+                    "default": "Default",
+                    "insertDeleteLines": "Insert/delete lines",
+                    "removeBlock": "Delete block",
+                    "modifySchema": "Change fields",
+                    "cellInput": "Edit cells",
+                    "sortByField": "Sort",
+                    "modifyDescription": "Edit description",
+                    "overrideValidation": "Override validation"
+                },
+                "policy": {
+                    "inherit": "default",
+                    "all": "anyone",
+                    "ownerOnly": "owner only",
+                    "ownerAndUser": "owner and user"
+                },
+                "tag": {
+                    "changed": "Changed: {{what}}",
+                    "blockFields": "fields",
+                    "blockDescription": "description",
+                    "blockPermissions": "permissions",
+                    "sep": ", "
+                }
             }
         },
         "nameManager": {
