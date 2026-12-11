@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use logisheets_base::{
-    Addr, BlockId, BlockRange, CellId, ColId, CubeId, NormalRange, Range, RangeId, RowId, SheetId,
+    Addr, BlockId, BlockRange, CellId, CubeId, NormalRange, Range, RangeId, SheetId,
     errors::BasicError,
 };
 
@@ -55,10 +55,10 @@ pub struct Executor<'a> {
     pub style_updated: HashSet<(SheetId, CellId)>,
     pub dirty_vertices: HashSet<Vertex>,
 
-    pub row_inserted: Vec<(SheetId, RowId)>,
-    pub row_removed: Vec<(SheetId, RowId)>,
-    pub col_inserted: Vec<(SheetId, ColId)>,
-    pub col_removed: Vec<(SheetId, ColId)>,
+    /// Lines and blocks the payloads inserted, removed, created or moved.
+    pub changes: crate::navigator::NavChanges,
+    /// Sheets, merges, sizes and block settings the payloads touched.
+    pub props: Vec<super::step_props::PropKey>,
 
     pub sheet_updated: bool,
     pub cell_updated: bool, // todo: updated celll
@@ -140,7 +140,12 @@ impl<'a> Executor<'a> {
                 }
             }
         }
-        self.execute_payload(payload.clone())
+        let touched = super::step_props::touched_before(&self.status, payload);
+        let mut result = self.execute_payload(payload.clone())?;
+        result.props.extend(touched);
+        let created = super::step_props::touched_after(&result.status, payload);
+        result.props.extend(created);
+        Ok(result)
     }
 
     fn execute_payload(self, payload: EditPayload) -> Result<Self, Error> {
@@ -281,6 +286,9 @@ impl<'a> Executor<'a> {
         result
             .updated_cells
             .extend(container_executor.value_changed);
+        result
+            .style_updated
+            .extend(container_executor.style_changed);
 
         let (exclusive, exclusive_updated) = result.execute_exclusive(payload.clone())?;
         result.status.exclusive_manager = exclusive.manager;
@@ -341,10 +349,7 @@ impl<'a> Executor<'a> {
         }
 
         result.status.navigator = nav_executor.nav;
-        result.row_inserted.extend(nav_executor.row_inserted);
-        result.row_removed.extend(nav_executor.row_removed);
-        result.col_inserted.extend(nav_executor.col_inserted);
-        result.col_removed.extend(nav_executor.col_removed);
+        result.changes.append(nav_executor.changes);
         result.status.range_manager = range_executor.manager;
         result.status.cube_manager = cube_executor.manager;
 
@@ -464,10 +469,8 @@ impl<'a> Executor<'a> {
             sid_assigner: result.sid_assigner,
             checkpoint_manager: result.checkpoint_manager,
             style_updated: result.style_updated,
-            row_inserted: result.row_inserted,
-            row_removed: result.row_removed,
-            col_inserted: result.col_inserted,
-            col_removed: result.col_removed,
+            changes: result.changes,
+            props: result.props,
             header_updated,
         })
     }
@@ -490,10 +493,8 @@ impl<'a> Executor<'a> {
             dirty_vertices,
             sheet_updated,
             cell_updated,
-            row_inserted,
-            row_removed,
-            col_inserted,
-            col_removed,
+            changes,
+            props,
             header_updated,
         } = self;
 
@@ -581,10 +582,8 @@ impl<'a> Executor<'a> {
             dirty_vertices: HashSet::new(),
             sheet_updated,
             cell_updated,
-            row_inserted,
-            row_removed,
-            col_inserted,
-            col_removed,
+            changes,
+            props,
             header_updated,
         })
     }

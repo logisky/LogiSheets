@@ -302,7 +302,11 @@ export function CanvasContextMenu({
 
     const doTxn = useCallback(
         (payloads: Payload[]) => {
-            const tx: Transaction = {payloads, undoable: true, temp: false}
+            const tx: Transaction = {
+                payloads,
+                undoable: true,
+                temp: globalStore.isTempMode,
+            }
             return dataSvc.handleTransaction(tx)
         },
         [dataSvc]

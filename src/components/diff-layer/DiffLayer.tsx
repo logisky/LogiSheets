@@ -1,291 +1,216 @@
 /**
- * DiffLayer - Visual overlay for uncommitted temp transaction changes
+ * DiffLayer — marks what the open review changed, on the grid.
  *
- * Renders colored overlays on top of the spreadsheet canvas to highlight
- * cells, rows, and columns that have been modified by a temp transaction
- * but not yet committed.
+ * One canvas over the engine's, painted with `mix-blend-mode: multiply` so
+ * a tint darkens the cell beneath it instead of covering its text. Four
+ * marks, one per kind of change (see `TempChangeKind`):
  *
- * Color coding:
- *   - Yellow: cell value/formula changed
- *   - Green:  cell/row/column inserted
- *   - Red:    cell/row/column removed
+ *   - written:      amber fill; touching cells merge into one region with a
+ *                   single hairline round the outside and none inside.
+ *   - cleared:      the same fill, plus the old value in grey, struck through,
+ *                   so an emptied cell does not look untouched.
+ *   - recalculated: no fill, a small amber corner at the bottom right (Excel
+ *                   puts comments top right; this keeps clear of them).
+ *   - styleOnly:    a dashed hairline only.
+ *
+ * Rows and columns get two more, kept off the cells so they cover no data:
+ *
+ *   - inserted:     the run's row numbers / column letters tinted amber.
+ *   - removed:      a red seam where the run was, across headers and grid,
+ *                   with a small "N rows deleted" tag on it. The engine
+ *                   places a gap after the nearest line before it that still
+ *                   exists, so it does not drift as lines shift; removals
+ *                   that meet at one gap are one seam (see `LineMark`).
+ *
+ * Blocks the branch created, removed or moved get an outline of their own,
+ * with a tag on its top edge naming what happened:
+ *
+ *   - created:      a dashed amber outline round the block.
+ *   - moved:        the same where it is now, and a grey dashed outline
+ *                   where it was.
+ *   - removed:      a dashed red outline, faintly tinted, where it was.
+ *
+ * Other changes on the sheet:
+ *
+ *   - merged:       amber dashes round the merged area; split: red dashes
+ *                   round where the merge was.
+ *   - row height / column width: an amber bar on the header's moving edge.
+ *   - block fields, description, permissions: a tag at the right end of
+ *                   the block's top edge naming what changed.
+ *
+ * While a step is singled out in the review panel, every other step's marks
+ * fade. Hovering a mark opens a card with before/after, the formula and the
+ * step that made it. The layer never takes a pointer event: hover is a
+ * document-level hit test, so clicks and drags reach the grid untouched.
  */
 
-import {FC, useMemo, useRef, useState, useEffect} from 'react'
+import {FC, useEffect, useMemo, useRef, useState} from 'react'
+import {observer} from 'mobx-react-lite'
 import type {Grid} from 'logisheets-engine'
+import {globalStore} from '@/store'
+import {useHostWindow} from '@/ui/popout-window'
+import {paintAll, prepare} from './paint'
+import {isBlockProp, isSheetProp} from '@/components/temp-mode/prop-text'
 import {
-    xForColStart,
-    xForColEnd,
-    yForRowStart,
-    yForRowEnd,
-} from 'logisheets-engine'
-import {DiffState, DIFF_COLORS, CellDiff, RowDiff, ColDiff} from './types'
+    BlockTags,
+    blockSettings,
+    SeamTags,
+    SettingsTags,
+    tagTargets,
+} from './tags'
+import {useHoverCard} from './hover'
+import {ChangeCard} from './cards'
 import styles from './diff-layer.module.scss'
 
-/** Matches LeftTop in EngineCanvas */
-const LeftTop = {width: 32, height: 24}
-
 export interface DiffLayerProps {
-    /** The diff state describing all changes */
-    diffState: DiffState
-    /** Current visible grid for positioning overlays */
     grid: Grid | null
+    sheetIdx: number
 }
 
-interface OverlayRect {
-    x: number
-    y: number
-    width: number
-    height: number
-    bgColor: string
-    borderColor: string
-    label?: string
-    key: string
-}
-
-/**
- * Compute overlay rectangles for cell diffs.
- */
-function computeCellOverlays(
-    cells: readonly CellDiff[],
-    grid: Grid
-): OverlayRect[] {
-    const rects: OverlayRect[] = []
-    const firstRow = grid.rows[0]?.idx ?? 0
-    const lastRow = grid.rows[grid.rows.length - 1]?.idx ?? firstRow
-    const firstCol = grid.columns[0]?.idx ?? 0
-    const lastCol = grid.columns[grid.columns.length - 1]?.idx ?? firstCol
-
-    for (const cell of cells) {
-        // Only show cells within the visible range
-        if (
-            cell.row < firstRow ||
-            cell.row > lastRow ||
-            cell.col < firstCol ||
-            cell.col > lastCol
-        ) {
-            continue
-        }
-
-        const x = LeftTop.width + xForColStart(cell.col, grid)
-        const y = LeftTop.height + yForRowStart(cell.row, grid)
-        const x2 = LeftTop.width + xForColEnd(cell.col, grid)
-        const y2 = LeftTop.height + yForRowEnd(cell.row, grid)
-
-        let bgColor: string
-        let borderColor: string
-        // Tooltip-only: the canvas already paints the *new* value. The
-        // overlay shows trend via color and surfaces the *old* value on
-        // hover via the host element's `title` attribute.
-        let label: string | undefined
-
-        switch (cell.type) {
-            case 'valueChanged':
-            case 'styleChanged':
-                bgColor = DIFF_COLORS.changed
-                borderColor = DIFF_COLORS.changedBorder
-                label = cell.oldValue
-                break
-            case 'added':
-                bgColor = DIFF_COLORS.inserted
-                borderColor = DIFF_COLORS.insertedBorder
-                // No prior value to surface on hover.
-                break
-            case 'removed':
-                bgColor = DIFF_COLORS.removed
-                borderColor = DIFF_COLORS.removedBorder
-                label = cell.oldValue
-                break
-            default:
-                bgColor = DIFF_COLORS.changed
-                borderColor = DIFF_COLORS.changedBorder
-        }
-
-        rects.push({
-            x,
-            y,
-            width: Math.max(0, x2 - x),
-            height: Math.max(0, y2 - y),
-            bgColor,
-            borderColor,
-            label,
-            key: `cell-${cell.row}-${cell.col}`,
-        })
-    }
-
-    return rects
-}
-
-/**
- * Compute overlay rectangles for row diffs (full-width bands).
- */
-function computeRowOverlays(
-    rows: readonly RowDiff[],
-    grid: Grid
-): OverlayRect[] {
-    const rects: OverlayRect[] = []
-    const firstRow = grid.rows[0]?.idx ?? 0
-    const lastRow = grid.rows[grid.rows.length - 1]?.idx ?? firstRow
-    const firstCol = grid.columns[0]?.idx ?? 0
-    const lastCol = grid.columns[grid.columns.length - 1]?.idx ?? firstCol
-
-    const totalWidth =
-        LeftTop.width + xForColEnd(lastCol, grid) - xForColStart(firstCol, grid)
-
-    for (const row of rows) {
-        if (row.idx < firstRow || row.idx > lastRow) continue
-
-        const y = LeftTop.height + yForRowStart(row.idx, grid)
-        const y2 = LeftTop.height + yForRowEnd(row.idx, grid)
-
-        const isInserted = row.type === 'inserted'
-        rects.push({
-            x: 0,
-            y,
-            width: totalWidth,
-            height: Math.max(0, y2 - y),
-            bgColor: isInserted ? DIFF_COLORS.inserted : DIFF_COLORS.removed,
-            borderColor: isInserted
-                ? DIFF_COLORS.insertedBorder
-                : DIFF_COLORS.removedBorder,
-            key: `row-${row.idx}-${row.type}`,
-        })
-    }
-
-    return rects
-}
-
-/**
- * Compute overlay rectangles for column diffs (full-height bands).
- */
-function computeColOverlays(
-    cols: readonly ColDiff[],
-    grid: Grid
-): OverlayRect[] {
-    const rects: OverlayRect[] = []
-    const firstRow = grid.rows[0]?.idx ?? 0
-    const lastRow = grid.rows[grid.rows.length - 1]?.idx ?? firstRow
-    const firstCol = grid.columns[0]?.idx ?? 0
-    const lastCol = grid.columns[grid.columns.length - 1]?.idx ?? firstCol
-
-    const totalHeight =
-        LeftTop.height +
-        yForRowEnd(lastRow, grid) -
-        yForRowStart(firstRow, grid)
-
-    for (const col of cols) {
-        if (col.idx < firstCol || col.idx > lastCol) continue
-
-        const x = LeftTop.width + xForColStart(col.idx, grid)
-        const x2 = LeftTop.width + xForColEnd(col.idx, grid)
-
-        const isInserted = col.type === 'inserted'
-        rects.push({
-            x,
-            y: 0,
-            width: Math.max(0, x2 - x),
-            height: totalHeight,
-            bgColor: isInserted ? DIFF_COLORS.inserted : DIFF_COLORS.removed,
-            borderColor: isInserted
-                ? DIFF_COLORS.insertedBorder
-                : DIFF_COLORS.removedBorder,
-            key: `col-${col.idx}-${col.type}`,
-        })
-    }
-
-    return rects
-}
-
-interface TooltipState {
-    value: string
-    x: number
-    y: number
-}
-
-export const DiffLayer: FC<DiffLayerProps> = ({diffState, grid}) => {
+export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
+    grid,
+    sheetIdx,
+}) {
+    const hostWin = useHostWindow()
     const rootRef = useRef<HTMLDivElement>(null)
-    const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+    const cellsCanvasRef = useRef<HTMLCanvasElement>(null)
+    const headersCanvasRef = useRef<HTMLCanvasElement>(null)
+    const [size, setSize] = useState({w: 0, h: 0})
 
-    const overlays = useMemo(() => {
-        if (!diffState.active || !grid) return []
-
-        const cellOverlays = computeCellOverlays(diffState.cells, grid)
-        const rowOverlays = computeRowOverlays(diffState.rows, grid)
-        const colOverlays = computeColOverlays(diffState.cols, grid)
-
-        // Render order: columns (back), rows, cells (front)
-        return [...colOverlays, ...rowOverlays, ...cellOverlays]
-    }, [diffState, grid])
-
-    // Hit-test the cursor against overlay rects in pure JS so the layer
-    // itself can stay `pointer-events: none` — every event (click, drag,
-    // wheel) reaches the canvas untouched. Only rects with a `label`
-    // (prior value worth surfacing) produce a tooltip.
-    useEffect(() => {
-        if (!diffState.active || overlays.length === 0) {
-            setTooltip(null)
-            return
-        }
-        const onMove = (e: MouseEvent) => {
-            const root = rootRef.current
-            if (!root) return
-            const r = root.getBoundingClientRect()
-            const cx = e.clientX - r.left
-            const cy = e.clientY - r.top
-            // Iterate front-to-back: cells were appended last, so a later
-            // entry hit-tests over an earlier (row/col) band correctly.
-            let hit: OverlayRect | undefined
-            for (let i = overlays.length - 1; i >= 0; i -= 1) {
-                const o = overlays[i]
-                if (!o.label) continue
-                if (
-                    cx >= o.x &&
-                    cx < o.x + o.width &&
-                    cy >= o.y &&
-                    cy < o.y + o.height
-                ) {
-                    hit = o
-                    break
-                }
-            }
-            if (hit) {
-                setTooltip({value: hit.label!, x: cx, y: cy})
-            } else {
-                setTooltip(null)
-            }
-        }
-        document.addEventListener('mousemove', onMove)
-        return () => document.removeEventListener('mousemove', onMove)
-    }, [overlays, diffState.active])
-
-    if (!diffState.active || overlays.length === 0) return null
-
-    return (
-        <div ref={rootRef} className={styles['diff-root']}>
-            {overlays.map((overlay) => (
-                <div
-                    key={overlay.key}
-                    className={styles['diff-overlay']}
-                    style={{
-                        left: overlay.x,
-                        top: overlay.y,
-                        width: overlay.width,
-                        height: overlay.height,
-                        backgroundColor: overlay.bgColor,
-                        borderColor: overlay.borderColor,
-                    }}
-                />
-            ))}
-            {tooltip && (
-                <div
-                    className={styles['diff-tooltip']}
-                    style={{left: tooltip.x + 12, top: tooltip.y + 16}}
-                >
-                    {tooltip.value}
-                </div>
-            )}
-        </div>
+    const show = globalStore.isTempMode && globalStore.showTempChanges
+    const all = globalStore.tempChanges
+    const allLines = globalStore.tempLineMarks
+    const allBlocks = globalStore.tempBlocks
+    const changes = useMemo(
+        () => (show ? all.filter((c) => c.sheetIdx === sheetIdx) : []),
+        [show, all, sheetIdx]
     )
-}
+    const lines = useMemo(
+        () => (show ? allLines.filter((l) => l.sheetIdx === sheetIdx) : []),
+        [show, allLines, sheetIdx]
+    )
+    const blocks = useMemo(
+        () => (show ? allBlocks.filter((b) => b.sheetIdx === sheetIdx) : []),
+        [show, allBlocks, sheetIdx]
+    )
+    const allProps = globalStore.tempProps
+    // What sits on this sheet: merges, sizes, block settings. A sheet's own
+    // changes are its tab's business, not the grid's.
+    const props = useMemo(
+        () =>
+            show
+                ? allProps.filter(
+                      (p) => p.sheetIdx === sheetIdx && !isSheetProp(p)
+                  )
+                : [],
+        [show, allProps, sheetIdx]
+    )
+    const settings = useMemo(
+        () => blockSettings(props.filter(isBlockProp)),
+        [props]
+    )
+    const focus = globalStore.focusedTempStep
+
+    useEffect(() => {
+        const root = rootRef.current
+        if (!root) return
+        const measure = () =>
+            setSize((prev) =>
+                prev.w === root.clientWidth && prev.h === root.clientHeight
+                    ? prev
+                    : {w: root.clientWidth, h: root.clientHeight}
+            )
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(root)
+        return () => observer.disconnect()
+    }, [])
+
+    useEffect(() => {
+        const cells = prepare(cellsCanvasRef.current, size, hostWin)
+        const headers = prepare(headersCanvasRef.current, size, hostWin)
+        if (!cells || !headers) return
+        if (
+            !grid ||
+            (changes.length === 0 &&
+                lines.length === 0 &&
+                blocks.length === 0 &&
+                props.length === 0)
+        )
+            return
+        paintAll(
+            cells,
+            headers,
+            grid,
+            {changes, lines, blocks, props},
+            focus,
+            size
+        )
+    }, [grid, changes, lines, blocks, props, focus, size, hostWin])
+
+    const tags = useMemo(
+        () => tagTargets(lines, blocks, settings),
+        [lines, blocks, settings]
+    )
+    const card = useHoverCard(
+        rootRef,
+        grid,
+        changes,
+        lines,
+        blocks,
+        props,
+        tags,
+        hostWin
+    )
+
+    // The card is a sibling, not a child: the root multiplies onto the grid,
+    // and a card inside it would let the cells show through. The headers are
+    // DOM strips stacked above the grid canvas, so their marks need a layer
+    // of their own above them; the cell marks stay below charts.
+    //
+    // The canvases exist only while there is something to paint. They come
+    // before the grid's own canvas in the DOM (the stacking above depends on
+    // it), so anything that finds the grid as "the first canvas" — tests,
+    // and code measuring where the grid is — would find one of these
+    // instead, offset by the headers. `data-overlay` marks them for the
+    // lookups that run while they are up.
+    return (
+        <>
+            <div ref={rootRef} className={styles['diff-root']}>
+                {show && (
+                    <canvas
+                        ref={cellsCanvasRef}
+                        data-overlay=""
+                        className={styles['diff-canvas']}
+                        style={{width: size.w, height: size.h}}
+                    />
+                )}
+            </div>
+            <div className={`${styles['diff-root']} ${styles['diff-headers']}`}>
+                {show && (
+                    <canvas
+                        ref={headersCanvasRef}
+                        data-overlay=""
+                        className={styles['diff-canvas']}
+                        style={{width: size.w, height: size.h}}
+                    />
+                )}
+            </div>
+            {grid && (
+                <SeamTags grid={grid} lines={lines} focus={focus} host={size} />
+            )}
+            {grid && <BlockTags grid={grid} blocks={blocks} focus={focus} />}
+            {grid && (
+                <SettingsTags
+                    grid={grid}
+                    settings={settings}
+                    blocks={blocks}
+                    focus={focus}
+                />
+            )}
+            {card && <ChangeCard {...card} />}
+        </>
+    )
+})
 
 export default DiffLayer

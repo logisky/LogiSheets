@@ -1,25 +1,31 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{cell_positioner::CellPositioner, worksheet::Worksheet};
 use crate::{
     CellInfo, Controller,
     controller::{
-        FormulaFormat,
+        FormulaFormat, LineEventKind, StepMeta, TempStatus,
+        cell_input::{CellInput, cell_input, input_changed, read_display_value},
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
-            ShadowCellInfo, SheetInfo, TempCellChange, TempStatusDiff, Value as DisplayValue,
+            ShadowCellInfo, SheetInfo, TempBlockChange, TempBlockChangeKind, TempCellChange,
+            TempCellWrite, TempChangeKind, TempLineChange, TempLineChangeKind, TempPropChange,
+            TempPropKind, TempStatusDiff, TempStepInfo, Value as DisplayValue,
         },
+        positions_of,
         status::Status,
+        step_props::PropKey,
     },
     edit_action::{ActionEffect, PayloadsAction, SheetCellId, StatusCode},
     lock::{Locked, locked_write, new_locked},
+    navigator::BlockEventKind,
 };
 use crate::{
     edit_action::{EditAction, EphemeralCellInput},
     errors::{Error, Result},
 };
 use logisheets_base::{
-    BlockCellId, BlockId, CellId, ColId, FuncId, RowId, SheetId, TextId,
+    BlockCellId, BlockId, CellId, ColId, FuncId, NormalCellId, RowId, SheetId, TextId,
     async_func::{AsyncCalcResult, Task},
     errors::BasicError,
 };
@@ -109,10 +115,9 @@ impl Workbook {
         let had_dv = !self.controller.status.data_validation_manager.is_empty();
         let effect = self.controller.handle_action_amend(action, temp);
         self.invalidate_positioners();
-        if !temp {
-            self.resync_conditional_formatting(&effect, restores_snapshot);
-            self.resync_data_validation(&effect, dv_full, had_dv);
-        }
+        // On the branch too: shadow installs take the internal path there.
+        self.resync_conditional_formatting(&effect, restores_snapshot);
+        self.resync_data_validation(&effect, dv_full, had_dv);
         effect
     }
 
@@ -283,12 +288,13 @@ impl Workbook {
                 },
             ));
         }
-        self.controller
-            .handle_action(EditAction::Payloads(PayloadsAction {
-                payloads,
-                undoable: false,
-                init: false,
-            }));
+        // Through the internal path: on the branch head while temp mode is
+        // open (a plain write would be refused there), else as usual.
+        self.controller.handle_internal_action(PayloadsAction {
+            payloads,
+            undoable: false,
+            init: false,
+        });
     }
 
     /// Install the conditional-formatting shadows for every non-empty cell
@@ -414,12 +420,13 @@ impl Workbook {
                 },
             ));
         }
-        self.controller
-            .handle_action(EditAction::Payloads(PayloadsAction {
-                payloads,
-                undoable: false,
-                init: false,
-            }));
+        // Through the internal path: on the branch head while temp mode is
+        // open (a plain write would be refused there), else as usual.
+        self.controller.handle_internal_action(PayloadsAction {
+            payloads,
+            undoable: false,
+            init: false,
+        });
     }
 
     /// Name of the sheet at tab position `idx`; errors when out of range.
@@ -440,17 +447,142 @@ impl Workbook {
         Ok(name)
     }
 
-    /// Execute the `EditAction` on the temp branch. Subsequent calls accumulate on the same branch
-    /// until `commit_temp_status` or `clean_temp_status` is called.
+    /// Execute the action as a new step on the temp branch, opening it if none
+    /// is open. Steps accumulate until the branch is committed, rolled back or
+    /// cleaned. See `Controller::handle_action_in_temp_status`.
     pub fn handle_action_in_temp_status(&mut self, action: PayloadsAction) -> ActionEffect {
-        let effect = self.controller.handle_action_in_temp_status(action);
+        self.handle_action_in_temp_status_with(action, StepMeta::default())
+    }
+
+    /// [`Workbook::handle_action_in_temp_status`], recording who made the step
+    /// and what it was for the review list.
+    ///
+    /// Shadows are kept in step on the branch exactly as on a committed write:
+    /// temp mode is where people now do real work before accepting it, so a
+    /// validation or conditional format that stopped tracking edits there
+    /// would show the reviewer the wrong thing.
+    pub fn handle_action_in_temp_status_with(
+        &mut self,
+        action: PayloadsAction,
+        meta: StepMeta,
+    ) -> ActionEffect {
+        let restores_snapshot = action
+            .payloads
+            .iter()
+            .any(is_conditional_formatting_payload);
+        let dv_full = action.payloads.iter().any(is_data_validation_payload);
+        let had_dv = !self.controller.status.data_validation_manager.is_empty();
+        let effect = self
+            .controller
+            .handle_action_in_temp_status_with(action, meta);
         self.invalidate_positioners();
+        self.resync_conditional_formatting(&effect, restores_snapshot);
+        self.resync_data_validation(&effect, dv_full, had_dv);
         effect
     }
 
     /// Keep the temp branch and record it as one undo step. No-op without one.
     pub fn commit_temp_status(&mut self) {
         self.controller.commit_temp_status();
+    }
+
+    /// Keep the first `keep` steps of the temp branch and drop the rest. See
+    /// `Controller::rollback_temp_status`. Returns whether anything changed.
+    pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
+        let changed = self.controller.rollback_temp_status(keep);
+        if changed {
+            self.invalidate_positioners();
+        }
+        changed
+    }
+
+    /// Show the workbook as it was right after temp step `step`, read-only;
+    /// `None` returns to the latest version. See
+    /// `Controller::view_temp_step`. Returns whether the state on show
+    /// changed.
+    pub fn view_temp_step(&mut self, step: Option<usize>) -> bool {
+        let changed = self.controller.view_temp_step(step);
+        if changed {
+            self.invalidate_positioners();
+        }
+        changed
+    }
+
+    /// The live steps of the open temp branch, oldest first; empty without one.
+    pub fn get_temp_steps(&self) -> Vec<TempStepInfo> {
+        let sheets = &self.controller.status.sheet_info_manager;
+        self.controller
+            .temp_steps()
+            .iter()
+            .enumerate()
+            .map(|(idx, step)| {
+                let mut sheet_idxs: Vec<usize> = step
+                    .updated_cells
+                    .iter()
+                    .chain(step.style_updated.iter())
+                    .map(|(sheet_id, _)| sheet_id)
+                    .copied()
+                    .chain(step.blocks.iter().map(|e| e.sheet_id))
+                    .chain(step.props.iter().map(|k| k.sheet_id()))
+                    .filter_map(|sheet_id| sheets.get_sheet_idx(&sheet_id))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                sheet_idxs.dedup();
+                // Lines it inserted or removed: the sheets' own, or blocks'.
+                let lines = |in_block: bool, is_row: bool, inserted: bool| -> usize {
+                    step.lines
+                        .iter()
+                        .filter(|e| e.block_id.is_some() == in_block && e.is_row == is_row)
+                        .filter(|e| (e.kind == LineEventKind::Inserted) == inserted)
+                        .map(|e| e.ids.len())
+                        .sum()
+                };
+                let blocks = |f: fn(&BlockEventKind) -> bool| -> usize {
+                    step.blocks.iter().filter(|e| f(&e.kind)).count()
+                };
+                // Distinct things it touched, by kind; a block counts once
+                // however many of its settings changed.
+                let props = |f: fn(&PropKey) -> Option<PropKey>| -> usize {
+                    step.props
+                        .iter()
+                        .filter_map(f)
+                        .collect::<HashSet<_>>()
+                        .len()
+                };
+                TempStepInfo {
+                    idx,
+                    author: step.meta.author.clone(),
+                    label: step.meta.label.clone(),
+                    cell_count: step.cells.written.len(),
+                    recalculated_count: step.cells.recalculated,
+                    style_count: step.style_updated.len(),
+                    rows_inserted: lines(false, true, true),
+                    rows_removed: lines(false, true, false),
+                    cols_inserted: lines(false, false, true),
+                    cols_removed: lines(false, false, false),
+                    block_rows_inserted: lines(true, true, true),
+                    block_rows_removed: lines(true, true, false),
+                    block_cols_inserted: lines(true, false, true),
+                    block_cols_removed: lines(true, false, false),
+                    blocks_created: blocks(|k| matches!(k, BlockEventKind::Created)),
+                    blocks_removed: blocks(|k| matches!(k, BlockEventKind::Removed { .. })),
+                    blocks_moved: blocks(|k| matches!(k, BlockEventKind::Moved { .. })),
+                    sheets_changed: props(|k| matches!(k, PropKey::Sheet(_)).then_some(*k)),
+                    merges_changed: props(|k| matches!(k, PropKey::Merge(..)).then_some(*k)),
+                    sizes_changed: props(|k| {
+                        matches!(k, PropKey::RowHeight(..) | PropKey::ColWidth(..)).then_some(*k)
+                    }),
+                    block_settings_changed: props(|k| match k {
+                        PropKey::BlockFields(s, b)
+                        | PropKey::BlockDescription(s, b)
+                        | PropKey::BlockPermissions(s, b) => Some(PropKey::BlockFields(*s, *b)),
+                        _ => None,
+                    }),
+                    sheet_idxs,
+                }
+            })
+            .collect()
     }
 
     /// Discard the temp branch, restoring the state it forked from. No-op
@@ -1287,52 +1419,112 @@ impl Workbook {
     /// branch is currently active.
     ///
     /// Position (`row`, `col`) reflects the *current* sheet coordinates
-    /// in the temp branch — block inserts may have shifted earlier rows
-    /// since the fork point. Cells whose `CellId` exists in temp but
-    /// not in main (or vice versa) are skipped here; for the moment
-    /// they surface as structural changes which a future revision can
-    /// add to the diff.
+    /// in the temp branch — inserts may have shifted earlier rows since
+    /// the fork point. A cell on a removed row or column is not in
+    /// `cells`; the removal itself is in `lines`.
     pub fn get_temp_status_changes(&self) -> Result<TempStatusDiff> {
         let Some(temp) = &self.controller.temp_status else {
             return Ok(TempStatusDiff::default());
         };
+        let now = &self.controller.status;
 
+        // Which steps wrote (changed the input of) each cell, and the last
+        // step to touch it at all. A step's own before/after snapshots tell
+        // the two apart, so this stays right after undo and rollback.
+        let mut writes: HashMap<(SheetId, CellId), Vec<TempCellWrite>> = HashMap::new();
+        let mut last_value_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
+        let mut last_style_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
+        for (idx, step) in temp.shown_steps().iter().enumerate() {
+            for key in &step.updated_cells {
+                last_value_step.insert(*key, idx);
+            }
+            // What each write left, read from the step's own snapshot: costs
+            // the writes, not the branch.
+            for key @ (sheet_id, cell_id) in &step.cells.written {
+                let after = &step.status_after;
+                writes.entry(*key).or_default().push(TempCellWrite {
+                    step: idx,
+                    value: read_display_value(after, *sheet_id, cell_id),
+                    formula: cell_input(after, *sheet_id, cell_id).formula(),
+                });
+            }
+            for key in &step.style_updated {
+                last_style_step.insert(*key, idx);
+            }
+        }
+
+        let mut keys: Vec<(SheetId, CellId)> = last_value_step.keys().copied().collect();
+        keys.extend(
+            last_style_step
+                .keys()
+                .filter(|k| !last_value_step.contains_key(k))
+                .copied(),
+        );
+
+        let positions = cell_positions(temp, now, &keys);
         let mut cells: Vec<TempCellChange> = Vec::new();
-        for (sheet_id, cell_id) in &temp.accumulated_updated_cells {
-            // Resolve to (row, col) via the current navigator (post-
-            // temp). If the cell was deleted (no longer addressable),
-            // skip it — that surfaces as a structural diff, future
-            // work.
-            let (row, col) = match self
-                .controller
-                .status
-                .navigator
-                .clone()
-                .fetch_cell_idx(sheet_id, cell_id)
-            {
-                Ok(rc) => rc,
-                Err(_) => continue,
+        for (sheet_id, cell_id) in keys {
+            // A cell that is no longer addressable (its line or block was
+            // deleted) is a structural change, which this list does not carry.
+            let Some(&(row, col)) = positions.get(&(sheet_id, cell_id)) else {
+                continue;
             };
-            let sheet_idx = match self
-                .controller
-                .status
-                .sheet_info_manager
-                .get_sheet_idx(sheet_id)
-            {
-                Some(i) => i,
-                None => continue,
+            let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
+                continue;
             };
-            let new_value = read_display_value(&self.controller.status, *sheet_id, cell_id);
-            let old_value = read_display_value(&temp.fork_status, *sheet_id, cell_id);
+            let old_input = cell_input(&temp.fork_status, sheet_id, &cell_id);
+            let new_input = cell_input(now, sheet_id, &cell_id);
+            let old_value = read_display_value(&temp.fork_status, sheet_id, &cell_id);
+            let new_value = read_display_value(now, sheet_id, &cell_id);
+            let styled = last_style_step.contains_key(&(sheet_id, cell_id));
+            let kind = if input_changed(&temp.fork_status, now, sheet_id, &cell_id) {
+                if new_input == CellInput::Literal(DisplayValue::Empty)
+                    && old_input != CellInput::Literal(DisplayValue::Empty)
+                {
+                    TempChangeKind::Cleared
+                } else {
+                    TempChangeKind::Written
+                }
+            } else if old_value != new_value {
+                TempChangeKind::Recalculated
+            } else if styled {
+                TempChangeKind::StyleOnly
+            } else {
+                // Written back to what it was: nothing left to review.
+                continue;
+            };
+            let step = match kind {
+                TempChangeKind::StyleOnly => last_style_step[&(sheet_id, cell_id)],
+                _ => {
+                    let v = last_value_step.get(&(sheet_id, cell_id)).copied();
+                    let s = last_style_step.get(&(sheet_id, cell_id)).copied();
+                    v.max(s).unwrap_or(0)
+                }
+            };
             cells.push(TempCellChange {
                 sheet_idx,
                 row,
                 col,
+                kind,
                 old_value,
                 new_value,
+                old_formula: old_input.formula(),
+                new_formula: new_input.formula(),
+                step,
+                writes: writes.remove(&(sheet_id, cell_id)).unwrap_or_default(),
             });
         }
-        Ok(TempStatusDiff { cells })
+        cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
+        let lines = temp_line_changes(temp, now);
+        let blocks = temp_block_changes(temp, now);
+        let props = temp_prop_changes(temp, now);
+        Ok(TempStatusDiff {
+            cells,
+            lines,
+            blocks,
+            props,
+            viewed_step: self.controller.viewed_temp_step(),
+        })
     }
 
     /// Evaluate a formula (with its leading `=`) as a condition on this sheet
@@ -1395,26 +1587,619 @@ impl Workbook {
     }
 }
 
-/// Read a single cell's display value from a specific Status. The temp
-/// branch and the fork (main) branch are both `Status` instances — this
-/// helper lets `get_temp_status_changes` resolve old/new values without
-/// going through `Worksheet` (which is tied to the live status only).
-fn read_display_value(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> DisplayValue {
-    let Some(cell) = status.container.get_cell(sheet_id, cell_id) else {
-        return DisplayValue::Empty;
-    };
-    match cell.value {
-        logisheets_base::CellValue::Blank => DisplayValue::Empty,
-        logisheets_base::CellValue::Boolean(b) => DisplayValue::Bool(b),
-        logisheets_base::CellValue::Error(ref e) => DisplayValue::Error(e.to_string()),
-        logisheets_base::CellValue::String(ref s) => match status.text_id_manager.get_string(s) {
-            Some(r) => DisplayValue::Str(r),
-            None => DisplayValue::Str(String::new()),
-        },
-        logisheets_base::CellValue::Number(n) => DisplayValue::Number(n),
-        logisheets_base::CellValue::InlineStr(ref rst) => DisplayValue::Str(rst.plain_text()),
-        logisheets_base::CellValue::FormulaStr(ref s) => DisplayValue::Str(s.clone()),
+/// Rows and columns the branch inserted or removed, each run named by the
+/// step that made it — read from the steps' own records ([`LineEvent`]),
+/// oldest first, never by comparing whole sheets. A line inserted and later
+/// removed inside the branch shows up nowhere. A removed line's gap sits
+/// after its anchor; when a later step removed the anchor too, the gap
+/// follows that step's record to the anchor's own anchor, and so on to a
+/// line that still stands.
+/// Where each of `keys` is now, all at once: one pass over a sheet's rows
+/// and one over its columns, each stopping at the deepest line wanted, and
+/// one pass over a block's own lines for its cells. Looking cells up one at a
+/// time costs a scan from the top per cell, which a review of many cells far
+/// down a sheet pays over and over.
+///
+/// Lines the branch removed are left out up front: they are not in the
+/// vectors any more, and asking for one would scan to the sheet's end.
+fn cell_positions(
+    temp: &TempStatus,
+    now: &Status,
+    keys: &[(SheetId, CellId)],
+) -> HashMap<(SheetId, CellId), (usize, usize)> {
+    // (sheet, block, is_row) -> ids the branch removed.
+    let mut gone: HashSet<(SheetId, Option<BlockId>, bool, u32)> = HashSet::new();
+    for step in temp.shown_steps() {
+        for e in &step.lines {
+            if let LineEventKind::Removed { .. } = e.kind {
+                for id in &e.ids {
+                    gone.insert((e.sheet_id, e.block_id, e.is_row, *id));
+                }
+            }
+        }
     }
+
+    // What to look for, per sheet.
+    #[derive(Default)]
+    struct Wanted {
+        rows: HashSet<u32>,
+        cols: HashSet<u32>,
+        // block -> (its rows, its cols)
+        blocks: HashMap<BlockId, (HashSet<u32>, HashSet<u32>)>,
+    }
+    let mut wanted: HashMap<SheetId, Wanted> = HashMap::new();
+    for (sheet_id, cell_id) in keys {
+        let Some(nav) = now.navigator.sheet_navs.get(sheet_id) else {
+            continue;
+        };
+        let w = wanted.entry(*sheet_id).or_default();
+        let sheet_line = |is_row: bool, id: u32| !gone.contains(&(*sheet_id, None, is_row, id));
+        match cell_id {
+            CellId::NormalCell(c) => {
+                if sheet_line(true, c.row) && sheet_line(false, c.col) {
+                    w.rows.insert(c.row);
+                    w.cols.insert(c.col);
+                }
+            }
+            CellId::BlockCell(b) => {
+                let Some(bp) = nav.data.blocks.get(&b.block_id) else {
+                    continue;
+                };
+                let block_line = |is_row: bool, id: u32| {
+                    !gone.contains(&(*sheet_id, Some(b.block_id), is_row, id))
+                };
+                if !block_line(true, b.row) || !block_line(false, b.col) {
+                    continue;
+                }
+                if sheet_line(true, bp.master.row) && sheet_line(false, bp.master.col) {
+                    w.rows.insert(bp.master.row);
+                    w.cols.insert(bp.master.col);
+                }
+                let e = w.blocks.entry(b.block_id).or_default();
+                e.0.insert(b.row);
+                e.1.insert(b.col);
+            }
+            CellId::EphemeralCell(_) => {}
+        }
+    }
+
+    let mut out = HashMap::with_capacity(keys.len());
+    for (sheet_id, w) in &wanted {
+        let Some(nav) = now.navigator.sheet_navs.get(sheet_id) else {
+            continue;
+        };
+        let rows = positions_of(&nav.data.rows, &w.rows);
+        let cols = positions_of(&nav.data.cols, &w.cols);
+        let blocks: HashMap<BlockId, (HashMap<u32, usize>, HashMap<u32, usize>)> = w
+            .blocks
+            .iter()
+            .filter_map(|(id, (r, c))| {
+                let bp = nav.data.blocks.get(id)?;
+                Some((*id, (positions_of(&bp.rows, r), positions_of(&bp.cols, c))))
+            })
+            .collect();
+        for (sid, cell_id) in keys.iter().filter(|(s, _)| s == sheet_id) {
+            let at = match cell_id {
+                CellId::NormalCell(c) => rows
+                    .get(&c.row)
+                    .zip(cols.get(&c.col))
+                    .map(|(r, c)| (*r, *c)),
+                CellId::BlockCell(b) => (|| {
+                    let bp = nav.data.blocks.get(&b.block_id)?;
+                    let (br, bc) = blocks.get(&b.block_id)?;
+                    let mr = rows.get(&bp.master.row)?;
+                    let mc = cols.get(&bp.master.col)?;
+                    Some((mr + br.get(&b.row)?, mc + bc.get(&b.col)?))
+                })(),
+                CellId::EphemeralCell(_) => None,
+            };
+            if let Some(at) = at {
+                out.insert((*sid, *cell_id), at);
+            }
+        }
+    }
+    out
+}
+
+/// The blocks the shown steps created, removed or moved, each folded into one
+/// change. Reads the steps' own records: the cost is the number of block
+/// events, never the size of a sheet.
+/// The branch's sheet, merge, size and block-setting changes: each thing a
+/// step touched, read in the fork and in `now`, kept when the two differ.
+/// Costs the keys the steps recorded, never a pass over a sheet.
+fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
+    use crate::controller::step_props as sp;
+    // Each key once, in the order first touched, with the steps that did.
+    let mut order: Vec<PropKey> = vec![];
+    let mut steps_of: HashMap<PropKey, Vec<usize>> = HashMap::new();
+    for (idx, step) in temp.shown_steps().iter().enumerate() {
+        for key in &step.props {
+            let steps = steps_of.entry(*key).or_insert_with(|| {
+                order.push(*key);
+                vec![]
+            });
+            if steps.last() != Some(&idx) {
+                steps.push(idx);
+            }
+        }
+    }
+    let fork = &temp.fork_status;
+    let mut out = vec![];
+    for key in order {
+        let sheet_id = key.sheet_id();
+        let sheet_idx = now.sheet_info_manager.get_sheet_idx(&sheet_id);
+        let base = TempPropChange {
+            sheet_idx,
+            steps: steps_of.remove(&key).unwrap_or_default(),
+            ..Default::default()
+        };
+        // A block as it stands now: its id, place and name. Gone means its
+        // removal (or its sheet's) is the change to show, not this; made in
+        // the branch means "new block" already says it all.
+        let block = |block_id: BlockId| -> Option<TempPropChange> {
+            fork.navigator.get_block_place(&sheet_id, &block_id).ok()?;
+            let bp = now.navigator.get_block_place(&sheet_id, &block_id).ok()?;
+            let (row, col) = now
+                .navigator
+                .fetch_normal_cell_idx(&sheet_id, &bp.master)
+                .ok()?;
+            let (row_count, col_count) = bp.get_block_size();
+            Some(TempPropChange {
+                row,
+                col,
+                row_count,
+                col_count,
+                block_id: Some(block_id),
+                ref_name: now
+                    .block_schema_manager
+                    .fetch_block_ref_name(sheet_id, block_id),
+                ..base.clone()
+            })
+        };
+        let change = match key {
+            PropKey::Sheet(_) => {
+                let from = sp::sheet_name(fork, sheet_id);
+                let to = sp::sheet_name(now, sheet_id);
+                let kind = match (&from, &to) {
+                    (None, Some(_)) => TempPropKind::SheetCreated,
+                    (Some(_), None) => TempPropKind::SheetDeleted,
+                    (Some(a), Some(b)) if a != b => TempPropKind::SheetRenamed,
+                    _ => continue,
+                };
+                TempPropChange {
+                    kind,
+                    from_text: from,
+                    to_text: to,
+                    ..base
+                }
+            }
+            PropKey::Merge(_, start) => {
+                let from = sp::merge_end(fork, sheet_id, &start);
+                let to = sp::merge_end(now, sheet_id, &start);
+                if from == to || sheet_idx.is_none() {
+                    continue;
+                }
+                // Show the merge that stands now, else the one split.
+                let (kind, end) = match (to, from) {
+                    (Some(end), _) => (TempPropKind::Merged, end),
+                    (None, Some(end)) => (TempPropKind::Unmerged, end),
+                    (None, None) => continue,
+                };
+                let (Some((r0, c0)), Some((r1, c1))) = (
+                    sp::cell_place(now, sheet_id, &start),
+                    sp::cell_place(now, sheet_id, &end),
+                ) else {
+                    continue;
+                };
+                TempPropChange {
+                    kind,
+                    row: r0,
+                    col: c0,
+                    row_count: r1.saturating_sub(r0) + 1,
+                    col_count: c1.saturating_sub(c0) + 1,
+                    ..base
+                }
+            }
+            PropKey::RowHeight(_, row_id) => {
+                let from = sp::row_height(fork, sheet_id, row_id);
+                let to = sp::row_height(now, sheet_id, row_id);
+                let Ok(row) = now.navigator.fetch_row_idx(&sheet_id, &row_id) else {
+                    continue;
+                };
+                if from == to || sheet_idx.is_none() {
+                    continue;
+                }
+                TempPropChange {
+                    kind: TempPropKind::RowHeight,
+                    row,
+                    row_count: 1,
+                    from_size: from,
+                    to_size: to,
+                    ..base
+                }
+            }
+            PropKey::ColWidth(_, col_id) => {
+                let from = sp::col_width(fork, sheet_id, col_id);
+                let to = sp::col_width(now, sheet_id, col_id);
+                let Ok(col) = now.navigator.fetch_col_idx(&sheet_id, &col_id) else {
+                    continue;
+                };
+                if from == to || sheet_idx.is_none() {
+                    continue;
+                }
+                TempPropChange {
+                    kind: TempPropKind::ColWidth,
+                    col,
+                    col_count: 1,
+                    from_size: from,
+                    to_size: to,
+                    ..base
+                }
+            }
+            PropKey::BlockFields(_, block_id) => {
+                let from = sp::block_fields(fork, sheet_id, block_id);
+                let to = sp::block_fields(now, sheet_id, block_id);
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                TempPropChange {
+                    kind: TempPropKind::BlockFields,
+                    from_fields: from,
+                    to_fields: to,
+                    ..at
+                }
+            }
+            PropKey::BlockDescription(_, block_id) => {
+                let from = sp::block_description(fork, sheet_id, block_id).unwrap_or_default();
+                let to = sp::block_description(now, sheet_id, block_id).unwrap_or_default();
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                TempPropChange {
+                    kind: TempPropKind::BlockDescription,
+                    from_text: Some(from),
+                    to_text: Some(to),
+                    ..at
+                }
+            }
+            PropKey::BlockPermissions(_, block_id) => {
+                let from = sp::block_permissions(fork, sheet_id, block_id);
+                let to = sp::block_permissions(now, sheet_id, block_id);
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                let (from_policy, from_permissions) = from.unzip();
+                let (to_policy, to_permissions) = to.unzip();
+                TempPropChange {
+                    kind: TempPropKind::BlockPermissions,
+                    from_policy,
+                    to_policy,
+                    from_permissions,
+                    to_permissions,
+                    ..at
+                }
+            }
+        };
+        out.push(change);
+    }
+    out
+}
+
+fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
+    #[derive(Default)]
+    struct Fold {
+        created: Option<usize>,
+        /// Where it was before the branch, if a move came first.
+        first_from: Option<NormalCellId>,
+        moved: Option<usize>,
+        /// Where it was, its size, and the step that removed it.
+        removed: Option<(NormalCellId, usize, usize, usize)>,
+    }
+    let mut folds: HashMap<(SheetId, BlockId), Fold> = HashMap::new();
+    let steps = temp.shown_steps();
+    for (idx, step) in steps.iter().enumerate() {
+        for e in &step.blocks {
+            let f = folds.entry((e.sheet_id, e.block_id)).or_default();
+            match &e.kind {
+                BlockEventKind::Created => f.created = Some(idx),
+                BlockEventKind::Moved { from } => {
+                    if f.created.is_none() && f.moved.is_none() {
+                        f.first_from = Some(*from);
+                    }
+                    f.moved = Some(idx);
+                }
+                BlockEventKind::Removed { master, rows, cols } => {
+                    if f.created.take().is_none() {
+                        let at = f.first_from.unwrap_or(*master);
+                        f.removed = Some((at, *rows, *cols, idx));
+                    }
+                    f.moved = None;
+                    f.first_from = None;
+                }
+            }
+        }
+    }
+
+    let nav = &now.navigator;
+    let mut out = Vec::new();
+    for ((sheet_id, block_id), f) in folds {
+        let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
+            continue;
+        };
+        let blank = |kind, step| TempBlockChange {
+            sheet_idx,
+            block_id,
+            kind,
+            row: 0,
+            col: 0,
+            row_count: 0,
+            col_count: 0,
+            from_row: None,
+            from_col: None,
+            ref_name: None,
+            held_count: 0,
+            held_sample: vec![],
+            step,
+        };
+        if let Some((master, rows, cols, step)) = f.removed {
+            // Its place is gone too when the rows or columns under it were
+            // removed; then there is nowhere to draw it.
+            if let Ok((row, col)) = nav.fetch_normal_cell_idx(&sheet_id, &master) {
+                let held = steps[step].held.get(&(sheet_id, block_id));
+                out.push(TempBlockChange {
+                    row,
+                    col,
+                    row_count: rows,
+                    col_count: cols,
+                    ref_name: temp
+                        .fork_status
+                        .block_schema_manager
+                        .fetch_block_ref_name(sheet_id, block_id),
+                    held_count: held.map_or(0, |h| h.count),
+                    held_sample: held.map_or(vec![], |h| h.sample.clone()),
+                    ..blank(TempBlockChangeKind::Removed, step)
+                });
+            }
+        }
+        let standing = f
+            .created
+            .map(|s| (TempBlockChangeKind::Created, s))
+            .or(f.moved.map(|s| (TempBlockChangeKind::Moved, s)));
+        let Some((kind, step)) = standing else {
+            continue;
+        };
+        let Ok(bp) = nav.get_block_place(&sheet_id, &block_id) else {
+            continue;
+        };
+        let Ok((row, col)) = nav.fetch_normal_cell_idx(&sheet_id, &bp.master) else {
+            continue;
+        };
+        let from = match kind {
+            TempBlockChangeKind::Moved => f
+                .first_from
+                .and_then(|m| nav.fetch_normal_cell_idx(&sheet_id, &m).ok()),
+            _ => None,
+        };
+        // A move back to where it started is no move.
+        if kind == TempBlockChangeKind::Moved && from == Some((row, col)) {
+            continue;
+        }
+        out.push(TempBlockChange {
+            row,
+            col,
+            row_count: bp.rows.len(),
+            col_count: bp.cols.len(),
+            from_row: from.map(|p| p.0),
+            from_col: from.map(|p| p.1),
+            ref_name: now
+                .block_schema_manager
+                .fetch_block_ref_name(sheet_id, block_id),
+            ..blank(kind, step)
+        });
+    }
+    out.sort_by_key(|b| (b.sheet_idx, b.row, b.col, b.block_id, b.kind as u8));
+    out
+}
+
+fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
+    // Which lines: a sheet's own rows/columns, or one block's.
+    type Key = (SheetId, Option<BlockId>, bool);
+    // Lines the branch inserted that still stand: id -> step.
+    let mut inserted: HashMap<(Key, u32), usize> = HashMap::new();
+    // Every removal's anchor, branch-inserted lines included, for the chain.
+    let mut anchor_of: HashMap<(Key, u32), Option<u32>> = HashMap::new();
+    // Lines that were there before the branch and are gone: (id, step).
+    let mut removed: Vec<(Key, u32, usize)> = Vec::new();
+    for (idx, step) in temp.shown_steps().iter().enumerate() {
+        for e in &step.lines {
+            let key = (e.sheet_id, e.block_id, e.is_row);
+            match e.kind {
+                LineEventKind::Inserted => {
+                    for id in &e.ids {
+                        inserted.insert((key, *id), idx);
+                    }
+                }
+                LineEventKind::Removed { anchor } => {
+                    for id in &e.ids {
+                        anchor_of.insert((key, *id), anchor);
+                        if inserted.remove(&(key, *id)).is_none() {
+                            removed.push((key, *id, idx));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let standing = |key: Key, mut a: Option<u32>| {
+        while let Some(id) = a {
+            match anchor_of.get(&(key, id)) {
+                Some(next) => a = *next,
+                None => break,
+            }
+        }
+        a
+    };
+
+    let mut keys: Vec<Key> = inserted
+        .keys()
+        .map(|(k, _)| *k)
+        .chain(removed.iter().map(|(k, _, _)| *k))
+        .collect();
+    keys.sort();
+    keys.dedup();
+
+    let mut out = Vec::new();
+    for key in keys {
+        let (sheet_id, block_id, is_row) = key;
+        let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
+            continue;
+        };
+        // The line ids in order: the sheet's, or the block's own.
+        let lines_of = |status: &Status| -> Option<imbl::Vector<u32>> {
+            let nav = status.navigator.sheet_navs.get(&sheet_id)?;
+            Some(match block_id {
+                None if is_row => nav.data.rows.clone(),
+                None => nav.data.cols.clone(),
+                Some(b) => {
+                    let bp = nav.data.blocks.get(&b)?;
+                    if is_row {
+                        bp.rows.clone()
+                    } else {
+                        bp.cols.clone()
+                    }
+                }
+            })
+        };
+        let Some(now_lines) = lines_of(now) else {
+            continue;
+        };
+        // A block the branch created is new as a whole; its lines are not
+        // changes of their own.
+        let Some(fork_lines) = lines_of(&temp.fork_status) else {
+            continue;
+        };
+        // Where a block's line index lands on the sheet, and the block's
+        // extent across; the sheet's own lines are where they are.
+        let (offset, cross_start, cross_count) = match block_id {
+            None => (0, 0, 0),
+            Some(b) => {
+                let Ok(bp) = now.navigator.get_block_place(&sheet_id, &b) else {
+                    continue;
+                };
+                let Ok((r, c)) = now.navigator.fetch_normal_cell_idx(&sheet_id, &bp.master) else {
+                    continue;
+                };
+                if is_row {
+                    (r, c, bp.cols.len())
+                } else {
+                    (c, r, bp.rows.len())
+                }
+            }
+        };
+
+        let ins: Vec<(u32, usize)> = inserted
+            .iter()
+            .filter(|((k, _), _)| *k == key)
+            .map(|((_, id), step)| (*id, *step))
+            .collect();
+        let rem: Vec<(u32, Option<u32>, usize)> = removed
+            .iter()
+            .filter(|(k, _, _)| *k == key)
+            .map(|(_, id, step)| (*id, standing(key, anchor_of[&(key, *id)]), *step))
+            .collect();
+
+        // Where things are now (inserted lines, anchors) and were before the
+        // branch (removed lines): one pass each, as deep as the deepest.
+        let want_now: HashSet<u32> = ins
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(rem.iter().filter_map(|(_, a, _)| *a))
+            .collect();
+        let now_at = positions_of(&now_lines, &want_now);
+        let fork_at = positions_of(&fork_lines, &rem.iter().map(|(id, _, _)| *id).collect());
+
+        let change = |kind, start: usize, count, original_start, step| TempLineChange {
+            sheet_idx,
+            block_id,
+            is_row,
+            kind,
+            start: offset + start,
+            count,
+            original_start,
+            step,
+            cross_start,
+            cross_count,
+        };
+
+        // Inserted: consecutive lines one step put in.
+        let mut placed: Vec<(usize, usize)> = ins
+            .iter()
+            .filter_map(|(id, step)| now_at.get(id).map(|p| (*p, *step)))
+            .collect();
+        placed.sort();
+        let mut it = placed.into_iter().peekable();
+        while let Some((start, step)) = it.next() {
+            let mut count = 1;
+            while it.peek() == Some(&(start + count, step)) {
+                count += 1;
+                it.next();
+            }
+            out.push(change(
+                TempLineChangeKind::Inserted,
+                start,
+                count,
+                None,
+                step,
+            ));
+        }
+
+        // Removed: lines one step took out of one gap, consecutive before
+        // the branch. A gap whose anchor no longer resolves (pushed off the
+        // sheet's end) is dropped.
+        let mut gaps: Vec<(usize, usize, usize)> = Vec::new(); // (start, step, fork pos)
+        for (id, anchor, step) in rem {
+            let Some(pos) = fork_at.get(&id) else {
+                continue;
+            };
+            let start = match anchor {
+                None => 0,
+                Some(a) => match now_at.get(&a) {
+                    Some(p) => p + 1,
+                    None => continue,
+                },
+            };
+            gaps.push((start, step, *pos));
+        }
+        gaps.sort();
+        let mut it = gaps.into_iter().peekable();
+        while let Some((start, step, first)) = it.next() {
+            let mut count = 1;
+            while it.peek() == Some(&(start, step, first + count)) {
+                count += 1;
+                it.next();
+            }
+            out.push(change(
+                TempLineChangeKind::Removed,
+                start,
+                count,
+                Some(first),
+                step,
+            ));
+        }
+    }
+    out.sort_by_key(|l| {
+        (
+            l.sheet_idx,
+            !l.is_row,
+            l.block_id,
+            l.start,
+            l.original_start,
+        )
+    });
+    out
 }
 
 /// Recursively collect every `Operator::Function` id in an AST node. Recurses
@@ -1462,4 +2247,1063 @@ fn is_conditional_formatting_payload(p: &crate::edit_action::EditPayload) -> boo
             | EditPayload::MoveConditionalFormattingRule(_)
             | EditPayload::DeleteConditionalFormattingRule(_)
     )
+}
+
+#[cfg(test)]
+mod temp_change_tests {
+    use super::Workbook;
+    use crate::controller::StepMeta;
+    use crate::controller::display::{TempChangeKind, TempLineChangeKind, Value};
+    use crate::edit_action::{
+        CellClear, CellInput, CellStyleUpdate, EditPayload, PayloadsAction, StyleUpdateType,
+    };
+
+    fn written_by(c: &crate::controller::display::TempCellChange) -> Vec<usize> {
+        c.writes.iter().map(|w| w.step).collect()
+    }
+
+    fn step(wb: &mut Workbook, payloads: Vec<EditPayload>) {
+        wb.handle_action_in_temp_status_with(
+            PayloadsAction {
+                payloads,
+                undoable: true,
+                init: false,
+            },
+            StepMeta::default(),
+        );
+    }
+
+    fn input(row: usize, col: usize, content: &str) -> EditPayload {
+        EditPayload::CellInput(CellInput {
+            sheet_idx: 0,
+            row,
+            col,
+            content: content.to_string(),
+        })
+    }
+
+    fn committed(wb: &mut Workbook, payloads: Vec<EditPayload>) {
+        wb.handle_action(crate::edit_action::EditAction::Payloads(PayloadsAction {
+            payloads,
+            undoable: true,
+            init: false,
+        }));
+    }
+
+    #[test]
+    fn classifies_written_recalculated_cleared_and_style_only() {
+        let mut wb = Workbook::default();
+        // Committed: A1=1, A2=2, A3=SUM(A1:A2), B1="old", C1=5.
+        committed(
+            &mut wb,
+            vec![
+                input(0, 0, "1"),
+                input(1, 0, "2"),
+                input(2, 0, "=SUM(A1:A2)"),
+                input(0, 1, "old"),
+                input(0, 2, "5"),
+            ],
+        );
+
+        step(&mut wb, vec![input(0, 0, "10")]);
+        step(
+            &mut wb,
+            vec![EditPayload::CellClear(CellClear {
+                sheet_idx: 0,
+                row: 0,
+                col: 1,
+            })],
+        );
+        step(
+            &mut wb,
+            vec![EditPayload::CellStyleUpdate(CellStyleUpdate {
+                sheet_idx: 0,
+                row: 0,
+                col: 2,
+                ty: StyleUpdateType {
+                    set_font_bold: Some(true),
+                    ..Default::default()
+                },
+            })],
+        );
+
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        let at = |row, col| {
+            cells
+                .iter()
+                .find(|c| c.row == row && c.col == col)
+                .unwrap_or_else(|| panic!("no change at ({row},{col})"))
+        };
+
+        let a1 = at(0, 0);
+        assert_eq!(a1.kind, TempChangeKind::Written);
+        assert_eq!(a1.old_value, Value::Number(1.0));
+        assert_eq!(a1.new_value, Value::Number(10.0));
+        assert_eq!(written_by(a1), vec![0]);
+        assert_eq!(a1.step, 0);
+
+        let a3 = at(2, 0);
+        assert_eq!(a3.kind, TempChangeKind::Recalculated);
+        assert_eq!(a3.old_formula.as_deref(), Some("SUM(A1:A2)"));
+        assert_eq!(a3.new_formula, a3.old_formula);
+        assert_eq!(a3.new_value, Value::Number(12.0));
+        assert!(a3.writes.is_empty());
+        assert_eq!(a3.step, 0);
+
+        let b1 = at(0, 1);
+        assert_eq!(b1.kind, TempChangeKind::Cleared);
+        assert_eq!(b1.old_value, Value::Str("old".to_string()));
+        assert_eq!(b1.step, 1);
+
+        let c1 = at(0, 2);
+        assert_eq!(c1.kind, TempChangeKind::StyleOnly);
+        assert_eq!(c1.step, 2);
+
+        // Untouched A2 is not listed.
+        assert!(cells.iter().all(|c| !(c.row == 1 && c.col == 0)));
+    }
+
+    #[test]
+    fn a_cell_written_back_to_its_value_is_not_listed() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, vec![input(0, 0, "1")]);
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        assert!(cells.is_empty(), "{cells:?}");
+    }
+
+    #[test]
+    fn written_by_lists_every_writing_step_and_counts_split() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1"), input(1, 0, "=A1*2")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, vec![input(0, 1, "x")]);
+        step(&mut wb, vec![input(0, 0, "3")]);
+
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        let a1 = cells.iter().find(|c| c.row == 0 && c.col == 0).unwrap();
+        assert_eq!(written_by(a1), vec![0, 2]);
+        // Each write says what it left.
+        let left: Vec<_> = a1.writes.iter().map(|w| w.value.clone()).collect();
+        assert_eq!(left, vec![Value::Number(2.0), Value::Number(3.0)]);
+        assert!(a1.writes.iter().all(|w| w.formula.is_none()));
+        assert_eq!(a1.step, 2);
+
+        let steps = wb.get_temp_steps();
+        // Step 0 wrote A1 and moved A2 through its formula.
+        assert_eq!(steps[0].cell_count, 1);
+        assert_eq!(steps[0].recalculated_count, 1);
+        assert_eq!(steps[1].cell_count, 1);
+        assert_eq!(steps[1].recalculated_count, 0);
+    }
+
+    fn rows(insert: bool, start: usize, count: usize) -> EditPayload {
+        use crate::edit_action::{DeleteRows, InsertRows};
+        if insert {
+            EditPayload::InsertRows(InsertRows {
+                sheet_idx: 0,
+                start,
+                count,
+            })
+        } else {
+            EditPayload::DeleteRows(DeleteRows {
+                sheet_idx: 0,
+                start,
+                count,
+            })
+        }
+    }
+
+    fn block(row: usize, col: usize, rows: usize, cols: usize) -> EditPayload {
+        use crate::edit_action::CreateBlock;
+        EditPayload::CreateBlock(CreateBlock {
+            sheet_idx: 0,
+            id: 1,
+            master_row: row,
+            master_col: col,
+            row_cnt: rows,
+            col_cnt: cols,
+            owner: None,
+            modify_policy: None,
+            permissions: None,
+            description: None,
+            analyzes: None,
+            pivot: None,
+        })
+    }
+
+    trait WithId {
+        fn with_id(self, id: usize) -> Self;
+    }
+
+    impl WithId for EditPayload {
+        fn with_id(mut self, id: usize) -> Self {
+            if let EditPayload::CreateBlock(b) = &mut self {
+                b.id = id;
+            }
+            self
+        }
+    }
+
+    /// (is_row, kind, start, count, original_start, step, cross_start, cross_count)
+    type BlockLine = (
+        bool,
+        TempLineChangeKind,
+        usize,
+        usize,
+        Option<usize>,
+        usize,
+        usize,
+        usize,
+    );
+
+    fn block_summary(wb: &Workbook) -> Vec<BlockLine> {
+        wb.get_temp_status_changes()
+            .unwrap()
+            .lines
+            .into_iter()
+            .filter(|l| l.block_id == Some(1))
+            .map(|l| {
+                (
+                    l.is_row,
+                    l.kind,
+                    l.start,
+                    l.count,
+                    l.original_start,
+                    l.step,
+                    l.cross_start,
+                    l.cross_count,
+                )
+            })
+            .collect()
+    }
+
+    fn line_summary(
+        wb: &Workbook,
+    ) -> Vec<(bool, TempLineChangeKind, usize, usize, Option<usize>, usize)> {
+        wb.get_temp_status_changes()
+            .unwrap()
+            .lines
+            .into_iter()
+            .map(|l| (l.is_row, l.kind, l.start, l.count, l.original_start, l.step))
+            .collect()
+    }
+
+    #[test]
+    fn inserted_and_removed_rows_are_runs_named_by_their_step() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(true, 3, 2)]);
+        // Now-index 10 and 11 are the original rows 8 and 9.
+        step(&mut wb, vec![rows(false, 10, 2)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Inserted, 3, 2, None, 0),
+                (true, Removed, 10, 2, Some(8), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_removed_run_stays_after_its_anchor_as_lines_shift() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        // Remove original rows 5 and 6: the gap sits after row 4.
+        step(&mut wb, vec![rows(false, 5, 2)]);
+        // Three rows above it push row 4 to index 7; the gap follows.
+        step(&mut wb, vec![rows(true, 1, 3)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Inserted, 1, 3, None, 1),
+                (true, Removed, 8, 2, Some(5), 0),
+            ]
+        );
+        // Now remove the anchor itself (original row 4, at index 7): both
+        // gaps fall back to original row 3, at index 6.
+        step(&mut wb, vec![rows(false, 7, 1)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Inserted, 1, 3, None, 1),
+                (true, Removed, 7, 1, Some(4), 2),
+                (true, Removed, 7, 2, Some(5), 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_inserted_then_removed_in_the_branch_are_not_listed() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(true, 2, 2)]);
+        step(&mut wb, vec![rows(false, 2, 2)]);
+        assert!(line_summary(&wb).is_empty());
+
+        use crate::edit_action::InsertCols;
+        step(
+            &mut wb,
+            vec![EditPayload::InsertCols(InsertCols {
+                sheet_idx: 0,
+                start: 1,
+                count: 1,
+            })],
+        );
+        assert_eq!(
+            line_summary(&wb),
+            vec![(false, TempLineChangeKind::Inserted, 1, 1, None, 2)]
+        );
+    }
+
+    #[test]
+    fn a_reference_that_moved_with_its_lines_is_not_a_write() {
+        let mut wb = Workbook::default();
+        committed(
+            &mut wb,
+            vec![
+                input(0, 0, "1"),
+                input(1, 0, "2"),
+                input(2, 0, "3"),
+                input(3, 0, "=SUM(A1:A3)"),
+            ],
+        );
+        // Removing row 2 turns the text into SUM(A1:A2) and the value into
+        // 4, but nobody touched the formula.
+        step(&mut wb, vec![rows(false, 1, 1)]);
+        let cells = wb.get_temp_status_changes().unwrap().cells;
+        let sum = cells
+            .iter()
+            .find(|c| c.row == 2 && c.col == 0)
+            .unwrap_or_else(|| panic!("{cells:?}"));
+        assert_eq!(sum.kind, TempChangeKind::Recalculated);
+        assert_eq!(sum.new_value, Value::Number(4.0));
+        assert!(sum.writes.is_empty());
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].cell_count, 0);
+        assert_eq!(steps[0].recalculated_count, 1);
+    }
+
+    #[test]
+    fn removals_that_meet_share_one_gap_and_keep_their_steps() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        // Original rows 5 and 6, then 7 (now at index 5), then 4 (index 4):
+        // one gap after row 3, removed by three steps.
+        step(&mut wb, vec![rows(false, 5, 2)]);
+        step(&mut wb, vec![rows(false, 5, 1)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Removed, 5, 2, Some(5), 0),
+                (true, Removed, 5, 1, Some(7), 1),
+            ]
+        );
+        step(&mut wb, vec![rows(false, 4, 1)]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![
+                (true, Removed, 4, 1, Some(4), 2),
+                (true, Removed, 4, 2, Some(5), 0),
+                (true, Removed, 4, 1, Some(7), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_s_line_record_never_changes_afterwards() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(false, 5, 2)]);
+        let first = wb.controller.temp_steps()[0].lines.clone();
+        // Remove the anchor, insert above it, remove more at the gap.
+        step(&mut wb, vec![rows(false, 4, 1)]);
+        step(&mut wb, vec![rows(true, 0, 3)]);
+        step(&mut wb, vec![rows(false, 7, 1)]);
+        assert_eq!(wb.controller.temp_steps()[0].lines, first);
+    }
+
+    #[test]
+    fn one_step_removing_neighbours_in_two_payloads_is_one_gap() {
+        use crate::controller::LineEventKind;
+        let mut wb = Workbook::default();
+        // Row 5, then row 4: both gone, anchored after row 3.
+        step(&mut wb, vec![rows(false, 5, 1), rows(false, 4, 1)]);
+        let lines = &wb.controller.temp_steps()[0].lines;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].kind, LineEventKind::Removed { anchor: Some(3) });
+        assert_eq!(lines[0].ids, vec![4, 5]);
+        assert_eq!(
+            line_summary(&wb),
+            vec![(true, TempLineChangeKind::Removed, 4, 2, Some(4), 0)]
+        );
+    }
+
+    #[test]
+    fn lines_one_step_inserts_and_removes_leave_no_record() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![rows(true, 2, 2), rows(false, 2, 2)]);
+        assert!(wb.controller.temp_steps()[0].lines.is_empty());
+        assert!(line_summary(&wb).is_empty());
+    }
+
+    #[test]
+    fn a_block_s_rows_inserted_and_removed_are_placed_on_the_sheet() {
+        use crate::edit_action::{DeleteRowsInBlock, InsertRowsInBlock};
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        // A block at B2 (row 1, col 1), 6 records by 3 fields.
+        committed(&mut wb, vec![block(1, 1, 6, 3)]);
+        // Records 2 and 3 go; the gap sits after record 1.
+        step(
+            &mut wb,
+            vec![EditPayload::DeleteRowsInBlock(DeleteRowsInBlock {
+                sheet_idx: 0,
+                block_id: 1,
+                start: 2,
+                cnt: 2,
+            })],
+        );
+        // A record at the top pushes record 1, and the gap, down one.
+        step(
+            &mut wb,
+            vec![EditPayload::InsertRowsInBlock(InsertRowsInBlock {
+                sheet_idx: 0,
+                block_id: 1,
+                start: 0,
+                cnt: 1,
+            })],
+        );
+        assert_eq!(
+            block_summary(&wb),
+            vec![
+                (true, Inserted, 1, 1, None, 1, 1, 3),
+                (true, Removed, 4, 2, Some(2), 0, 1, 3),
+            ]
+        );
+        // The sheet's own rows did not move.
+        let lines = wb.get_temp_status_changes().unwrap().lines;
+        assert!(lines.iter().all(|l| l.block_id.is_some()), "{lines:?}");
+    }
+
+    #[test]
+    fn cells_are_placed_by_id_after_sheet_and_block_lines_move() {
+        use crate::edit_action::{DeleteRowsInBlock, InsertRowsInBlock};
+        let mut wb = Workbook::default();
+        // A 4x2 block at B2.
+        committed(&mut wb, vec![block(1, 1, 4, 2)]);
+        step(
+            &mut wb,
+            vec![
+                input(0, 0, "top"),
+                input(3, 2, "in block"), // block row 2, field 1
+                input(900_000, 4, "deep"),
+                input(10, 0, "doomed"),
+            ],
+        );
+        step(&mut wb, vec![rows(false, 10, 1)]); // the "doomed" row goes
+        step(&mut wb, vec![rows(true, 0, 2)]); // two rows on top
+        step(
+            &mut wb,
+            vec![
+                EditPayload::DeleteRowsInBlock(DeleteRowsInBlock {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    start: 0,
+                    cnt: 1,
+                }),
+                EditPayload::InsertRowsInBlock(InsertRowsInBlock {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    start: 0,
+                    cnt: 3,
+                }),
+            ],
+        );
+        let mut at: Vec<(usize, usize, String)> = wb
+            .get_temp_status_changes()
+            .unwrap()
+            .cells
+            .into_iter()
+            .filter(|c| c.kind == TempChangeKind::Written)
+            .map(|c| (c.row, c.col, format!("{:?}", c.new_value)))
+            .collect();
+        at.sort();
+        let placed: Vec<(usize, usize)> = at.iter().map(|(r, c, _)| (*r, *c)).collect();
+        // top: row 0 + 2. In block: block now starts at row 3, and its row 2
+        // moved to 2 - 1 + 3 = 4 within it. Deep: - 1 + 2. Doomed: gone.
+        assert_eq!(placed, vec![(2, 0), (7, 2), (900_001, 4)], "{at:?}");
+    }
+
+    #[test]
+    fn a_block_row_operation_does_not_count_untouched_cells_as_recalculated() {
+        use crate::edit_action::DeleteRowsInBlock;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(1, 1, 4, 1)]);
+        committed(
+            &mut wb,
+            (0..4).map(|r| input(1 + r, 1, &format!("v{r}"))).collect(),
+        );
+        step(
+            &mut wb,
+            vec![EditPayload::DeleteRowsInBlock(DeleteRowsInBlock {
+                sheet_idx: 0,
+                block_id: 1,
+                start: 1,
+                cnt: 1,
+            })],
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].cell_count, 0);
+        assert_eq!(steps[0].block_rows_removed, 1);
+        // The rows below the gap moved up, so their cells show new values
+        // at their positions — but no cell's own value changed.
+        assert_eq!(steps[0].recalculated_count, 0);
+    }
+
+    #[test]
+    fn resizing_a_block_adds_or_drops_lines_at_its_end() {
+        use crate::edit_action::ResizeBlock;
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(1, 1, 6, 3)]);
+        step(
+            &mut wb,
+            vec![EditPayload::ResizeBlock(ResizeBlock {
+                sheet_idx: 0,
+                id: 1,
+                new_row_cnt: Some(4),
+                new_col_cnt: Some(5),
+            })],
+        );
+        assert_eq!(
+            block_summary(&wb),
+            vec![
+                (true, Removed, 5, 2, Some(4), 0, 1, 5),
+                (false, Inserted, 4, 2, None, 0, 1, 4),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_block_made_in_the_branch_has_no_line_changes_of_its_own() {
+        use crate::edit_action::InsertRowsInBlock;
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![block(1, 1, 3, 3)]);
+        step(
+            &mut wb,
+            vec![EditPayload::InsertRowsInBlock(InsertRowsInBlock {
+                sheet_idx: 0,
+                block_id: 1,
+                start: 1,
+                cnt: 1,
+            })],
+        );
+        assert!(block_summary(&wb).is_empty());
+    }
+
+    fn shown(wb: &Workbook, row: usize, col: usize) -> String {
+        format!(
+            "{:?}",
+            wb.get_sheet_by_idx(0).unwrap().get_value(row, col).unwrap()
+        )
+    }
+
+    #[test]
+    fn viewing_a_step_shows_its_state_and_the_changes_up_to_it() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "0"), input(5, 0, "keep")]);
+        step(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2"), input(0, 1, "b")]);
+        step(&mut wb, vec![rows(false, 2, 1)]);
+        let latest = shown(&wb, 0, 0);
+
+        assert!(wb.view_temp_step(Some(0)));
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(1.0)));
+        let diff = wb.get_temp_status_changes().unwrap();
+        assert_eq!(diff.viewed_step, Some(0));
+        let cells: Vec<(usize, usize, Vec<usize>)> = diff
+            .cells
+            .iter()
+            .map(|c| (c.row, c.col, written_by(c)))
+            .collect();
+        assert_eq!(cells, vec![(0, 0, vec![0])]);
+        assert!(diff.lines.is_empty(), "the row goes only in step 2");
+        // Every step is still listed, for picking another.
+        assert_eq!(wb.get_temp_steps().len(), 3);
+
+        // Step 1: both writes, nothing removed yet; "keep" still at row 5.
+        assert!(wb.view_temp_step(Some(1)));
+        let diff = wb.get_temp_status_changes().unwrap();
+        assert_eq!(diff.cells.len(), 2);
+        assert_eq!(
+            shown(&wb, 5, 0),
+            format!("{:?}", crate::Value::Str("keep".into()))
+        );
+
+        // Back to the latest: the full diff again.
+        assert!(wb.view_temp_step(None));
+        let diff = wb.get_temp_status_changes().unwrap();
+        assert_eq!(diff.viewed_step, None);
+        assert_eq!(
+            diff.lines.iter().map(|l| l.kind).collect::<Vec<_>>(),
+            vec![Removed]
+        );
+        assert_eq!(shown(&wb, 0, 0), latest);
+        // The last step IS the latest version: no view to enter.
+        assert!(!wb.view_temp_step(Some(2)));
+        assert_eq!(wb.get_temp_status_changes().unwrap().viewed_step, None);
+    }
+
+    #[test]
+    fn a_viewed_version_is_read_only() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        wb.view_temp_step(Some(0));
+        let effect = wb.handle_action_in_temp_status_with(
+            PayloadsAction {
+                payloads: vec![input(0, 0, "3")],
+                undoable: true,
+                init: false,
+            },
+            StepMeta::default(),
+        );
+        assert!(matches!(
+            effect.status,
+            crate::edit_action::StatusCode::Err(_)
+        ));
+        assert!(!wb.undo());
+        assert!(!wb.redo());
+        assert_eq!(wb.get_temp_steps().len(), 2);
+        wb.view_temp_step(None);
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+    }
+
+    #[test]
+    fn commit_and_rollback_end_a_view_on_the_branch_head() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, vec![input(0, 0, "3")]);
+
+        wb.view_temp_step(Some(0));
+        // Keep two: the view ends and the state is step 1's.
+        assert!(wb.rollback_temp_status(2));
+        assert_eq!(wb.get_temp_status_changes().unwrap().viewed_step, None);
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+
+        wb.view_temp_step(Some(0));
+        // Keeping everything changes nothing but the view.
+        assert!(wb.rollback_temp_status(5));
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+
+        wb.view_temp_step(Some(0));
+        wb.commit_temp_status();
+        assert!(!wb.is_in_temp_mode());
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+    }
+
+    /// (kind, row, col, rows, cols, from, step) for each block change.
+    type BlockChange = (
+        crate::controller::display::TempBlockChangeKind,
+        usize,
+        usize,
+        usize,
+        usize,
+        Option<(usize, usize)>,
+        usize,
+    );
+
+    fn block_changes(wb: &Workbook) -> Vec<BlockChange> {
+        wb.get_temp_status_changes()
+            .unwrap()
+            .blocks
+            .iter()
+            .map(|b| {
+                let from = b.from_row.zip(b.from_col);
+                (b.kind, b.row, b.col, b.row_count, b.col_count, from, b.step)
+            })
+            .collect()
+    }
+
+    fn move_block(id: usize, row: usize, col: usize) -> EditPayload {
+        EditPayload::MoveBlock(crate::edit_action::MoveBlock {
+            sheet_idx: 0,
+            id,
+            new_master_row: row,
+            new_master_col: col,
+        })
+    }
+
+    fn remove_block(id: usize) -> EditPayload {
+        EditPayload::RemoveBlock(crate::edit_action::RemoveBlock { sheet_idx: 0, id })
+    }
+
+    #[test]
+    fn created_converted_removed_and_moved_blocks_are_changes() {
+        use crate::controller::display::TempBlockChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(
+            &mut wb,
+            vec![input(1, 1, "a"), input(2, 1, "b"), block(20, 0, 3, 2)],
+        );
+        // A block in empty cells, the committed block moved, a block over
+        // existing data.
+        step(&mut wb, vec![block(5, 5, 2, 3).with_id(2)]);
+        step(&mut wb, vec![move_block(1, 30, 4)]);
+        step(
+            &mut wb,
+            vec![EditPayload::ConvertBlock(
+                crate::edit_action::ConvertBlock {
+                    sheet_idx: 0,
+                    id: 3,
+                    master_row: 1,
+                    master_col: 1,
+                    row_cnt: 2,
+                    col_cnt: 1,
+                },
+            )],
+        );
+        assert_eq!(
+            block_changes(&wb),
+            vec![
+                (Created, 1, 1, 2, 1, None, 2),
+                (Created, 5, 5, 2, 3, None, 0),
+                (Moved, 30, 4, 3, 2, Some((20, 0)), 1),
+            ]
+        );
+        // The cells a conversion wraps did not change.
+        assert!(wb.get_temp_status_changes().unwrap().cells.is_empty());
+        let s = &wb.get_temp_steps();
+        assert_eq!(
+            (s[0].blocks_created, s[1].blocks_moved, s[2].blocks_created),
+            (1, 1, 1)
+        );
+
+        // Removing the moved block reports it where it was before the
+        // branch; removing a block the branch made leaves nothing.
+        step(&mut wb, vec![remove_block(1), remove_block(2)]);
+        let d = wb.get_temp_status_changes().unwrap();
+        let removed = d.blocks.iter().find(|b| b.kind == Removed).unwrap();
+        assert_eq!((removed.held_count, removed.held_sample.len()), (0, 0));
+        assert_eq!(
+            block_changes(&wb),
+            vec![
+                (Created, 1, 1, 2, 1, None, 2),
+                (Removed, 20, 0, 3, 2, None, 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn block_changes_follow_rows_and_the_viewed_version() {
+        use crate::controller::display::TempBlockChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(10, 0, 2, 2)]);
+        step(&mut wb, vec![remove_block(1)]);
+        step(&mut wb, vec![block(4, 4, 1, 1).with_id(2)]);
+        // Rows inserted above shift both, like any cell.
+        step(
+            &mut wb,
+            vec![EditPayload::InsertRows(crate::edit_action::InsertRows {
+                sheet_idx: 0,
+                start: 0,
+                count: 2,
+            })],
+        );
+        assert_eq!(
+            block_changes(&wb),
+            vec![
+                (Created, 6, 4, 1, 1, None, 1),
+                (Removed, 12, 0, 2, 2, None, 0)
+            ]
+        );
+        // The first version only removed the block.
+        assert!(wb.view_temp_step(Some(0)));
+        assert_eq!(block_changes(&wb), vec![(Removed, 10, 0, 2, 2, None, 0)]);
+    }
+
+    #[test]
+    fn an_amend_judges_the_whole_step_again() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1"), input(0, 1, "=A1*2")]);
+        step(&mut wb, vec![input(0, 0, "5"), input(3, 3, "new")]);
+        let s = &wb.get_temp_steps()[0];
+        assert_eq!((s.cell_count, s.recalculated_count), (2, 1));
+        // The amend writes A1 back: the step as a whole no longer wrote it,
+        // and B1 is back to its value.
+        wb.handle_action_amend(
+            PayloadsAction {
+                payloads: vec![input(0, 0, "1")],
+                undoable: true,
+                init: false,
+            },
+            true,
+        );
+        let s = &wb.get_temp_steps()[0];
+        assert_eq!((s.cell_count, s.recalculated_count), (1, 0));
+        let d = wb.get_temp_status_changes().unwrap();
+        assert_eq!(
+            d.cells.iter().map(|c| (c.row, c.col)).collect::<Vec<_>>(),
+            vec![(3, 3)]
+        );
+    }
+
+    #[test]
+    fn a_removed_block_says_what_it_held() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(2, 1, 3, 2)]);
+        let put = |row, col, v: &str| {
+            EditPayload::BlockInput(crate::edit_action::BlockInput {
+                sheet_idx: 0,
+                block_id: 1,
+                row,
+                col,
+                input: v.to_string(),
+            })
+        };
+        committed(
+            &mut wb,
+            vec![
+                put(0, 0, "a"),
+                put(0, 1, "b"),
+                put(1, 1, "c"),
+                put(2, 0, "d"),
+            ],
+        );
+        step(&mut wb, vec![remove_block(1)]);
+        let d = wb.get_temp_status_changes().unwrap();
+        let b = &d.blocks[0];
+        assert_eq!(b.held_count, 4);
+        assert_eq!(
+            b.held_sample,
+            vec![
+                Value::Str("a".into()),
+                Value::Str("b".into()),
+                Value::Str("c".into())
+            ]
+        );
+        // The cells went with the block; they are not listed one by one.
+        assert!(d.cells.is_empty());
+    }
+
+    fn props(wb: &Workbook) -> Vec<crate::controller::display::TempPropChange> {
+        wb.get_temp_status_changes().unwrap().props
+    }
+
+    fn bind(names: &[&str]) -> EditPayload {
+        use crate::edit_action::{BindFormSchema, SchemaFieldSpec};
+        EditPayload::BindFormSchema(BindFormSchema {
+            ref_name: "rec".into(),
+            sheet_idx: 0,
+            block_id: 1,
+            field_from: 0,
+            key_idx: 0,
+            fields: names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| SchemaFieldSpec::new(*n, format!("r{i}")))
+                .collect(),
+            row: true,
+            header_idx: None,
+            unique_together: None,
+        })
+    }
+
+    #[test]
+    fn sheets_created_renamed_and_deleted_are_changes() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{CreateSheet, DeleteSheet, SheetRename};
+        let mut wb = Workbook::default();
+        let sheet = |idx: usize, name: &str| {
+            EditPayload::CreateSheet(CreateSheet {
+                idx,
+                new_name: name.into(),
+            })
+        };
+        committed(&mut wb, vec![sheet(1, "Old"), sheet(2, "Gone")]);
+        step(&mut wb, vec![sheet(3, "New")]);
+        step(
+            &mut wb,
+            vec![EditPayload::SheetRename(SheetRename {
+                old_name: Some("Old".into()),
+                idx: None,
+                new_name: "Renamed".into(),
+            })],
+        );
+        step(
+            &mut wb,
+            vec![EditPayload::DeleteSheet(DeleteSheet { idx: 2 })],
+        );
+        // Made and dropped inside the branch: no trace.
+        step(&mut wb, vec![sheet(1, "Scratch")]);
+        step(
+            &mut wb,
+            vec![EditPayload::DeleteSheet(DeleteSheet { idx: 1 })],
+        );
+
+        let got: Vec<_> = props(&wb)
+            .into_iter()
+            .map(|p| (p.kind, p.from_text, p.to_text, p.steps))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (K::SheetCreated, None, Some("New".into()), vec![0]),
+                (
+                    K::SheetRenamed,
+                    Some("Old".into()),
+                    Some("Renamed".into()),
+                    vec![1]
+                ),
+                (K::SheetDeleted, Some("Gone".into()), None, vec![2]),
+            ]
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].sheets_changed, 1);
+        assert_eq!(steps[0].cell_count, 0);
+    }
+
+    #[test]
+    fn merges_and_sizes_compare_the_fork_with_now() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{MergeCells, SetColWidth, SetRowHeight, SplitMergedCells};
+        let mut wb = Workbook::default();
+        let merge = |r0, c0, r1, c1| {
+            EditPayload::MergeCells(MergeCells {
+                sheet_idx: 0,
+                start_row: r0,
+                start_col: c0,
+                end_row: r1,
+                end_col: c1,
+            })
+        };
+        let split = |row, col| {
+            EditPayload::SplitMergedCells(SplitMergedCells {
+                sheet_idx: 0,
+                row,
+                col,
+            })
+        };
+        let height = |row, height| {
+            EditPayload::SetRowHeight(SetRowHeight {
+                sheet_idx: 0,
+                row,
+                height,
+                auto_fit: None,
+            })
+        };
+        committed(&mut wb, vec![merge(5, 0, 6, 1), height(3, 20.0)]);
+        step(&mut wb, vec![merge(0, 0, 1, 2), split(5, 0)]);
+        step(
+            &mut wb,
+            vec![
+                height(1, 30.0),
+                EditPayload::SetColWidth(SetColWidth {
+                    sheet_idx: 0,
+                    col: 4,
+                    width: 18.0,
+                }),
+            ],
+        );
+        // Set and set back: nothing to review.
+        step(&mut wb, vec![height(3, 25.0)]);
+        step(&mut wb, vec![height(3, 20.0)]);
+        // Merged and split again in the branch: nothing either.
+        step(&mut wb, vec![merge(8, 0, 8, 3), split(8, 0)]);
+
+        let got: Vec<_> = props(&wb)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.kind,
+                    (p.row, p.col, p.row_count, p.col_count),
+                    p.to_size,
+                    p.steps,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (K::Merged, (0, 0, 2, 3), None, vec![0]),
+                (K::Unmerged, (5, 0, 2, 2), None, vec![0]),
+                (K::RowHeight, (1, 0, 1, 0), Some(30.0), vec![1]),
+                (K::ColWidth, (0, 4, 0, 1), Some(18.0), vec![1]),
+            ]
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].merges_changed, 2);
+        assert_eq!(steps[1].sizes_changed, 2);
+    }
+
+    #[test]
+    fn a_block_s_fields_description_and_permissions_are_changes() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{
+            BlockPermissions, ModifyPolicy, SetBlockDescription, SetBlockPermissions,
+        };
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(2, 1, 4, 2), bind(&["k", "v"])]);
+        step(&mut wb, vec![bind(&["k", "qty"])]);
+        step(
+            &mut wb,
+            vec![
+                EditPayload::SetBlockDescription(SetBlockDescription {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    description: "Orders".into(),
+                }),
+                EditPayload::SetBlockPermissions(SetBlockPermissions {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    permissions: BlockPermissions {
+                        remove_block: Some(ModifyPolicy::OwnerOnly),
+                        ..Default::default()
+                    },
+                    modify_policy: None,
+                }),
+            ],
+        );
+
+        let got = props(&wb);
+        assert_eq!(
+            got.iter()
+                .map(|p| (p.kind, p.block_id, p.row, p.col))
+                .collect::<Vec<_>>(),
+            vec![
+                (K::BlockFields, Some(1), 2, 1),
+                (K::BlockDescription, Some(1), 2, 1),
+                (K::BlockPermissions, Some(1), 2, 1),
+            ]
+        );
+        let names = |f: &[crate::controller::display::TempFieldFacets]| {
+            f.iter().map(|f| (f.id, f.name.clone())).collect::<Vec<_>>()
+        };
+        // Same field, new name: matched by id.
+        let (before, after) = (names(&got[0].from_fields), names(&got[0].to_fields));
+        assert_eq!(before[1].0, after[1].0);
+        assert_eq!((before[1].1.as_str(), after[1].1.as_str()), ("v", "qty"));
+        assert_eq!(got[1].from_text.as_deref(), Some(""));
+        assert_eq!(got[1].to_text.as_deref(), Some("Orders"));
+        assert_eq!(
+            got[2].to_permissions.as_ref().unwrap().remove_block,
+            Some(ModifyPolicy::OwnerOnly)
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[1].block_settings_changed, 1);
+
+        // A block made in the branch is a new block, not a settings change.
+        step(&mut wb, vec![block(20, 1, 3, 2).with_id(2)]);
+        step(
+            &mut wb,
+            vec![EditPayload::SetBlockDescription(SetBlockDescription {
+                sheet_idx: 0,
+                block_id: 2,
+                description: "Scratch".into(),
+            })],
+        );
+        assert_eq!(props(&wb).len(), 3);
+    }
 }

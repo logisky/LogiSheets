@@ -40,6 +40,7 @@ import {
     GetShadowCellIdsParams,
     GetAvailableBlockIdParams,
     TempStatusDiff,
+    TempStepInfo,
     BlockDataRow,
     CommentMention,
 } from '../bindings'
@@ -180,7 +181,7 @@ export class Workbook {
                 },
             ],
             undoable: false,
-            temp: false,
+            temp: this.writesToBranch(),
         })
         if (effect.status.type === 'err') {
             return {
@@ -234,7 +235,7 @@ export class Workbook {
                 },
             ],
             undoable: p.undoable ?? true,
-            temp: false,
+            temp: this.writesToBranch(),
         })
         return {commentId, effect}
     }
@@ -260,7 +261,7 @@ export class Workbook {
                 },
             ],
             undoable: p.undoable ?? true,
-            temp: false,
+            temp: this.writesToBranch(),
         })
     }
 
@@ -281,7 +282,7 @@ export class Workbook {
                 },
             ],
             undoable: p.undoable ?? true,
-            temp: false,
+            temp: this.writesToBranch(),
         })
     }
 
@@ -304,7 +305,7 @@ export class Workbook {
                 },
             ],
             undoable: p.undoable ?? true,
-            temp: false,
+            temp: this.writesToBranch(),
         })
     }
 
@@ -317,7 +318,7 @@ export class Workbook {
         return this.execTransaction({
             payloads: [{type: 'upsertPerson', value: author}],
             undoable: false,
-            temp: false,
+            temp: this.writesToBranch(),
         })
     }
 
@@ -444,12 +445,64 @@ export class Workbook {
 
     /**
      * Whether a temp branch is currently open on this workbook. There is only
-     * one branch per workbook and `cleanupTempStatus` discards all of it, so a
-     * caller that wants a scratch branch of its own must check this first
-     * rather than assume the slot is free.
+     * one branch per workbook — a review workspace — and while it is open a
+     * non-temp write is refused, so a caller must either write into it
+     * (`temp: true`) or leave the workbook alone until it is closed.
      */
     public isInTempMode(): Result<boolean> {
         return rpc('isInTempMode', undefined, this._id)
+    }
+
+    /**
+     * The live steps of the open temp branch, oldest first — who made each
+     * one and what it changed. Empty when no branch is open.
+     */
+    public getTempSteps(): Result<readonly TempStepInfo[]> {
+        return rpc('getTempSteps', undefined, this._id)
+    }
+
+    /**
+     * Show the workbook as it was right after temp step `step`, read-only;
+     * omit it to return to the latest version. While an earlier version is on
+     * show, `getTempStatusChanges` reports what changed from the fork up to
+     * that step, and every write is refused. Returns whether the state on
+     * show changed.
+     */
+    public viewTempStep(step?: number): Result<boolean> {
+        const res = rpc('viewTempStep', {step}, this._id) as Result<boolean>
+        if (res === true) {
+            this._onCellUpdate()
+            this._onSheetUpdate()
+        }
+        return res
+    }
+
+    /**
+     * Keep the first `keep` steps of the temp branch and drop the rest; the
+     * branch stays open on what is kept. `keep: 0` discards it. Only a prefix
+     * can be kept — a later step may build on an earlier one. Returns whether
+     * anything changed.
+     */
+    public rollbackTempStatus(keep: number): Result<boolean> {
+        const res = rpc(
+            'rollbackTempStatus',
+            {keep},
+            this._id
+        ) as Result<boolean>
+        if (res === true) {
+            this._onCellUpdate()
+            this._onSheetUpdate()
+        }
+        return res
+    }
+
+    /**
+     * Whether the convenience writers below (comments, fill, sort, …) should
+     * land on the temp branch. They are user actions, so while a branch is
+     * open they join it as steps for review — a plain write would be refused.
+     */
+    private writesToBranch(): boolean {
+        return this.isInTempMode() === true
     }
 
     /** Stable id of the sheet at tab position `sheetIdx`. */
@@ -554,12 +607,12 @@ export class Workbook {
     }
 
     /**
-     * Temp branch (speculative edits). Transactions sent with `temp: true`
-     * land on ONE workbook-wide branch; {@link commitTempStatus} folds it into
-     * the real state, {@link cleanupTempStatus} discards all of it, and
-     * {@link toggleStatus} picks which state reads are served from. Any
-     * non-temp write discards the branch. Check {@link isInTempMode} before
-     * assuming the slot is free.
+     * Temp branch (a review workspace). Transactions sent with `temp: true`
+     * land as steps on ONE workbook-wide branch; {@link commitTempStatus}
+     * folds the live steps into the real state as one undo step,
+     * {@link rollbackTempStatus} keeps a prefix of them, and
+     * {@link cleanupTempStatus} discards all of it. A non-temp write is
+     * refused while the branch is open. Saving writes the committed state.
      */
     public commitTempStatus(): Result<void> {
         return rpc('commitTempStatus', undefined, this._id)
@@ -746,7 +799,7 @@ export class Workbook {
         return this.execTransaction({
             payloads: inputs.map((value) => ({type: 'cellInput', value})),
             undoable: true,
-            temp: false,
+            temp: this.writesToBranch(),
         })
     }
 
@@ -954,7 +1007,7 @@ export class Workbook {
                 },
             ],
             undoable: true,
-            temp: false,
+            temp: this.writesToBranch(),
         })
     }
 

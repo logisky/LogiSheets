@@ -17,10 +17,10 @@
  * the engine gotchas (e.g. BLOCKREF at the cell's own block is refused; use
  * the two-argument #FIELD).
  *
- * Every write refuses while a temp branch is open, since a committed write
- * would discard it: most go through `commitTransaction`; edit_analysis_block,
- * create_pivot, edit_pivot and refresh_pivot commit via logisheets-core's
- * `WorkbookOps` and call `assertScratchBranchFree` themselves first.
+ * Every write joins the temp branch while one is open (see temp-branch.ts):
+ * most go through `commitTransaction`; edit_analysis_block, create_pivot,
+ * edit_pivot and refresh_pivot commit via logisheets-core's `WorkbookOps`,
+ * built by `agentOps` so its transactions follow the branch too.
  */
 
 import {
@@ -41,7 +41,7 @@ import {
 import type {CraftCalc, Value} from 'logisheets-web/pure'
 // The single home for the pivot payload sequences, shared with the browser
 // app — the order they send is load-bearing and must not exist twice.
-import {WorkbookOps, aggregateKeepsFormat} from 'logisheets-core'
+import {aggregateKeepsFormat} from 'logisheets-core'
 import type {AggFunc, DimOrder} from 'logisheets-core'
 import type {
     ActionEffect,
@@ -57,7 +57,7 @@ import type {
 } from 'logisheets-web/pure'
 import type {JSONSchema, Tool, ToolContext, ToolResult} from '../tool.js'
 import {transactionFailure} from './effect.js'
-import {assertScratchBranchFree} from './temp-branch.js'
+import {agentOps, commitPayloads} from './temp-branch.js'
 
 /**
  * Watson editing a sheet is a craft as far as a block's write policy is
@@ -139,13 +139,7 @@ async function commitTransaction(
     label: string,
     undoable = true
 ): Promise<void> {
-    await assertScratchBranchFree(client, label)
-    const tx: Transaction = {payloads, undoable, temp: false}
-    const result = await client.handleTransaction({transaction: tx})
-    if (isErrorMessage(result)) {
-        throw new Error(`${label}: ${result.msg}`)
-    }
-    ensureOk(result, label)
+    await commitPayloads(client, payloads, label, undoable)
 }
 
 // ---------------------------------------------------------------------------
@@ -4129,9 +4123,6 @@ export const editAnalysisBlock: Tool<
     },
     handler: async (input, ctx) => {
         const client = asClient(ctx)
-        // Commits through WorkbookOps, outside the temp branch: refuse up
-        // front rather than discard it.
-        await assertScratchBranchFree(client, 'edit_analysis_block')
         const block = await blockByName(client, input.name)
         if (block.analyzes === undefined) {
             throw new Error(
@@ -4174,7 +4165,7 @@ export const editAnalysisBlock: Tool<
         const numFmtOf = (renderId: string) =>
             source.fieldRenders?.find((r) => r.renderId === renderId)?.style
                 ?.formatter || undefined
-        const ops = new WorkbookOps(client)
+        const ops = await agentOps(client, 'edit_analysis_block')
         const applied = await ops.editAnalysisBlock({
             sheetIdx: block.sheetIdx,
             blockId: block.blockId,
@@ -4332,9 +4323,6 @@ export const createPivot: Tool<
     },
     handler: async (input, ctx) => {
         const client = asClient(ctx)
-        // Commits through WorkbookOps, outside the temp branch: refuse up
-        // front rather than discard it.
-        await assertScratchBranchFree(client, 'create_pivot')
         const all = await client.getAllBlocks({})
         if (isErrorMessage(all)) {
             throw new Error(`getAllBlocks failed: ${all.msg}`)
@@ -4420,7 +4408,7 @@ export const createPivot: Tool<
                 measure: m.measure,
             })),
         ]
-        const ops = new WorkbookOps(client)
+        const ops = await agentOps(client, 'create_pivot')
         const made = await ops.createPivot({
             source: {
                 sheetIdx: source.sheetIdx,
@@ -4584,9 +4572,6 @@ export const editPivot: Tool<
     },
     handler: async (input, ctx) => {
         const client = asClient(ctx)
-        // Commits through WorkbookOps, outside the temp branch: refuse up
-        // front rather than discard it.
-        await assertScratchBranchFree(client, 'edit_pivot')
         const block = await blockByName(client, input.name)
         const was = block.pivot
         if (!was) {
@@ -4658,7 +4643,7 @@ export const editPivot: Tool<
                       func: f.pivotFunc as AggFunc | undefined,
                       measure: f.pivotMeasure,
                   }))
-        const ops = new WorkbookOps(client)
+        const ops = await agentOps(client, 'edit_pivot')
         const made = await ops.editPivot({
             sheetIdx: block.sheetIdx,
             blockId: block.blockId,
@@ -4733,9 +4718,6 @@ export const refreshPivot: Tool<
     },
     handler: async (input, ctx) => {
         const client = asClient(ctx)
-        // Commits through WorkbookOps, outside the temp branch: refuse up
-        // front rather than discard it.
-        await assertScratchBranchFree(client, 'refresh_pivot')
         const block = await blockByName(client, input.name)
         if (!block.pivot) {
             throw new Error(
@@ -4761,7 +4743,7 @@ export const refreshPivot: Tool<
         const source = isErrorMessage(all)
             ? undefined
             : all.find((b) => b.blockId === block.analyzes)
-        const ops = new WorkbookOps(client)
+        const ops = await agentOps(client, 'refresh_pivot')
         const changed = await ops.refreshPivot({
             sheetIdx: block.sheetIdx,
             blockId: block.blockId,

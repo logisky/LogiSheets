@@ -12,7 +12,7 @@ mod executor;
 mod fetcher;
 mod id_manager;
 pub(crate) mod sheet_nav;
-pub use executor::NavExecutor;
+pub use executor::{BlockEvent, BlockEventKind, NavChanges, NavExecutor};
 
 #[derive(Debug, Clone, Default)]
 pub struct Navigator {

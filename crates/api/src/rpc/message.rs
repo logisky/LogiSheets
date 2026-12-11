@@ -30,7 +30,7 @@ use crate::{
     EditPayload, EnumSetInfo, ErrorMessage, FieldValidationVerdict, FormulaDisplayInfo,
     HyperlinkInfo, LinkInfo, MergeCell, PivotExcelNote, PivotPlan, PivotSpecParts,
     ReproducibleCell, RowId, RowInfo, SaveFileResult, ShadowCellInfo, SheetCellId, SheetCoordinate,
-    SheetDimension, SheetId, SheetInfo, Style, TempStatusDiff, Value,
+    SheetDimension, SheetId, SheetInfo, Style, TempStatusDiff, TempStepInfo, Value,
 };
 
 // ============================================================================
@@ -85,6 +85,9 @@ pub enum Message {
     ExportBlockData(ExportBlockDataParams),
     GetTempStatusChanges,
     IsInTempMode,
+    GetTempSteps,
+    RollbackTempStatus(RollbackTempStatusParams),
+    ViewTempStep(ViewTempStepParams),
     GetBlockDisplayWindow(GetBlockDisplayWindowParams),
     GetBlockRowId(GetBlockRowIdParams),
     GetBlockColId(GetBlockColIdParams),
@@ -537,6 +540,32 @@ pub struct CalcConditionParams {
     pub condition: String,
 }
 
+/// Keep the first `keep` steps of the open temp branch and drop the rest; the
+/// branch stays open on what is kept. `keep: 0` discards the branch (as
+/// `cleanupTempStatus`). Only a prefix can be kept: a later step may build on
+/// an earlier one, so skipping one in the middle is not offered. Returns
+/// whether anything changed.
+#[derive(Debug, Clone, TS)]
+#[ts(
+    file_name = "rpc_rollback_temp_status_params.ts",
+    rename_all = "camelCase"
+)]
+pub struct RollbackTempStatusParams {
+    pub keep: usize,
+}
+
+/// Show the workbook as it was right after temp step `step`, read-only, with
+/// `getTempStatusChanges` reporting what changed from the fork up to that
+/// step. Omit `step` (or name the last step) to return to the latest
+/// version. Every write is refused while an earlier version is on show;
+/// committing, rolling back or discarding ends the view first. Returns
+/// whether the state on show changed.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_view_temp_step_params.ts", rename_all = "camelCase")]
+pub struct ViewTempStepParams {
+    pub step: Option<usize>,
+}
+
 /// Resolve a `BLOCKREF(refName, key, field)` triple to the cell it names,
 /// the same way the formula does at evaluation time. Errors on an unknown
 /// ref name, key or field.
@@ -984,11 +1013,20 @@ pub struct Transaction {
     /// Record the result as one undo step. `false` applies it without an undo
     /// entry.
     pub undoable: bool,
-    /// Apply on the workbook's temp branch, opening it if none is open. There is
-    /// one branch per workbook: later temp transactions accumulate on it until
-    /// `commitTempStatus` (one undo step for all of them) or `cleanupTempStatus`
-    /// (discarded). A non-temp transaction discards an open branch first.
+    /// Apply as a new step on the workbook's temp branch, opening it if none is
+    /// open. There is one branch per workbook — a review workspace: steps
+    /// accumulate on it until `commitTempStatus` (one undo step for all of
+    /// them), `rollbackTempStatus` (keep a prefix) or `cleanupTempStatus`
+    /// (discard). A non-temp transaction is REFUSED while a branch is open —
+    /// it does not apply, and the branch is left alone.
     pub temp: bool,
+    /// Who made this step, for the temp-mode review list: `"user"`, `"ai"` or
+    /// `"craft:<id>"` by convention. Ignored unless `temp`. Absent reads as
+    /// the user.
+    pub author: Option<String>,
+    /// One line describing the step for the review list. Ignored unless
+    /// `temp`.
+    pub label: Option<String>,
     /// Join the most recent undo step instead of recording one (of the temp
     /// branch's history when `temp`); `undoable` is then ignored. Undo reverts
     /// both together and redo restores both. For layout measured after an
@@ -1253,6 +1291,12 @@ pub struct WorkbookMethods {
     // The cells were already reported as they were written to the branch, so
     // the commit has no second effect to hand back.
     pub commit_temp_status: fn(book_id: Option<usize>) -> Result<(), ErrorMessage>,
+    pub rollback_temp_status:
+        fn(params: RollbackTempStatusParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
+    pub view_temp_step:
+        fn(params: ViewTempStepParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
+    // The live steps of the open temp branch, oldest first; empty without one.
+    pub get_temp_steps: fn(book_id: Option<usize>) -> Result<Vec<TempStepInfo>, ErrorMessage>,
 
     // Workbook operations
     pub load_workbook:

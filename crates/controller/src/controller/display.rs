@@ -716,7 +716,7 @@ pub fn get_default_col_width() -> f64 {
     8.43
 }
 
-#[derive(Debug, Clone, Default, TS)]
+#[derive(Debug, Clone, Default, PartialEq, TS)]
 #[ts(file_name = "value.ts", tag = "type")]
 pub enum Value {
     Str(String),
@@ -770,8 +770,256 @@ pub struct TempCellChange {
     pub sheet_idx: usize,
     pub row: usize,
     pub col: usize,
+    /// How the cell changed, judged by its INPUT (formula, or literal when
+    /// neither side has a formula) against its OUTPUT (value) — see
+    /// [`TempChangeKind`].
+    pub kind: TempChangeKind,
     pub old_value: Value,
     pub new_value: Value,
+    /// The formula before the branch, without the leading `=`; absent when
+    /// the cell had none.
+    pub old_formula: Option<String>,
+    /// The formula now, without the leading `=`; absent when there is none.
+    pub new_formula: Option<String>,
+    /// The last step that changed this cell (its value, or its style for a
+    /// `styleOnly` change) — the one to name when asked "who did this".
+    pub step: usize,
+    /// Every step that changed this cell's INPUT, ascending, with what it
+    /// left there. Empty for a `recalculated` or `styleOnly` cell. Lets a
+    /// review UI light up exactly the cells a step wrote, and say what each
+    /// step wrote: a step's before is the previous write's after (or
+    /// `old_value` for the first).
+    pub writes: Vec<TempCellWrite>,
+}
+
+/// One step's write to a cell: what the cell held right after that step.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_cell_write.ts", rename_all = "camelCase")]
+pub struct TempCellWrite {
+    pub step: usize,
+    pub value: Value,
+    /// Its formula then, without the leading `=`; absent when none.
+    pub formula: Option<String>,
+}
+
+/// What happened to a cell on the temp branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_change_kind.ts", rename_all = "camelCase")]
+pub enum TempChangeKind {
+    /// Its formula or literal was set to something else.
+    Written,
+    /// Its input is unchanged; its value moved because something it
+    /// depends on did.
+    Recalculated,
+    /// It held something and is now empty.
+    Cleared,
+    /// Only its style changed.
+    StyleOnly,
+}
+
+/// A run of rows or columns the temp branch inserted or removed: adjacent
+/// lines one step changed the same way.
+///
+/// Lines are matched by id, never by index, so positions stay right however
+/// later steps shift things. A removed run sits after the nearest line before
+/// it that still exists — its *anchor* — so a gap does not drift when lines
+/// above it come or go.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_line_change.ts", rename_all = "camelCase")]
+pub struct TempLineChange {
+    pub sheet_idx: usize,
+    /// Set when these are a block's own rows (records) or columns (fields):
+    /// then `start` is still a sheet index, and the change only spans the
+    /// block's extent across — see `cross_start`.
+    pub block_id: Option<usize>,
+    pub is_row: bool,
+    pub kind: TempLineChangeKind,
+    /// `inserted`: the current index of the run's first line. `removed`: the
+    /// current index of the line just after the gap — the anchor's index
+    /// plus one, or `0` when nothing before the run survives. A gap at the
+    /// end of the sheet can name an index one past the last line.
+    pub start: usize,
+    pub count: usize,
+    /// `removed`: the index the run's first line had before the branch —
+    /// within the block for a block's lines. Absent for `inserted`.
+    pub original_start: Option<usize>,
+    /// For a block's lines: where the block sits on the other axis (its
+    /// first column for rows, first row for columns) and how many it spans.
+    /// Zero for the sheet's own lines, which span the whole sheet.
+    pub cross_start: usize,
+    pub cross_count: usize,
+    /// The step that inserted or removed the run.
+    pub step: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_line_change_kind.ts", rename_all = "camelCase")]
+pub enum TempLineChangeKind {
+    Inserted,
+    Removed,
+}
+
+/// A block the temp branch created, removed or moved, as it stands across
+/// the shown steps: a block created and later moved is `created` where it
+/// is now; one created and later removed is not here at all; one moved and
+/// later removed is `removed` where it was before the branch.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_block_change.ts", rename_all = "camelCase")]
+pub struct TempBlockChange {
+    pub sheet_idx: usize,
+    pub block_id: usize,
+    pub kind: TempBlockChangeKind,
+    /// Where the block is now — for `removed`, where it was (its master cell
+    /// is a sheet cell, so the place outlives the block). Rows above that
+    /// were inserted or removed since move it like any cell.
+    pub row: usize,
+    pub col: usize,
+    pub row_count: usize,
+    pub col_count: usize,
+    /// `moved`: where its top-left cell was before the branch, by today's
+    /// indices. Absent when that place no longer exists.
+    pub from_row: Option<usize>,
+    pub from_col: Option<usize>,
+    /// The block's reference name (the name formulas use), when it has one.
+    pub ref_name: Option<String>,
+    /// `removed`: how many of its cells had a value when it was removed —
+    /// the data that went with it — and the first few of those values.
+    /// Zero and empty otherwise.
+    pub held_count: usize,
+    pub held_sample: Vec<Value>,
+    /// The step that created, removed or (last) moved it.
+    pub step: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_block_change_kind.ts", rename_all = "camelCase")]
+pub enum TempBlockChangeKind {
+    Created,
+    Removed,
+    Moved,
+}
+
+/// A change to something other than cell content, rows/columns or a block's
+/// place: a sheet, a merge, a row height or column width, or a block's
+/// fields, description or permissions. Before is the fork, after is the
+/// version on show; a change undone within the branch is not reported.
+///
+/// One flat shape for every kind; `kind` says which fields are set.
+#[derive(Debug, Clone, Default, TS)]
+#[ts(file_name = "temp_prop_change.ts", rename_all = "camelCase")]
+pub struct TempPropChange {
+    pub kind: TempPropKind,
+    /// The sheet's tab position now; absent for a deleted sheet.
+    pub sheet_idx: Option<usize>,
+    /// Every step that touched it, ascending.
+    pub steps: Vec<usize>,
+    /// `sheetCreated` / `sheetRenamed`: the name now. `sheetDeleted` /
+    /// `sheetRenamed`: `fromText` is the name before. Block descriptions:
+    /// before and after.
+    pub from_text: Option<String>,
+    pub to_text: Option<String>,
+    /// The place: a merge's area, a block's area, the row (`rowHeight`) or
+    /// column (`colWidth`). Zero where there is none.
+    pub row: usize,
+    pub col: usize,
+    pub row_count: usize,
+    pub col_count: usize,
+    /// `rowHeight` in points, `colWidth` in characters. Absent means the
+    /// default.
+    pub from_size: Option<f64>,
+    pub to_size: Option<f64>,
+    pub block_id: Option<usize>,
+    /// The block's reference name, when it has one.
+    pub ref_name: Option<String>,
+    /// `blockFields`: the fields before and after, in schema order.
+    pub from_fields: Vec<TempFieldFacets>,
+    pub to_fields: Vec<TempFieldFacets>,
+    /// `blockPermissions`: the default policy and per-operation overrides,
+    /// before and after.
+    pub from_policy: Option<crate::edit_action::ModifyPolicy>,
+    pub to_policy: Option<crate::edit_action::ModifyPolicy>,
+    pub from_permissions: Option<crate::edit_action::BlockPermissions>,
+    pub to_permissions: Option<crate::edit_action::BlockPermissions>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_prop_kind.ts", rename_all = "camelCase")]
+pub enum TempPropKind {
+    #[default]
+    SheetCreated,
+    SheetDeleted,
+    SheetRenamed,
+    Merged,
+    Unmerged,
+    RowHeight,
+    ColWidth,
+    BlockFields,
+    BlockDescription,
+    BlockPermissions,
+}
+
+/// One field of a block as a reviewer compares it.
+#[derive(Debug, Clone, Default, PartialEq, TS)]
+#[ts(file_name = "temp_field_facets.ts", rename_all = "camelCase")]
+pub struct TempFieldFacets {
+    /// Stable across renames: matches a field before to itself after.
+    pub id: u32,
+    pub name: String,
+    /// Field type kind: `unspecified` | `string` | `number` | ...
+    pub kind: String,
+    pub required: bool,
+    pub unique: bool,
+    pub value_formula: Option<String>,
+    pub validation_formula: Option<String>,
+    pub default_value: Option<String>,
+    pub description: Option<String>,
+    /// `inherit` | `ownerOnly` | `anyone`.
+    pub write_policy: String,
+}
+
+/// One live step of the open temp branch, as the review list shows it. Steps
+/// are numbered from 0 in the order they were made; rolling back to keep `n`
+/// steps keeps indices `0..n`.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_step_info.ts", rename_all = "camelCase")]
+pub struct TempStepInfo {
+    pub idx: usize,
+    /// Free text the writer gave: `"user"`, `"ai"` or `"craft:<id>"` by
+    /// convention. Absent means the user.
+    pub author: Option<String>,
+    /// One line describing the step, when the writer gave one.
+    pub label: Option<String>,
+    /// Cells this step wrote: their formula or literal changed.
+    pub cell_count: usize,
+    /// Cells whose value moved because of this step without being written
+    /// (formula dependents).
+    pub recalculated_count: usize,
+    /// Cells whose style changed.
+    pub style_count: usize,
+    pub rows_inserted: usize,
+    pub rows_removed: usize,
+    pub cols_inserted: usize,
+    pub cols_removed: usize,
+    /// Rows and columns inside blocks (records and fields) this step
+    /// inserted or removed.
+    pub block_rows_inserted: usize,
+    pub block_rows_removed: usize,
+    pub block_cols_inserted: usize,
+    pub block_cols_removed: usize,
+    /// Blocks this step created, removed or moved.
+    pub blocks_created: usize,
+    pub blocks_removed: usize,
+    pub blocks_moved: usize,
+    /// Sheets this step created, deleted or renamed.
+    pub sheets_changed: usize,
+    /// Merges it made or split.
+    pub merges_changed: usize,
+    /// Row heights and column widths it set.
+    pub sizes_changed: usize,
+    /// Blocks whose fields, description or permissions it changed.
+    pub block_settings_changed: usize,
+    /// Tab positions of the sheets this step changed cells on, ascending.
+    pub sheet_idxs: Vec<usize>,
 }
 
 /// Diff between the active temp branch and the committed branch.
@@ -781,6 +1029,17 @@ pub struct TempCellChange {
 #[ts(file_name = "temp_status_diff.ts", rename_all = "camelCase")]
 pub struct TempStatusDiff {
     pub cells: Vec<TempCellChange>,
+    /// Rows and columns inserted or removed, by sheet, rows before columns,
+    /// then by `start`. The cells of a removed line are not in `cells`.
+    pub lines: Vec<TempLineChange>,
+    /// Blocks created, removed or moved, by sheet, then by place.
+    pub blocks: Vec<TempBlockChange>,
+    /// Sheets, merges, sizes and block settings changed.
+    pub props: Vec<TempPropChange>,
+    /// The step whose version is on show, when an earlier one is being
+    /// viewed (read-only). `cells` and `lines` are then the changes from the
+    /// fork up to and including that step: what that version changed in all.
+    pub viewed_step: Option<usize>,
 }
 
 #[derive(Debug, Clone, TS)]

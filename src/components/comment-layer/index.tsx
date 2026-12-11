@@ -89,7 +89,7 @@ export const CommentLayer = observer(function CommentLayer({
             await dataSvc.handleTransaction({
                 payloads: [payload],
                 undoable: true,
-                temp: false,
+                temp: globalStore.isTempMode,
             })
             await refresh()
         },

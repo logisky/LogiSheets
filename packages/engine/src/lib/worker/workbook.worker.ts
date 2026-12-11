@@ -36,6 +36,7 @@ import type {
     CellCoordinateWithSheet,
     BlockDataRow,
     TempStatusDiff,
+    TempStepInfo,
     CellInput,
     PredictFillParams,
     LinkInfo,
@@ -650,6 +651,28 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return this.workbook.isInTempMode()
     }
 
+    public getTempSteps(): Result<readonly TempStepInfo[]> {
+        return this.workbook.getTempSteps()
+    }
+
+    public viewTempStep(params: {step?: number}): Result<boolean> {
+        const result = this.workbook.viewTempStep(params.step)
+        // Another version under the canvas: repaint everything.
+        if (result === true) {
+            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        }
+        return result
+    }
+
+    public rollbackTempStatus(params: {keep: number}): Result<boolean> {
+        const result = this.workbook.rollbackTempStatus(params.keep)
+        // Like a discard, a rollback rewinds values under the canvas.
+        if (result === true) {
+            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        }
+        return result
+    }
+
     public toggleStatus(useTemp: boolean): Result<void> {
         return this.workbook.toggleStatus(useTemp)
     }
@@ -1009,6 +1032,15 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.IsInTempMode:
                     result = this.isInTempMode()
+                    break
+                case MethodName.GetTempSteps:
+                    result = this.getTempSteps()
+                    break
+                case MethodName.RollbackTempStatus:
+                    result = this.rollbackTempStatus(args)
+                    break
+                case MethodName.ViewTempStep:
+                    result = this.viewTempStep(args)
                     break
                 case MethodName.GetSheetNameByIdx:
                     result = this.getSheetNameByIdx(args)

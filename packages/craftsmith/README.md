@@ -37,6 +37,8 @@ import type {SkillCtx} from 'logisheets-craftsmith/authoring'
 
 /**
  * @tool One-line description the model uses to decide when to call.
+ * @title Write greeting          // short name people see; optional
+ * @title [zh-CN] 写问候语          // one per language
  * @param row  Zero-based row index.
  * @mutates true          // none | temp | true   (default: none)
  * @confirm always        // never | once | always | destructive  (default: never / always-if-mutates)

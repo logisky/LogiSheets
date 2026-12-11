@@ -24,6 +24,7 @@ import {
 import {useToast} from '@/ui/notification/useToast'
 import {useHostWindow} from '@/ui/popout-window'
 import {followHyperlink, getHyperlink, openableUrl} from '@/core/hyperlinks'
+import {globalStore} from '@/store'
 
 /** Excel's built-in Hyperlink cell style: blue, single underline. */
 const LINK_COLOR = 'FF0563C1'
@@ -171,7 +172,7 @@ export function HyperlinkDialog({
         const r = await dataSvc.handleTransaction({
             payloads,
             undoable: true,
-            temp: false,
+            temp: globalStore.isTempMode,
         })
         if (isErrorMessage(r)) {
             setError(r.msg)

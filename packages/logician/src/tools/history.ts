@@ -4,9 +4,8 @@
  * any edit, whether made by the user or by Watson.
  *
  * While a temp branch is open, the engine steps the branch's own history
- * instead (stopping at the fork point, never into committed history), and
- * unlike other actions an undo/redo does not discard the branch — so these
- * skip the `assertScratchBranchFree` check the write tools make.
+ * instead (stopping at the fork point, never into committed history), so an
+ * undo here takes back the latest step under review, not a committed edit.
  */
 
 import {isErrorMessage} from 'logisheets-web/pure'

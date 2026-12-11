@@ -34,6 +34,7 @@ import {
     usesOperator,
     type DvForm,
 } from './form'
+import {globalStore} from '@/store'
 
 export interface DataValidationDialogProps {
     dataSvc: DataService
@@ -115,7 +116,7 @@ export const DataValidationDialog: React.FC<DataValidationDialogProps> = ({
                 },
             ],
             undoable: true,
-            temp: false,
+            temp: globalStore.isTempMode,
         })
         if (isErrorMessage(res)) {
             setFailure(res.msg)

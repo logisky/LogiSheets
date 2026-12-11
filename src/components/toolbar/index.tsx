@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import type {FC, ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
@@ -277,6 +277,10 @@ export const Toolbar = observer(
         craftActive,
     }: ToolbarProps) => {
         const {t} = useTranslation()
+        const tempBarSlot = useCallback(
+            (el: HTMLDivElement | null) => globalStore.setTempBarSlot(el),
+            []
+        )
         const engine = useEngine()
         const DATA_SERVICE = engine.getDataService()
         const ops = useOps()
@@ -419,14 +423,23 @@ export const Toolbar = observer(
         const undo = () => DATA_SERVICE.undo()
         const redo = () => DATA_SERVICE.redo()
 
-        // Temp mode toggle
-        const onToggleTempMode = () => {
-            const next = !globalStore.isTempMode
-            if (!next) {
-                // Exiting temp mode: commit accumulated temp work as one undo step
-                DATA_SERVICE.getWorkbook().commitTempStatus()
+        // Temp mode toggle. Turning it on opens the review workspace. Turning
+        // it off is a decision about the steps on it, and the toolbar is not
+        // where to make that blind: with steps waiting it opens the review
+        // list instead (it used to commit them silently). With none, there is
+        // nothing to decide and it simply turns off.
+        const onToggleTempMode = async () => {
+            if (!globalStore.isTempMode) {
+                globalStore.setTempMode(true, 'user')
+                return
             }
-            globalStore.setTempMode(next)
+            const steps = await DATA_SERVICE.getWorkbook().getTempSteps()
+            if (!isErrorMessage(steps) && steps.length > 0) {
+                globalStore.requestTempReview()
+                return
+            }
+            await DATA_SERVICE.getWorkbook().cleanupTempStatus()
+            globalStore.setTempMode(false)
         }
 
         // Painter / font / fill
@@ -1310,6 +1323,17 @@ export const Toolbar = observer(
                 appData: envelope,
             })
             if (isErrorMessage(saveResult)) return
+            // Saving writes the committed workbook: steps still waiting in
+            // temp mode are not in the file. Say so, or the file is quietly
+            // missing what is on screen.
+            if (globalStore.isTempMode) {
+                const steps = await DATA_SERVICE.getWorkbook().getTempSteps()
+                if (!isErrorMessage(steps) && steps.length > 0) {
+                    toast.warn(
+                        String(t('ui.tempMode.notSaved', {count: steps.length}))
+                    )
+                }
+            }
             const {code, data} = saveResult
             if (code !== 0) throw Error('error saving')
             // data is Vec<u8> from Rust, serialized as a JS array by serde_wasm_bindgen
@@ -1440,6 +1464,9 @@ export const Toolbar = observer(
                         onChange={(_, v) => setActiveTab(v)}
                         sx={{
                             minHeight: 0,
+                            // The temp-mode bar to the right gives way, not
+                            // the tabs.
+                            flexShrink: 0,
                             '& .MuiTab-root': {
                                 minHeight: 0,
                                 minWidth: 0,
@@ -1469,13 +1496,12 @@ export const Toolbar = observer(
                         />
                     </Tabs>
                     <span className={styles.grow} />
+                    {/* The temp-mode bar, when the mode is on: rendered by the
+                        grid's view (it steps through the grid's changes) and
+                        portalled in here, out of the way of the cells. */}
+                    <div ref={tempBarSlot} className={styles.tempBarSlot} />
                     {/* Document-level actions. Saving lives here rather than
-                        only in the File menu because it is the most-used one.
-                        Temp mode used to announce itself here too, as a chip
-                        whose single action was to commit; the bar over the
-                        grid says the same thing with the change count and both
-                        exits, and two amber pills for one state read as two
-                        features. */}
+                        only in the File menu because it is the most-used one. */}
                     <Tooltip
                         title={
                             globalStore.showComments
@@ -1547,12 +1573,6 @@ export const Toolbar = observer(
                                                     : null
                                             )
                                         },
-                                    },
-                                    {
-                                        label: t('toolbar.view.diffLayer'),
-                                        checked: globalStore.diffLayerEnabled,
-                                        onChange: (v: boolean) =>
-                                            globalStore.setDiffLayerEnabled(v),
                                     },
                                     {
                                         label: t('toolbar.view.blockOverlays'),
@@ -1907,7 +1927,7 @@ export const Toolbar = observer(
                                               )
                                     }
                                     icon={<ScienceIcon fontSize="small" />}
-                                    onClick={onToggleTempMode}
+                                    onClick={() => void onToggleTempMode()}
                                     active={globalStore.isTempMode}
                                 />
                             </div>

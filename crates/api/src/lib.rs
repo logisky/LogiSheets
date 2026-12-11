@@ -49,10 +49,12 @@
 //!   write to B4 before an `InsertRows` lands on a different cell than after.
 //! - **`undoable` defaults to `false`** on [`PayloadsAction::new`]; call
 //!   `set_undoable(true)` for a write the user should be able to undo.
-//! - **The temp branch is workbook-wide.** `handle_action_in_temp_status`
-//!   opens one branch that later temp writes accumulate on until
-//!   `commit_temp_status` or `clean_temp_status`; any non-temp write
-//!   discards it. Check `is_in_temp_mode` before opening one of your own.
+//! - **The temp branch is workbook-wide, and it is a review.**
+//!   `handle_action_in_temp_status` opens one branch; every later temp write
+//!   is a step on it (`get_temp_steps`) until `commit_temp_status` (all steps,
+//!   one undo step), `rollback_temp_status` (keep a prefix) or
+//!   `clean_temp_status`. A non-temp write is REFUSED while it is open
+//!   (`TEMP_MODE_OPEN_REFUSAL`), and `save` writes the committed state.
 //! - **Reads return [`Result`]** with [`Error`]; the RPC layer flattens that
 //!   to [`ErrorMessage`].
 
@@ -72,7 +74,7 @@ pub use logisheets_controller::controller::display::{
     CellImageInfo, CellPosition, ChartAxisScaleInfo, ChartDataLabelsInfo, ChartInfo,
     ChartOfPieSplitInfo, ChartSeriesInfo, ColInfo, DisplayWindow, DisplayWindowRequest,
     DisplayWindowWithStartPoint, LinkInfo, RowInfo, ShadowCellInfo, SheetInfo, TempCellChange,
-    TempStatusDiff,
+    TempStatusDiff, TempStepInfo,
 };
 
 // Re-export edit actions
@@ -95,7 +97,9 @@ pub use logisheets_controller::edit_action::{
 pub use logisheets_controller::controller::style::{PatternFill, from_hex_str};
 
 // Re-export error types (via api module re-exports)
-pub use logisheets_controller::{Context, Error, ErrorMessage, Result, take_last_error};
+pub use logisheets_controller::{
+    Context, Error, ErrorMessage, Result, StepMeta, TEMP_MODE_OPEN_REFUSAL, take_last_error,
+};
 
 // Re-export shadow-cell kind so RPC payloads and host code can tag
 // which derived computation each shadow cell represents.

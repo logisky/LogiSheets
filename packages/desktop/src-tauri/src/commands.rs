@@ -199,20 +199,23 @@ impl AppState {
                             params.col_idx,
                         )),
                         Message::HandleTransaction(params) => {
-                            let effect =
+                            let result =
                                 controller::handle_transaction(&mut mgr, id, params.transaction);
-                            // If the engine rejected the tx, surface the captured error string
-                            // (native logs to stderr; the browser edge logs to the console).
-                            if let logisheets_rs::StatusCode::Err(_) = effect.status {
-                                if let Some(msg) = logisheets_rs::take_last_error() {
-                                    eprintln!("[handle_transaction] engine error: {}", msg);
+                            // The reason travels on the effect; mirror it to stderr for
+                            // whoever is watching, and drain `take_last_error` either way
+                            // so it cannot leak into the next transaction's report.
+                            let captured = logisheets_rs::take_last_error();
+                            if let Ok(effect) = &result {
+                                if let logisheets_rs::StatusCode::Err(_) = effect.status {
+                                    if let Some(msg) = effect.error_message.clone().or(captured) {
+                                        eprintln!("[handle_transaction] engine error: {}", msg);
+                                    }
                                 }
                             }
-                            ok_to_json(&effect)
+                            res_to_json(result)
                         }
                         Message::ToggleStatus(params) => {
-                            controller::toggle_status(&mut mgr, id, params.use_temp);
-                            Value::Null
+                            res_to_json(controller::toggle_status(&mut mgr, id, params.use_temp))
                         }
                         Message::BatchGetCellInfoById(params) => res_to_json(
                             controller::batch_get_cell_info_by_id(&mut mgr, id, params.ids),
@@ -231,9 +234,12 @@ impl AppState {
                             params.name,
                             &params.content,
                         )),
-                        Message::SaveWorkbook(params) => {
-                            ok_to_json(&controller::save_file(&mut mgr, id, params.app_data))
-                        }
+                        Message::SaveWorkbook(params) => res_to_json(controller::save_file(
+                            &mut mgr,
+                            id,
+                            params.app_data,
+                            params.resolve_block_refs.unwrap_or(false),
+                        )),
                         Message::GetCellId(params) => res_to_json(controller::get_cell_id(
                             &mut mgr,
                             id,
@@ -431,11 +437,108 @@ impl AppState {
                             params.end_row,
                             params.end_col,
                         )),
+                        Message::GetConditionalFormattingRules(params) => res_to_json(
+                            ws::get_conditional_formatting_rules(&mgr, id, params.sheet_idx),
+                        ),
+                        Message::PivotPlan(params) => res_to_json(controller::pivot_plan(
+                            &mgr,
+                            id,
+                            params.sheet_idx,
+                            params.block_id,
+                        )),
+                        Message::PivotExcelNote(params) => {
+                            res_to_json(controller::pivot_excel_note(
+                                &mgr,
+                                id,
+                                params.sheet_idx,
+                                params.block_id,
+                            ))
+                        }
+                        Message::PivotPlanFor(params) => res_to_json(controller::pivot_plan_for(
+                            &mgr,
+                            id,
+                            params.sheet_idx,
+                            params.source_block,
+                            params.spec,
+                        )),
+                        Message::MayModifyBlock(params) => {
+                            res_to_json(controller::may_modify_block(
+                                &mgr,
+                                id,
+                                params.sheet_idx,
+                                params.block_id,
+                                params.op,
+                                params.actor,
+                            ))
+                        }
+                        Message::CheckFieldValidation(params) => {
+                            res_to_json(controller::check_field_validation(
+                                &mut mgr,
+                                id,
+                                params.sheet_idx,
+                                params.row,
+                                params.col,
+                                params.proposed,
+                                params.earlier,
+                            ))
+                        }
+                        Message::GetDataValidation(params) => {
+                            res_to_json(controller::get_data_validation(
+                                &mut mgr,
+                                id,
+                                params.sheet_idx,
+                                params.row,
+                                params.col,
+                            ))
+                        }
+                        Message::CheckDataValidation(params) => {
+                            res_to_json(controller::check_data_validation(
+                                &mut mgr,
+                                id,
+                                params.sheet_idx,
+                                params.row,
+                                params.col,
+                                params.proposed,
+                            ))
+                        }
+                        Message::GetHyperlink(params) => res_to_json(controller::get_hyperlink(
+                            &mut mgr,
+                            id,
+                            params.sheet_idx,
+                            params.row,
+                            params.col,
+                        )),
+                        Message::GetBlockModifyInfo(params) => {
+                            res_to_json(controller::get_block_modify_info(
+                                &mgr,
+                                id,
+                                params.sheet_idx,
+                                params.block_id,
+                            ))
+                        }
+                        Message::DuplicateBlockKeys => {
+                            res_to_json(controller::duplicate_block_keys(&mgr, id))
+                        }
+                        Message::GetEnumSets => res_to_json(controller::get_enum_sets(&mgr, id)),
+                        Message::GetDefinedNames => {
+                            res_to_json(controller::get_defined_names(&mgr, id))
+                        }
+                        Message::GetBlockOpForPayloads => {
+                            res_to_json(controller::get_block_op_for_payloads(&mgr, id))
+                        }
+                        Message::GetBlockOpPolicies(params) => {
+                            res_to_json(controller::get_block_op_policies(
+                                &mgr,
+                                id,
+                                params.sheet_idx,
+                                params.block_id,
+                            ))
+                        }
+                        Message::GetVersion => res_to_json(controller::get_version(&mgr, id)),
                         Message::Undo => ok_to_json(&controller::undo(&mut mgr, id)),
                         Message::Redo => ok_to_json(&controller::redo(&mut mgr, id)),
                         Message::CleanHistory => {
-                            controller::clean_history(&mut mgr, id);
-                            Value::Null
+                            res_to_json(controller::clean_history(&mut mgr, id))
                         }
                         Message::GetAllBlockFields => {
                             res_to_json(controller::get_all_block_fields(&mut mgr, id))
@@ -454,13 +557,20 @@ impl AppState {
                             ok_to_json(&controller::get_formula_function_names(&mgr, id))
                         }
                         Message::GetAppData => ok_to_json(&controller::get_app_data(&mgr, id)),
-                        Message::CleanTempStatus => {
-                            controller::clean_temp_status(&mut mgr, id);
-                            Value::Null
+                        Message::CleanupTempStatus => {
+                            res_to_json(controller::clean_temp_status(&mut mgr, id))
                         }
                         Message::CommitTempStatus => {
-                            ok_to_json(&controller::commit_temp_status(&mut mgr, id))
+                            res_to_json(controller::commit_temp_status(&mut mgr, id))
                         }
+                        Message::RollbackTempStatus(params) => {
+                            res_to_json(controller::rollback_temp_status(&mut mgr, id, params.keep))
+                        }
+                        Message::ViewTempStep(params) => {
+                            res_to_json(controller::view_temp_step(&mut mgr, id, params.step))
+                        }
+                        Message::IsInTempMode => res_to_json(controller::is_in_temp_mode(&mgr, id)),
+                        Message::GetTempSteps => res_to_json(controller::get_temp_steps(&mgr, id)),
                         Message::CheckBindBlock(params) => {
                             ok_to_json(&controller::check_bind_block(
                                 &mut mgr,

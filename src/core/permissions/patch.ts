@@ -14,6 +14,7 @@ import {getEngine} from '@/core/engine'
 import {fieldAt} from './field-editable'
 import {callerRegistry} from 'logisheets-core'
 import i18n from '@/core/i18n/i18n'
+import {globalStore} from '@/store'
 
 const CALLER_UUID_KEY = '__callerUuid'
 const PATCHED_FLAG = '__logisheetsPermPatched'
@@ -765,6 +766,18 @@ function applyPatch() {
         ) {
             const callerUuid =
                 params?.[CALLER_UUID_KEY] ?? callerRegistry.getUserUuid()
+
+            // An earlier version of the temp-mode changes is on show,
+            // read-only. The engine refuses the write too; this says why,
+            // instead of letting the typed value silently vanish.
+            const tx0 = params?.transaction as Transaction | undefined
+            if (globalStore.tempViewedStep !== null && tx0?.payloads.length) {
+                toast.warning(i18n.t('ui.tempMode.viewReadOnly'))
+                return Promise.resolve({
+                    msg: 'an earlier temp-mode version is on show, read-only',
+                    ty: 409,
+                })
+            }
 
             const validate = (
                 this as unknown as {

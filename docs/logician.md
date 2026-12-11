@@ -158,18 +158,27 @@ Two more safety rails are ordinary workbook features rather than AI ones:
 and `build__checkpoint` takes a snapshot to roll back to. Undo works on an
 agent's turn exactly as it works on yours.
 
-### The scratch branch is the user's
+### Temp mode is a review, and the agent writes into it
 
-A workbook has exactly one temp branch, and discarding it discards all of it.
-`edit__preview_changes` and `edit__goal_seek` want one for their dry runs, but
-so does the person who turned on **Temp mode** to try something — and a
-committed write discards the branch outright, so an agent writing mid-session
-would delete work the user was still looking at.
+A workbook has exactly one temp branch, and it is a review workspace: every
+transaction written while it is open is a **step** — with an author (`user`,
+`ai`, `craft:<id>`) and a label — and nothing reaches the workbook until a
+person accepts all of it (one undo step), keeps the first N steps, or throws it
+away. The engine refuses a plain write while the branch is open, so nothing can
+end it by accident.
 
-So the agent checks first. While a branch is open that the agent did not open,
-every write tool and both dry-run tools refuse and say why, and the model is
-expected to relay that: commit or discard the temp-mode changes, then ask
-again. Nothing an agent does can take that branch away from you.
+The agent follows that rule rather than working around it. Every write a tool
+makes goes through one helper (`commitPayloads`) and, under the `Agent` loop,
+through one client wrapper (`reviewingClient`), so while temp mode is open each
+of the agent's writes lands as an `ai` step labelled with the tool's name. A
+host can also ask for the agent's edits to be reviewed **always**
+(`AgentOptions.reviewEdits`): then the first write opens temp mode, and the
+per-tool confirmation prompt is skipped — the review is the confirmation.
+
+The agent never ends the branch. `edit__preview_changes` and `edit__goal_seek`
+need scratch space: with no branch open they open one and discard it; with one
+open they write onto it and cut back to exactly the step count they found, so
+the reviewer's steps are untouched.
 
 ## Watson
 

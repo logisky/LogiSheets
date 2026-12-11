@@ -37,6 +37,7 @@ import type {
     BlockOpForPayload,
     BlockOpPolicy,
     TempStatusDiff,
+    TempStepInfo,
     ShadowCellInfo,
     Client,
     CellImageInfo,
@@ -509,6 +510,23 @@ export class WorkbookClient implements Client {
 
     isInTempMode(): Resp<boolean> {
         return this._call(MethodName.IsInTempMode) as Resp<boolean>
+    }
+
+    getTempSteps(): Resp<readonly TempStepInfo[]> {
+        return this._call(MethodName.GetTempSteps) as Resp<
+            readonly TempStepInfo[]
+        >
+    }
+
+    viewTempStep(params: {step?: number}): Resp<boolean> {
+        return this._call(MethodName.ViewTempStep, params) as Resp<boolean>
+    }
+
+    rollbackTempStatus(params: {keep: number}): Resp<boolean> {
+        return this._call(
+            MethodName.RollbackTempStatus,
+            params
+        ) as Resp<boolean>
     }
 
     // ========================================================================

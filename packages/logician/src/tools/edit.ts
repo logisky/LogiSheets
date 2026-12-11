@@ -21,7 +21,7 @@ import type {
 } from 'logisheets-web/pure'
 import type {JSONSchema, Tool, ToolContext} from '../tool.js'
 import {transactionFailure} from './effect.js'
-import {assertScratchBranchFree, withTempBranch} from './temp-branch.js'
+import {commitPayloads, withTempBranch} from './temp-branch.js'
 
 /** Narrow ToolContext.workbook to the concrete `Client` from
  *  logisheets-web. `WorkbookClient` is a type alias for `Client` —
@@ -46,15 +46,7 @@ async function commitTransaction(
     payloads: EditPayload[],
     label: string
 ): Promise<void> {
-    await assertScratchBranchFree(client, label)
-    const tx: Transaction = {payloads, undoable: true, temp: false}
-    const result = await client.handleTransaction({transaction: tx})
-    if (isErrorMessage(result)) {
-        throw new Error(`${label}: ${result.msg}`)
-    }
-    if (result.status.type === 'err') {
-        throw transactionFailure(label, result)
-    }
+    await commitPayloads(client, payloads, label)
 }
 
 // ---------------------------------------------------------------------------

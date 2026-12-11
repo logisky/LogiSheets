@@ -28,6 +28,8 @@ pub struct ContainerExecutor {
     pub container: DataContainer,
     pub cells_removed: Vec<(SheetId, CellId)>,
     pub value_changed: Vec<(SheetId, CellId)>,
+    /// Cells whose own style was set (row/column styles are not cells).
+    pub style_changed: Vec<(SheetId, CellId)>,
 }
 
 impl ContainerExecutor {
@@ -36,6 +38,7 @@ impl ContainerExecutor {
             container,
             cells_removed: vec![],
             value_changed: vec![],
+            style_changed: vec![],
         }
     }
 
@@ -90,6 +93,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -160,6 +164,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -188,6 +193,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -395,6 +401,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -440,6 +447,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -470,6 +478,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -500,6 +509,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -530,6 +540,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -560,6 +571,7 @@ impl ContainerExecutor {
                         container,
                         cells_removed,
                         value_changed: self.value_changed,
+                        style_changed: self.style_changed,
                     },
                     true,
                 ))
@@ -574,6 +586,7 @@ impl ContainerExecutor {
                     payload.row,
                     payload.col,
                 )?);
+                self.style_changed.push((sheet_id, cell_id));
                 if let Some(c) = self.container.get_cell_mut(sheet_id, &cell_id) {
                     let new_id = ctx.get_new_style_id(c.style, payload.style_update)?;
                     c.style = new_id;
@@ -595,6 +608,7 @@ impl ContainerExecutor {
                     .fetch_sheet_id_by_index(style_update.sheet_idx)
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
                 let cell_id = ctx.fetch_cell_id(&sheet_id, style_update.row, style_update.col)?;
+                self.style_changed.push((sheet_id, cell_id));
                 if let Some(c) = self.container.get_cell_mut(sheet_id, &cell_id) {
                     let new_id = ctx.get_new_style_id(c.style, style_update.ty)?;
                     c.style = new_id;
@@ -752,6 +766,7 @@ impl ContainerExecutor {
                 for r in p.dst_row_start..=p.dst_row_end {
                     for c in p.dst_col_start..=p.dst_col_end {
                         let cell_id = ctx.fetch_cell_id(&sheet_id, r, c)?;
+                        self.style_changed.push((sheet_id, cell_id));
                         let cell = self.container.get_cell_mut(sheet_id, &cell_id);
                         if let Some(c) = cell {
                             c.style = id;

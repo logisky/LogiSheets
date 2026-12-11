@@ -1,21 +1,29 @@
 import {EngineCanvas} from '@/components/engine-canvas'
-import {useState, useEffect} from 'react'
+import {useState, useEffect, useCallback} from 'react'
+import {createPortal} from 'react-dom'
 import {observer} from 'mobx-react-lite'
 import styles from './content.module.scss'
 import {EditBarComponent} from './edit-bar'
 import {SheetsTabComponent} from '@/components/sheets-tab'
 import {Grid} from 'logisheets-engine'
 import {SelectedData} from 'logisheets-engine'
-import {useDiffLayer} from '@/components/diff-layer'
 import {SpreadsheetView} from '@/components/spreadsheet-view'
 import {ActiveViewBadge} from '@/components/spreadsheet-view/active-view-badge'
 import {FormulaEditReminder} from '@/components/formula-edit-reminder'
-import {TempModeBar} from '@/components/temp-mode'
+import {
+    TempModeBar,
+    adjacentChange,
+    currentPlace,
+    goToChange,
+    useTempModeControls,
+    useTempReviewSync,
+} from '@/components/temp-mode'
+import {useChangeNavigationKeys} from '@/components/temp-mode/use-change-keys'
+import {placeInView, type ViewWindow} from '@/components/temp-mode/review-model'
 import {globalStore, POPOUT_VIEW_ID} from '@/store'
 import {PopoutWindow} from '@/ui/popout-window'
 import {useTranslation} from 'react-i18next'
 import {useEngine} from '@/core/engine/provider'
-// import {DiffLayerTestPanel} from '@/components/diff-layer/DiffLayerTestPanel'
 
 export interface ContentProps {
     selectedData$: (cell: SelectedData) => void
@@ -36,9 +44,14 @@ export const ContentComponent = observer(function ContentComponent({
 }: ContentProps) {
     const [selectedDataContentChanged, setSelectedDataContentChanged] =
         useState({})
-    const diffLayer = useDiffLayer()
+    useTempReviewSync()
+    const tempControls = useTempModeControls()
     const {t} = useTranslation()
     const engine = useEngine()
+    // What the main grid shows, for the review panel's per-step "jump" hint.
+    useEffect(() => {
+        globalStore.setTempViewWindow(viewWindow(grid, activeSheet))
+    }, [grid, activeSheet])
 
     // While the main view is active, publish its selection context so the top
     // edit bar targets it. (Secondary views publish their own.)
@@ -67,23 +80,38 @@ export const ContentComponent = observer(function ContentComponent({
             selectedDataContentChanged$={setSelectedDataContentChanged}
             grid={grid}
             setGrid={setGrid}
-            diffState={
-                globalStore.diffLayerEnabled ? diffLayer.diffState : undefined
-            }
         />
     )
-    // Temp mode is a mode, and a mode needs a visible way out. It floats over
-    // the grid — the cells it is about to keep or throw away — rather than
-    // over the edit bar, so it covers nothing you need while deciding. The
-    // count is the diff layer's engine query, so it is the real number of
-    // changed cells, and it is there whether or not the overlay is switched on.
-    const tempBar = (
+    // Step to the previous / next changed cell, across sheets, from wherever
+    // the selection is now.
+    const stepChange = useCallback(
+        (dir: 1 | -1) => {
+            const c = adjacentChange(
+                globalStore.tempPlaces,
+                currentPlace(),
+                dir
+            )
+            if (c) goToChange(c, activeSheet, setActiveSheet, selectedData$)
+        },
+        [activeSheet, setActiveSheet, selectedData$]
+    )
+    useChangeNavigationKeys(stepChange)
+
+    // Temp mode is a mode, and a mode needs a visible way out. It sits in
+    // the top bar beside the document actions, covering no cells; where
+    // there is no top bar to hold it, it floats over the grid.
+    const slot = globalStore.tempBarSlot
+    const bar = (
         <TempModeBar
-            changeCount={diffLayer.diffState.cells.length}
-            onCommit={() => void diffLayer.commit()}
-            onDiscard={() => void diffLayer.discard()}
+            floating={!slot}
+            outOfView={outOfView(grid, activeSheet)}
+            onStep={stepChange}
+            onCommit={() => void tempControls.commit()}
+            onDiscard={() => void tempControls.discard()}
+            onViewLatest={() => void tempControls.view(null)}
         />
     )
+    const tempBar = slot ? createPortal(bar, slot) : bar
 
     return (
         <div className={styles.host} style={{position: 'relative'}}>
@@ -156,3 +184,19 @@ export const ContentComponent = observer(function ContentComponent({
         </div>
     )
 })
+
+/** Changes the reviewer cannot see: off this sheet, or scrolled away. */
+function viewWindow(grid: Grid | null, activeSheet: number): ViewWindow | null {
+    const r0 = grid?.rows[0]?.idx
+    const r1 = grid?.rows[grid.rows.length - 1]?.idx
+    const c0 = grid?.columns[0]?.idx
+    const c1 = grid?.columns[grid.columns.length - 1]?.idx
+    if (r0 === undefined || r1 === undefined) return null
+    if (c0 === undefined || c1 === undefined) return null
+    return {sheetIdx: activeSheet, r0, r1, c0, c1}
+}
+
+function outOfView(grid: Grid | null, activeSheet: number): number {
+    const w = viewWindow(grid, activeSheet)
+    return globalStore.tempPlaces.filter((p) => !placeInView(p, w)).length
+}

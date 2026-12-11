@@ -31,6 +31,7 @@ import {
     specToForm,
     type RuleForm,
 } from './rule-spec'
+import {globalStore} from '@/store'
 
 export interface ConditionalFormattingDialogProps {
     dataSvc: DataService
@@ -117,7 +118,11 @@ export const ConditionalFormattingDialog: React.FC<
 
     const dispatch = React.useCallback(
         async (payloads: Payload[]) => {
-            const tx: Transaction = {payloads, undoable: true, temp: false}
+            const tx: Transaction = {
+                payloads,
+                undoable: true,
+                temp: globalStore.isTempMode,
+            }
             const res = await dataSvc.handleTransaction(tx)
             if (isErrorMessage(res)) {
                 setFailure(res.msg)

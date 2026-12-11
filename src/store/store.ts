@@ -1,7 +1,41 @@
-import {makeObservable, observable, observableRef, action} from 'mobx'
+import {makeObservable, observable, observableRef, action, computed} from 'mobx'
 import {createContext} from 'react'
 import {SelectedData} from 'logisheets-engine'
-import type {CellLayout} from 'logisheets-web'
+import type {
+    CellLayout,
+    TempBlockChange,
+    TempPropChange,
+    TempCellChange,
+    TempLineChange,
+    TempStatusDiff,
+    TempStepInfo,
+} from 'logisheets-web'
+import {
+    lineMarks,
+    reviewPlaces,
+    type LineMark,
+    type ReviewPlace,
+    type ViewWindow,
+} from '@/components/temp-mode/review-model'
+
+/** Persisted choice: route Watson's edits through temp mode for review. */
+const KEY_REVIEW_AI_EDITS = 'logisheets.reviewAiEdits'
+/** Persisted choice: mark temp-mode changes on the grid. */
+const KEY_SHOW_TEMP_CHANGES = 'logisheets.showTempChanges'
+
+/**
+ * How a temp-mode review ended, as Watson relays it to the model so the next
+ * turn knows which of its edits are really in the workbook.
+ */
+export interface TempReviewOutcome {
+    /** Bumped on every report, so an observer sees two equal outcomes twice. */
+    seq: number
+    kind: 'commit' | 'discard' | 'rollback'
+    /** Steps that remain (committed, or still on the branch after a rollback). */
+    kept: readonly TempStepInfo[]
+    /** Steps thrown away. */
+    dropped: readonly TempStepInfo[]
+}
 
 /**
  * The selection context of whichever view is currently active. The single
@@ -28,13 +62,40 @@ export class GlobalStore {
     constructor() {
         makeObservable(this, {
             isTempMode: observable,
+            tempModeOpenedBy: observable,
+            reviewAiEdits: observable,
+            tempReviewOutcome: observableRef,
+            tempReviewPanelOpen: observable,
+            tempSteps: observableRef,
+            tempChanges: observableRef,
+            tempLines: observableRef,
+            tempBlocks: observableRef,
+            tempProps: observableRef,
+            tempBarSlot: observableRef,
+            setTempBarSlot: action,
+            tempLineMarks: computed,
+            tempPlaces: computed,
+            tempViewWindow: observableRef,
+            setTempViewWindow: action,
+            hoveredTempStep: observable,
+            tempViewedStep: observable,
+            focusedTempStep: computed,
+            pointedTempStep: observable,
+            setPointedTempStep: action,
+            showTempChanges: observable,
+            setReviewAiEdits: action,
+            requestTempReview: action,
+            reportTempReview: action,
+            setTempReviewPanelOpen: action,
+            setTempReviewData: action,
+            setHoveredTempStep: action,
+            setShowTempChanges: action,
             llmSetupRequests: observable,
             alwaysShowBlockInfo: observable,
             splitView: observable,
             popoutWindow: observableRef,
             activeViewId: observable,
             activeViewContext: observableRef,
-            diffLayerEnabled: observable,
             showGridlines: observable,
             showComments: observable,
             showFormulas: observable,
@@ -53,7 +114,6 @@ export class GlobalStore {
             setPopoutWindow: action,
             setActiveViewId: action,
             setActiveViewContext: action,
-            setDiffLayerEnabled: action,
             setShowGridlines: action,
             setShowComments: action,
             setShowFormulas: action,
@@ -69,10 +129,205 @@ export class GlobalStore {
         })
     }
 
+    /**
+     * Temp mode: the workbook's review workspace. While it is on, every edit
+     * — the user's, Watson's, a craft's — lands as a step on the engine's
+     * temp branch, and nothing reaches the workbook until the user accepts
+     * it. See the engine's `TempStatus`.
+     */
     isTempMode = false
 
-    setTempMode(v: boolean) {
+    /**
+     * Who turned temp mode on: `'user'`, `'ai'` or `'craft:<id>'`. A craft
+     * may end temp mode itself only when it opened it and every step on the
+     * branch is its own (see the craft panel's workbook wrapper); anything
+     * else is the user's to accept or throw away. `null` while off.
+     */
+    tempModeOpenedBy: string | null = null
+
+    /**
+     * `by` is recorded only when temp mode turns on — re-asserting it while
+     * already on does not change who opened it.
+     */
+    setTempMode(v: boolean, by = 'user') {
+        if (v && !this.isTempMode) this.tempModeOpenedBy = by
+        if (!v) {
+            this.tempModeOpenedBy = null
+            this.tempReviewPanelOpen = false
+            this.tempSteps = []
+            this.tempChanges = []
+            this.tempLines = []
+            this.tempBlocks = []
+            this.hoveredTempStep = null
+            this.tempViewedStep = null
+            this.pointedTempStep = null
+        }
         this.isTempMode = v
+    }
+
+    /**
+     * Whether Watson's edits go through temp mode, so the user reviews them
+     * before they land. On by default.
+     */
+    reviewAiEdits = readReviewAiEdits()
+
+    setReviewAiEdits(v: boolean) {
+        this.reviewAiEdits = v
+        try {
+            localStorage.setItem(KEY_REVIEW_AI_EDITS, v ? '1' : '0')
+        } catch {
+            // Private mode / quota: the choice just won't survive a reload.
+        }
+    }
+
+    /**
+     * Show the review panel — the toolbar's temp-mode button while there are
+     * steps to decide on, or Watson's "review" link.
+     */
+    requestTempReview() {
+        this.tempReviewPanelOpen = true
+    }
+
+    /** Whether the review panel (the step list, docked right) is open. */
+    tempReviewPanelOpen = false
+
+    setTempReviewPanelOpen(v: boolean) {
+        this.tempReviewPanelOpen = v
+        if (!v) this.hoveredTempStep = null
+    }
+
+    /**
+     * The open review, as the engine reports it: its steps, oldest first, and
+     * every cell that differs from the committed workbook (all sheets). Kept
+     * here so the grid marks, the bar, the sheet tabs and the panel all read
+     * the same snapshot. Refreshed by `useTempReviewSync`.
+     */
+    tempSteps: readonly TempStepInfo[] = []
+    tempChanges: readonly TempCellChange[] = []
+    /** Rows and columns the review inserted or removed. */
+    tempLines: readonly TempLineChange[] = []
+
+    /** Blocks the branch created, removed or moved. */
+    tempBlocks: readonly TempBlockChange[] = []
+
+    /** Sheets, merges, sizes and block settings the branch changed. */
+    tempProps: readonly TempPropChange[] = []
+
+    /**
+     * Where the temp-mode bar goes: a place in the top bar, beside the
+     * document actions. The bar is rendered by the grid's view (it needs the
+     * grid) and portalled here; without a slot it floats over the grid.
+     */
+    tempBarSlot: HTMLElement | null = null
+
+    setTempBarSlot(el: HTMLElement | null) {
+        this.tempBarSlot = el
+    }
+
+    /** The line runs as the grid marks them: removals at one gap merged. */
+    get tempLineMarks(): readonly LineMark[] {
+        return lineMarks(this.tempLines)
+    }
+
+    /**
+     * What the main grid shows now, so the review panel can tell which steps
+     * are entirely out of sight. Set by the content view as it scrolls.
+     */
+    tempViewWindow: ViewWindow | null = null
+
+    setTempViewWindow(w: ViewWindow | null) {
+        const o = this.tempViewWindow
+        if (
+            o === w ||
+            (o &&
+                w &&
+                o.sheetIdx === w.sheetIdx &&
+                o.r0 === w.r0 &&
+                o.r1 === w.r1 &&
+                o.c0 === w.c0 &&
+                o.c1 === w.c1)
+        )
+            return
+        this.tempViewWindow = w
+    }
+
+    /** Every stop of the review — cells and line marks — in reading order. */
+    get tempPlaces(): readonly ReviewPlace[] {
+        return reviewPlaces(
+            this.tempChanges,
+            this.tempLineMarks,
+            this.tempBlocks,
+            this.tempProps
+        )
+    }
+
+    /** The review as the engine reports it; no diff clears the changes. */
+    setTempReviewData(
+        steps: readonly TempStepInfo[],
+        diff: TempStatusDiff | null
+    ) {
+        this.tempSteps = steps
+        this.tempChanges = diff?.cells ?? []
+        this.tempLines = diff?.lines ?? []
+        this.tempBlocks = diff?.blocks ?? []
+        this.tempProps = diff?.props ?? []
+        this.tempViewedStep = diff?.viewedStep ?? null
+        // A step rolled away cannot stay focused.
+        if (
+            this.hoveredTempStep !== null &&
+            this.hoveredTempStep >= steps.length
+        )
+            this.hoveredTempStep = null
+    }
+
+    /**
+     * The step the grid singles out: the one under the pointer in the review
+     * panel. Its cells stay marked, the rest fade.
+     */
+    hoveredTempStep: number | null = null
+
+    get focusedTempStep(): number | null {
+        return this.hoveredTempStep
+    }
+
+    /**
+     * The step whose version is on show, read-only, when an earlier one is
+     * being viewed; `null` on the latest. The engine's word, re-read with the
+     * changes (which are then those up to this step), so it cannot drift from
+     * what the grid shows.
+     */
+    tempViewedStep: number | null = null
+
+    setHoveredTempStep(idx: number | null) {
+        this.hoveredTempStep = idx
+    }
+
+    /**
+     * The step behind the changed cell under the pointer on the grid, so the
+     * review panel can light that step's row. `null` off a change.
+     */
+    pointedTempStep: number | null = null
+
+    setPointedTempStep(idx: number | null) {
+        this.pointedTempStep = idx
+    }
+
+    /** Whether temp-mode changes are marked on the grid. On by default. */
+    showTempChanges = readFlag(KEY_SHOW_TEMP_CHANGES, true)
+
+    setShowTempChanges(v: boolean) {
+        this.showTempChanges = v
+        writeFlag(KEY_SHOW_TEMP_CHANGES, v)
+    }
+
+    /** The latest end of a review; see {@link TempReviewOutcome}. */
+    tempReviewOutcome: TempReviewOutcome | null = null
+
+    reportTempReview(outcome: Omit<TempReviewOutcome, 'seq'>) {
+        this.tempReviewOutcome = {
+            ...outcome,
+            seq: (this.tempReviewOutcome?.seq ?? 0) + 1,
+        }
     }
 
     // Bumped when something asks the host to open LLM setup — a craft whose
@@ -134,14 +389,6 @@ export class GlobalStore {
 
     setActiveViewContext(c: ActiveViewContext | null) {
         this.activeViewContext = c
-    }
-
-    // When true (default), the temp-mode diff overlay is rendered. Turning
-    // it off hides the overlay without leaving temp mode.
-    diffLayerEnabled = true
-
-    setDiffLayerEnabled(v: boolean) {
-        this.diffLayerEnabled = v
     }
 
     // When true (default), the engine draws the default cell gridlines. The
@@ -289,3 +536,28 @@ export interface PendingComment {
 export const globalStore = new GlobalStore()
 
 export const GlobalContext = createContext({})
+
+function readReviewAiEdits(): boolean {
+    try {
+        return localStorage.getItem(KEY_REVIEW_AI_EDITS) !== '0'
+    } catch {
+        return true
+    }
+}
+
+function readFlag(key: string, fallback: boolean): boolean {
+    try {
+        const v = localStorage.getItem(key)
+        return v === null ? fallback : v !== '0'
+    } catch {
+        return fallback
+    }
+}
+
+function writeFlag(key: string, v: boolean) {
+    try {
+        localStorage.setItem(key, v ? '1' : '0')
+    } catch {
+        // Private mode / quota: the choice just won't survive a reload.
+    }
+}

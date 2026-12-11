@@ -26,6 +26,7 @@ use logisheets_base::{BlockRange, CellId, NormalRange, Range, SheetId};
 use logisheets_workbook::logisheets::AppData;
 use logisheets_workbook::prelude::{read, write};
 pub mod block_key_guard;
+pub(crate) mod cell_input;
 mod defined_names;
 pub(crate) use defined_names::is_valid_name as is_valid_defined_name;
 pub mod display;
@@ -33,6 +34,7 @@ mod executor;
 mod pivot_guard;
 mod rename_propagation;
 pub mod status;
+pub(crate) mod step_props;
 pub mod style;
 use crate::checkpoint_manager::CheckpointManager;
 use crate::edit_action::{
@@ -52,17 +54,290 @@ use status::Status;
 use self::display::SheetInfo;
 use crate::async_func_manager::AsyncFuncManager;
 
-/// The single, workbook-wide temp branch (a dry run / what-if sandbox).
+/// The rejection a non-temp write gets while a temp branch is open. Hosts may
+/// match on it to route the write into the branch or ask the user.
+pub const TEMP_VIEW_REFUSAL: &str = "an earlier version of the temp-mode changes is being viewed, \
+     read-only: this write was not applied. Return to the latest version first.";
+
+pub const TEMP_MODE_OPEN_REFUSAL: &str = "temp mode is open: this write was not applied. \
+     Write with `temp: true` to add it to the branch under review, or commit or \
+     discard the temp-mode changes first.";
+
+/// Who made a temp step and what it was, as the host describes it. The engine
+/// stores both verbatim and never interprets them: they exist so the person
+/// reviewing the branch can tell "my edit" from "Watson filled Q3".
+#[derive(Debug, Clone, Default)]
+pub struct StepMeta {
+    /// By convention `"user"`, `"ai"` or `"craft:<id>"`. `None` reads as the
+    /// user.
+    pub author: Option<String>,
+    /// One line for the review list, e.g. `"Fill Q3 sales"`.
+    pub label: Option<String>,
+}
+
+/// One transaction on the temp branch — the unit a reviewer sees, and the
+/// unit `rollback_temp_status` keeps or drops.
+#[derive(Debug, Clone)]
+pub struct TempStep {
+    pub meta: StepMeta,
+    pub payloads: Vec<crate::edit_action::EditPayload>,
+    /// Every cell whose value changed, recalculated dependents included.
+    pub updated_cells: HashSet<(SheetId, CellId)>,
+    pub style_updated: HashSet<(SheetId, CellId)>,
+    /// `updated_cells` judged against the state the step began from: which
+    /// were written, how many only recalculated. Kept current as the step's
+    /// head moves (an amend, an async result), so readers never re-judge.
+    pub cells: cell_input::StepCells,
+    /// The rows and columns this step inserted or removed, written when it
+    /// ran and never changed after. The review reads the branch's line
+    /// changes from these records alone (see [`LineEvent`]).
+    pub lines: Vec<LineEvent>,
+    /// The blocks this step created, removed or moved, written when it ran
+    /// and never changed after.
+    pub blocks: Vec<crate::navigator::BlockEvent>,
+    /// For each block this step removed, what it held just before.
+    pub held: std::collections::HashMap<(SheetId, logisheets_base::BlockId), cell_input::BlockHeld>,
+    /// The sheets, merges, sizes and block settings this step touched, in
+    /// order, written when it ran (see [`step_props`]).
+    pub props: Vec<step_props::PropKey>,
+    /// The branch head right after this step. `Status` is persistent, so
+    /// keeping one per step is cheap, and it is what lets a rollback land on
+    /// any step even after the branch's own undo history (capped at 50) has
+    /// forgotten it.
+    pub status_after: Status,
+}
+
+/// Rows or columns one step inserted or removed, recorded as it ran.
+///
+/// A step's record is final: a later step that removes the line a gap was
+/// anchored to adds a record of its own rather than touching this one, and
+/// the review follows the chain of anchors to the line that still stands.
+/// That keeps the branch's history append-only, and makes reading it cost
+/// what the step changed — not a pass over the sheet's million rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineEvent {
+    pub sheet_id: SheetId,
+    /// Set when the lines are a block's own (its records or fields), whose
+    /// ids are the block's; `None` for the sheet's rows and columns.
+    pub block_id: Option<logisheets_base::BlockId>,
+    pub is_row: bool,
+    pub kind: LineEventKind,
+    /// The lines' ids. For a removal, in their order on the sheet.
+    pub ids: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEventKind {
+    Inserted,
+    /// `anchor` is the line just before the removed ones when the step
+    /// began, skipping lines the same step removed; `None` at the top of the
+    /// sheet.
+    Removed {
+        anchor: Option<u32>,
+    },
+}
+
+/// One step's [`LineEvent`]s, from the ids the executor reports and the
+/// sheet as the step found it (`before`). A line the step both inserted and
+/// removed left no trace and is not recorded. Lines a sheet drops off its end
+/// on insert, or appends on delete to keep its length, are not reported by
+/// the executor, so they never appear here.
+fn line_events(
+    before: &Status,
+    rows: (&[(SheetId, u32)], &[(SheetId, u32)]),
+    cols: (&[(SheetId, u32)], &[(SheetId, u32)]),
+) -> Vec<LineEvent> {
+    let mut out = Vec::new();
+    for (is_row, (inserted, removed)) in [(true, rows), (false, cols)] {
+        let mut sheets: Vec<SheetId> = inserted
+            .iter()
+            .chain(removed.iter())
+            .map(|(s, _)| *s)
+            .collect();
+        sheets.sort();
+        sheets.dedup();
+        for sheet_id in sheets {
+            let ins: HashSet<u32> = inserted
+                .iter()
+                .filter(|(s, _)| *s == sheet_id)
+                .map(|(_, id)| *id)
+                .collect();
+            let rem: HashSet<u32> = removed
+                .iter()
+                .filter(|(s, _)| *s == sheet_id)
+                .map(|(_, id)| *id)
+                .collect();
+            let kept_in: Vec<u32> = inserted
+                .iter()
+                .filter(|(s, id)| *s == sheet_id && !rem.contains(id))
+                .map(|(_, id)| *id)
+                .collect();
+            if !kept_in.is_empty() {
+                out.push(LineEvent {
+                    sheet_id,
+                    block_id: None,
+                    is_row,
+                    kind: LineEventKind::Inserted,
+                    ids: kept_in,
+                });
+            }
+            // Removed lines that were there when the step began, by place.
+            let gone: HashSet<u32> = rem.difference(&ins).copied().collect();
+            if gone.is_empty() {
+                continue;
+            }
+            let Some(nav) = before.navigator.sheet_navs.get(&sheet_id) else {
+                continue;
+            };
+            let lines = if is_row {
+                &nav.data.rows
+            } else {
+                &nav.data.cols
+            };
+            let at = positions_of(lines, &gone);
+            let mut placed: Vec<(usize, u32)> = at.into_iter().map(|(id, p)| (p, id)).collect();
+            placed.sort();
+            let mut run: Option<(Option<u32>, usize, Vec<u32>)> = None;
+            for (pos, id) in placed {
+                if let Some((_, last, ids)) = run.as_mut() {
+                    if pos == *last + 1 {
+                        *last = pos;
+                        ids.push(id);
+                        continue;
+                    }
+                }
+                if let Some((anchor, _, ids)) = run.take() {
+                    out.push(LineEvent {
+                        sheet_id,
+                        block_id: None,
+                        is_row,
+                        kind: LineEventKind::Removed { anchor },
+                        ids,
+                    });
+                }
+                // The nearest line before it that this step kept.
+                let anchor = (0..pos).rev().map(|p| lines[p]).find(|l| !gone.contains(l));
+                run = Some((anchor, pos, vec![id]));
+            }
+            if let Some((anchor, _, ids)) = run {
+                out.push(LineEvent {
+                    sheet_id,
+                    block_id: None,
+                    is_row,
+                    kind: LineEventKind::Removed { anchor },
+                    ids,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Where each of `wanted` sits in `lines`. Stops once all are found, so it
+/// costs as far down the sheet as the deepest one, not the sheet's length.
+pub(crate) fn positions_of(
+    lines: &imbl::Vector<u32>,
+    wanted: &HashSet<u32>,
+) -> std::collections::HashMap<u32, usize> {
+    let mut out = std::collections::HashMap::with_capacity(wanted.len());
+    if wanted.is_empty() {
+        return out;
+    }
+    for (i, id) in lines.iter().enumerate() {
+        if wanted.contains(id) {
+            out.insert(*id, i);
+            if out.len() == wanted.len() {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// The single, workbook-wide temp branch: a review workspace. Every write
+/// made while it is open is a [`TempStep`] that someone has to accept
+/// (`commit_temp_status`, all of them as one undo step) or throw away
+/// (`rollback_temp_status` to an earlier step, or `clean_temp_status`).
+/// Nothing ends it implicitly: a non-temp write is refused while it is open
+/// (see `Controller::handle_action`).
 pub struct TempStatus {
     /// The committed state at the moment the branch was opened.
     /// `clean_temp_status` restores it; `get_temp_status_changes` diffs
-    /// against it.
+    /// against it; `save` writes it.
     pub fork_status: Status,
     /// The branch's own undo history, so undo inside the branch never
     /// reaches the main history.
     pub version_manager: VersionManager,
-    pub accumulated_payloads: Vec<crate::edit_action::EditPayload>,
-    pub accumulated_updated_cells: HashSet<(SheetId, CellId)>,
+    /// Live steps, oldest first. Undo inside the branch moves the last one to
+    /// `undone`; redo moves it back; a new step clears `undone`.
+    pub steps: Vec<TempStep>,
+    pub undone: Vec<TempStep>,
+    /// Set while an earlier step's state is being looked at: the live state
+    /// is then that step's `status_after`, read-only, and the branch head
+    /// waits here. See `Controller::view_temp_step`.
+    pub viewing: Option<TempView>,
+}
+
+/// An earlier version of the branch on show: which step, and the head it
+/// stands in for.
+pub struct TempView {
+    pub step: usize,
+    head: Status,
+}
+
+impl TempStatus {
+    /// Judge the last step's cells again, against the state it began from,
+    /// after its head moved. Costs what the step changed.
+    fn rejudge_last_step(&mut self) {
+        let n = self.steps.len();
+        let Some(last) = self.steps.last() else {
+            return;
+        };
+        let before = match n {
+            1 => &self.fork_status,
+            _ => &self.steps[n - 2].status_after,
+        };
+        let judged = cell_input::StepCells::judge(before, &last.status_after, &last.updated_cells);
+        self.steps[n - 1].cells = judged;
+    }
+
+    /// The steps that make up the state on show: all of them, or those up to
+    /// and including the one being viewed.
+    pub fn shown_steps(&self) -> &[TempStep] {
+        match &self.viewing {
+            Some(v) => &self.steps[..=v.step],
+            None => &self.steps,
+        }
+    }
+
+    /// Every payload of the live steps, in order — what a commit records.
+    pub fn payloads(&self) -> Vec<crate::edit_action::EditPayload> {
+        self.steps
+            .iter()
+            .flat_map(|s| s.payloads.iter().cloned())
+            .collect()
+    }
+
+    /// Every cell any live step changed.
+    pub fn updated_cells(&self) -> HashSet<(SheetId, CellId)> {
+        self.steps
+            .iter()
+            .flat_map(|s| s.updated_cells.iter().copied())
+            .collect()
+    }
+}
+
+/// What `run_in_temp_status` does with the action's result.
+enum TempRecord {
+    /// A new step of its own.
+    Step(StepMeta),
+    /// Folded into the last step (layout measured after it landed).
+    Amend,
+    /// Derived bookkeeping (validation / conditional-formatting shadows): it
+    /// lands on the branch head but is no step, has no undo entry, and is
+    /// not reviewed — it is a consequence of the steps, recomputed whenever
+    /// they change.
+    Internal,
 }
 
 /// Owns the workbook state and runs transactions against it. Hosts normally go
@@ -169,25 +444,131 @@ impl Controller {
     /// Discard the temp branch and restore the state it forked from. No-op
     /// without one.
     pub fn clean_temp_status(&mut self) {
+        self.leave_temp_view();
         if let Some(temp) = self.temp_status.take() {
             self.status = temp.fork_status;
         }
     }
 
-    /// Keep the temp branch's state and record all its transactions as ONE
-    /// undo step on the main history. No-op without one.
+    /// Keep the temp branch's state and record all its live steps as ONE
+    /// undo step on the main history. No-op without one; a branch whose steps
+    /// were all undone closes without recording anything.
+    ///
+    /// Only the live steps are recorded. Steps undone inside the branch used
+    /// to stay in the merged payload list, so anything replaying the committed
+    /// log (the sequencer) re-applied edits the user had taken back.
     pub fn commit_temp_status(&mut self) {
+        self.leave_temp_view();
         if let Some(temp) = self.temp_status.take() {
+            if temp.steps.is_empty() {
+                return;
+            }
             let merged_payloads = PayloadsAction {
-                payloads: temp.accumulated_payloads,
+                payloads: temp.payloads(),
                 undoable: true,
                 init: false,
             };
-            self.version_manager.record(
-                self.status.clone(),
-                merged_payloads,
-                temp.accumulated_updated_cells,
-            );
+            self.version_manager
+                .record(self.status.clone(), merged_payloads, temp.updated_cells());
+        }
+    }
+
+    /// Keep the first `keep` steps of the temp branch and drop the rest; the
+    /// branch stays open on the kept head. `keep == 0` discards the branch
+    /// (same as `clean_temp_status`); `keep` at or past the step count is a
+    /// no-op. Returns whether the visible state changed.
+    ///
+    /// This is a cut, not a cherry-pick: a later step may depend on an earlier
+    /// one (a write into a block an earlier step created), so keeping a
+    /// prefix is the only selection that is always valid. The dropped steps
+    /// are gone — they do not land on the redo stack.
+    pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
+        let viewed = self.viewed_temp_step().is_some();
+        self.leave_temp_view();
+        let Some(temp) = self.temp_status.as_mut() else {
+            return false;
+        };
+        if keep >= temp.steps.len() {
+            // Nothing dropped, but a view that ended did change the state.
+            return viewed;
+        }
+        if keep == 0 {
+            self.clean_temp_status();
+            return true;
+        }
+        temp.steps.truncate(keep);
+        temp.undone.clear();
+        // Rebuild the branch's undo history over the kept steps, so undo
+        // after a rollback walks back through exactly what is left.
+        let fork = temp.fork_status.clone();
+        temp.version_manager.set_init_status(fork);
+        for step in &temp.steps {
+            temp.version_manager
+                .add_status(step.status_after.clone(), Default::default());
+        }
+        self.status = temp.steps[keep - 1].status_after.clone();
+        true
+    }
+
+    /// Show the workbook as it was right after step `step` of the temp
+    /// branch, read-only; `None` (or the last step, which IS the latest
+    /// version) goes back to the branch head. Nothing is dropped: the steps
+    /// after it stay, and every write is refused until the view ends
+    /// ([`TEMP_VIEW_REFUSAL`]). Committing, rolling back or discarding ends
+    /// the view first. Returns whether the state on show changed.
+    pub fn view_temp_step(&mut self, step: Option<usize>) -> bool {
+        let Some(temp) = self.temp_status.as_mut() else {
+            return false;
+        };
+        let step = step.filter(|s| *s + 1 < temp.steps.len());
+        let current = temp.viewing.as_ref().map(|v| v.step);
+        if step == current {
+            return false;
+        }
+        match step {
+            None => {
+                let view = temp.viewing.take().expect("viewing, since current differs");
+                self.status = view.head;
+            }
+            Some(s) => {
+                let head = match temp.viewing.take() {
+                    Some(v) => v.head,
+                    None => self.status.clone(),
+                };
+                self.status = temp.steps[s].status_after.clone();
+                temp.viewing = Some(TempView { step: s, head });
+            }
+        }
+        true
+    }
+
+    /// The temp step whose state is on show, if an earlier version is being
+    /// viewed.
+    pub fn viewed_temp_step(&self) -> Option<usize> {
+        self.temp_status.as_ref()?.viewing.as_ref().map(|v| v.step)
+    }
+
+    /// End a view, putting the branch head back. No-op when not viewing.
+    fn leave_temp_view(&mut self) {
+        let _ = self.view_temp_step(None);
+    }
+
+    /// The live steps of the open temp branch, oldest first; empty without
+    /// one.
+    pub fn temp_steps(&self) -> &[TempStep] {
+        self.temp_status
+            .as_ref()
+            .map(|t| t.steps.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// The state a save writes and a discard returns to: the fork while a
+    /// temp branch is open, otherwise the live state. Unreviewed steps never
+    /// reach a file.
+    pub fn committed_status(&self) -> &Status {
+        match &self.temp_status {
+            Some(t) => &t.fork_status,
+            None => &self.status,
         }
     }
 
@@ -274,16 +655,39 @@ impl Controller {
             .collect()
     }
 
-    /// Run a transaction on the temp branch, opening it first if none is open.
-    /// Later temp transactions accumulate on the same branch until
-    /// `commit_temp_status` or `clean_temp_status`, and any non-temp action
-    /// other than undo/redo discards it.
+    /// Run a transaction on the temp branch as a new step, opening the branch
+    /// first if none is open. Later temp transactions add steps to the same
+    /// branch until it is committed, rolled back or cleaned; a non-temp
+    /// action is refused while it is open.
     ///
-    /// The branch is workbook-wide: check `is_in_temp_mode` before opening
-    /// one, or you may be writing into someone else's. Temp writes do not
-    /// bump `revision`.
+    /// The branch is workbook-wide: everything written while it is open is
+    /// reviewed together. Temp writes do not bump `revision`.
     pub fn handle_action_in_temp_status(&mut self, action: PayloadsAction) -> ActionEffect {
-        self.run_in_temp_status(action, false)
+        self.handle_action_in_temp_status_with(action, StepMeta::default())
+    }
+
+    /// [`Self::handle_action_in_temp_status`], recording who made the step and
+    /// what it was for the reviewer.
+    pub fn handle_action_in_temp_status_with(
+        &mut self,
+        action: PayloadsAction,
+        meta: StepMeta,
+    ) -> ActionEffect {
+        self.run_in_temp_status(action, TempRecord::Step(meta))
+    }
+
+    /// Apply derived bookkeeping — validation and conditional-formatting
+    /// shadows — wherever the live state is: on the branch head (as no step,
+    /// with no undo entry) while a temp branch is open, else as an ordinary
+    /// non-undoable action. These follow from the cells, so they must track
+    /// whichever state is showing; sending them through `handle_action` would
+    /// be refused in temp mode and leave the shadows stale.
+    pub fn handle_internal_action(&mut self, action: PayloadsAction) -> ActionEffect {
+        if self.is_in_temp_mode() {
+            self.run_in_temp_status(action, TempRecord::Internal)
+        } else {
+            self.handle_action(EditAction::Payloads(action))
+        }
     }
 
     /// Apply `action` as part of the most recent undo step rather than as a
@@ -295,7 +699,7 @@ impl Controller {
     /// `action.init` are ignored.
     pub fn handle_action_amend(&mut self, action: PayloadsAction, temp: bool) -> ActionEffect {
         if temp {
-            return self.run_in_temp_status(action, true);
+            return self.run_in_temp_status(action, TempRecord::Amend);
         }
         let recorded = action.clone();
         let effect = self.handle_action(EditAction::Payloads(PayloadsAction {
@@ -315,7 +719,12 @@ impl Controller {
         effect
     }
 
-    fn run_in_temp_status(&mut self, action: PayloadsAction, amend: bool) -> ActionEffect {
+    fn run_in_temp_status(&mut self, action: PayloadsAction, record: TempRecord) -> ActionEffect {
+        if self.viewed_temp_step().is_some() {
+            let msg = TEMP_VIEW_REFUSAL.to_string();
+            record_last_error(&msg);
+            return ActionEffect::rejected(msg);
+        }
         // Initialize temp branch on first temp transaction
         if self.temp_status.is_none() {
             // The branch's history must start at the fork point, or its first
@@ -325,8 +734,9 @@ impl Controller {
             self.temp_status = Some(TempStatus {
                 fork_status: self.status.clone(),
                 version_manager,
-                accumulated_payloads: vec![],
-                accumulated_updated_cells: HashSet::new(),
+                steps: vec![],
+                undone: vec![],
+                viewing: None,
             });
         }
 
@@ -357,10 +767,8 @@ impl Controller {
             sid_assigner: &mut self.sid_assigner,
             checkpoint_manager: &self.checkpoint_manager,
             style_updated: HashSet::new(),
-            row_inserted: vec![],
-            row_removed: vec![],
-            col_inserted: vec![],
-            col_removed: vec![],
+            changes: crate::navigator::NavChanges::default(),
+            props: vec![],
             header_updated: HashSet::new(),
         };
         let result = executor.execute_and_calc(exec_action);
@@ -379,20 +787,56 @@ impl Controller {
                     WorkbookUpdateType::DoNothing
                 };
 
-                if amend {
-                    result.version_manager.amend(
+                match &record {
+                    TempRecord::Step(_) => result.version_manager.record(
                         result.status.clone(),
                         action.clone(),
                         result.updated_cells.clone(),
-                    );
-                } else {
-                    result.version_manager.record(
+                    ),
+                    TempRecord::Amend => result.version_manager.amend(
                         result.status.clone(),
                         action.clone(),
                         result.updated_cells.clone(),
-                    );
+                    ),
+                    // Not a step, but undo must not resurrect the pre-shadow
+                    // head as if it were current, so the history's notion of
+                    // "now" moves with it.
+                    TempRecord::Internal => {
+                        result.version_manager.current_status = result.status.clone()
+                    }
                 }
-                let accumulated_cells: Vec<_> = result.updated_cells.iter().copied().collect();
+                let step_cells = result.updated_cells.clone();
+                let step_styles = result.style_updated.clone();
+                // `self.status` is still the state the step began from.
+                let before = self.status.clone();
+                let mut step_lines = line_events(
+                    &self.status,
+                    (&result.changes.row_inserted, &result.changes.row_removed),
+                    (&result.changes.col_inserted, &result.changes.col_removed),
+                );
+                // Block lines come per payload, already anchored to the
+                // block as each payload found it; reading follows the chain.
+                let step_blocks = result.changes.block_events.clone();
+                let step_props = result.props.clone();
+                let step_held: std::collections::HashMap<_, _> = step_blocks
+                    .iter()
+                    .filter(|e| matches!(e.kind, crate::navigator::BlockEventKind::Removed { .. }))
+                    .map(|e| {
+                        let held = cell_input::BlockHeld::read(&before, e.sheet_id, e.block_id);
+                        ((e.sheet_id, e.block_id), held)
+                    })
+                    .collect();
+                step_lines.extend(result.changes.block_lines.iter().map(|c| LineEvent {
+                    sheet_id: c.sheet_id,
+                    block_id: Some(c.block_id),
+                    is_row: c.is_row,
+                    kind: if c.inserted {
+                        LineEventKind::Inserted
+                    } else {
+                        LineEventKind::Removed { anchor: c.anchor }
+                    },
+                    ids: c.ids.clone(),
+                }));
                 let header_updated: Vec<u32> = result
                     .header_updated
                     .iter()
@@ -427,21 +871,25 @@ impl Controller {
                         })
                         .collect(),
                     row_inserted: result
+                        .changes
                         .row_inserted
                         .into_iter()
                         .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                         .collect(),
                     row_removed: result
+                        .changes
                         .row_removed
                         .into_iter()
                         .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                         .collect(),
                     col_inserted: result
+                        .changes
                         .col_inserted
                         .into_iter()
                         .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
                         .collect(),
                     col_removed: result
+                        .changes
                         .col_removed
                         .into_iter()
                         .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
@@ -449,9 +897,48 @@ impl Controller {
                     header_updated,
                     ..Default::default()
                 };
+                let status_after = self.status.clone();
                 let temp = self.temp_status.as_mut().unwrap();
-                temp.accumulated_payloads.extend(action.payloads);
-                temp.accumulated_updated_cells.extend(accumulated_cells);
+                let new_step = |meta: StepMeta| TempStep {
+                    meta,
+                    payloads: action.payloads.clone(),
+                    cells: cell_input::StepCells::judge(&before, &status_after, &step_cells),
+                    updated_cells: step_cells.clone(),
+                    style_updated: step_styles.clone(),
+                    lines: step_lines.clone(),
+                    blocks: step_blocks.clone(),
+                    held: step_held.clone(),
+                    props: step_props.clone(),
+                    status_after: status_after.clone(),
+                };
+                match record {
+                    TempRecord::Step(meta) => {
+                        temp.undone.clear();
+                        temp.steps.push(new_step(meta));
+                    }
+                    TempRecord::Amend => match temp.steps.last_mut() {
+                        Some(last) => {
+                            last.payloads.extend(action.payloads.iter().cloned());
+                            last.updated_cells.extend(step_cells.iter().copied());
+                            last.style_updated.extend(step_styles.iter().copied());
+                            last.lines.extend(step_lines.iter().cloned());
+                            last.blocks.extend(step_blocks.iter().cloned());
+                            last.props.extend(step_props.iter().copied());
+                            last.held
+                                .extend(step_held.iter().map(|(k, v)| (*k, v.clone())));
+                            last.status_after = status_after.clone();
+                            temp.rejudge_last_step();
+                        }
+                        // Nothing to join: it is a step of its own.
+                        None => temp.steps.push(new_step(StepMeta::default())),
+                    },
+                    TempRecord::Internal => {
+                        if let Some(last) = temp.steps.last_mut() {
+                            last.status_after = status_after.clone();
+                            temp.rejudge_last_step();
+                        }
+                    }
+                }
                 effect
             }
             Err(e) => {
@@ -465,13 +952,33 @@ impl Controller {
     /// `Err`: a rejected transaction leaves the state untouched and comes back
     /// as `StatusCode::Err` with `error_message` set.
     ///
-    /// A `Payloads` action discards any open temp branch first; `Undo`/`Redo`
+    /// A `Payloads` action is refused while a temp branch is open
+    /// ([`TEMP_MODE_OPEN_REFUSAL`]); `Recalc` lands on the branch head; `Undo`/`Redo`
     /// act on the temp branch while one is open. A committed change that is
     /// not `DoNothing` bumps `revision`. `Recalc` does not.
     pub fn handle_action(&mut self, action: EditAction) -> ActionEffect {
-        // A non-temp transaction discards any active temp branch
-        if self.is_in_temp_mode() && !matches!(action, EditAction::Undo | EditAction::Redo) {
-            self.clean_temp_status();
+        // A non-temp transaction is refused while a temp branch is open. It
+        // used to discard the branch first — silently, with no undo entry —
+        // so one stray committed write from anywhere (a craft's lazy shadow
+        // install, an agent tool) threw away everything under review. Ending
+        // the branch is the reviewer's decision: commit, roll back or clean.
+        if self.is_in_temp_mode() && matches!(action, EditAction::Payloads(_)) {
+            let msg = TEMP_MODE_OPEN_REFUSAL.to_string();
+            record_last_error(&msg);
+            return ActionEffect::rejected(msg);
+        }
+        // A recalculation (an async result arriving) belongs to the branch
+        // head, not to the earlier version on show: run it there.
+        if matches!(action, EditAction::Recalc(_)) {
+            if let Some(mut view) = self.temp_status.as_mut().and_then(|t| t.viewing.take()) {
+                std::mem::swap(&mut self.status, &mut view.head);
+                let effect = self.handle_action(action);
+                std::mem::swap(&mut self.status, &mut view.head);
+                if let Some(t) = self.temp_status.as_mut() {
+                    t.viewing = Some(view);
+                }
+                return effect;
+            }
         }
         match action {
             EditAction::Undo => {
@@ -507,10 +1014,8 @@ impl Controller {
                     sid_assigner: &mut self.sid_assigner,
                     checkpoint_manager: &self.checkpoint_manager,
                     style_updated: HashSet::new(),
-                    row_inserted: vec![],
-                    row_removed: vec![],
-                    col_inserted: vec![],
-                    col_removed: vec![],
+                    changes: crate::navigator::NavChanges::default(),
+                    props: vec![],
                     header_updated: HashSet::new(),
                 };
 
@@ -570,21 +1075,25 @@ impl Controller {
                                 })
                                 .collect(),
                             row_inserted: result
+                                .changes
                                 .row_inserted
                                 .into_iter()
                                 .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                                 .collect(),
                             row_removed: result
+                                .changes
                                 .row_removed
                                 .into_iter()
                                 .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                                 .collect(),
                             col_inserted: result
+                                .changes
                                 .col_inserted
                                 .into_iter()
                                 .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
                                 .collect(),
                             col_removed: result
+                                .changes
                                 .col_removed
                                 .into_iter()
                                 .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
@@ -629,10 +1138,8 @@ impl Controller {
                     checkpoint_manager: &self.checkpoint_manager,
                     cells_removed: HashSet::new(),
                     style_updated: HashSet::new(),
-                    row_inserted: vec![],
-                    row_removed: vec![],
-                    col_inserted: vec![],
-                    col_removed: vec![],
+                    changes: crate::navigator::NavChanges::default(),
+                    props: vec![],
                     header_updated: HashSet::new(),
                 };
                 match executor.calc() {
@@ -697,11 +1204,18 @@ impl Controller {
     /// Undo one step (of the temp branch's history while one is open).
     /// Returns whether anything changed.
     pub fn undo(&mut self) -> bool {
+        // Read-only while an earlier version is on show.
+        if self.viewed_temp_step().is_some() {
+            return false;
+        }
         let changed = if let Some(temp) = &mut self.temp_status {
             // Undo within temp branch; stop at fork point (never crosses into main history)
             match temp.version_manager.undo() {
                 Some(status) => {
                     self.status = status;
+                    if let Some(step) = temp.steps.pop() {
+                        temp.undone.push(step);
+                    }
                     true
                 }
                 None => false,
@@ -725,10 +1239,16 @@ impl Controller {
     }
 
     pub fn redo(&mut self) -> bool {
+        if self.viewed_temp_step().is_some() {
+            return false;
+        }
         let changed = if let Some(temp) = &mut self.temp_status {
             match temp.version_manager.redo() {
                 Some(status) => {
                     self.status = status;
+                    if let Some(step) = temp.undone.pop() {
+                        temp.steps.push(step);
+                    }
                     true
                 }
                 None => false,
@@ -773,7 +1293,7 @@ mod tests {
         VerticalAlignment,
     };
 
-    use super::Controller;
+    use super::{Controller, StepMeta, TEMP_MODE_OPEN_REFUSAL};
 
     #[test]
     fn controller_default_test() {
@@ -1447,42 +1967,190 @@ mod tests {
     }
 
     #[test]
-    fn test_temp_status_non_temp_cleans() {
+    fn test_non_temp_write_is_refused_while_branch_open() {
         let mut wb = Controller::default();
-        let sheet_idx = 0;
-        let sheet_id = wb.get_sheet_id_by_idx(sheet_idx).unwrap();
-
-        let temp_action = PayloadsAction {
-            payloads: vec![EditPayload::CellInput(CellInput {
-                sheet_idx,
-                row: 0,
-                col: 0,
-                content: String::from("temp"),
-            })],
-            undoable: true,
-            init: false,
-        };
-        wb.handle_action_in_temp_status(temp_action);
+        wb.handle_action_in_temp_status(input_a1("1", true));
         assert!(wb.is_in_temp_mode());
 
-        // Non-temp action discards temp and applies normally
-        let normal_action = PayloadsAction {
+        // The committed write is refused, not applied, and the branch — with
+        // everything on it — survives. It used to discard the branch silently.
+        let effect = wb.handle_action(EditAction::Payloads(input_a1("2", true)));
+        assert!(matches!(effect.status, StatusCode::Err(_)));
+        assert_eq!(
+            effect.error_message.as_deref(),
+            Some(TEMP_MODE_OPEN_REFUSAL)
+        );
+        assert!(wb.is_in_temp_mode());
+        assert_eq!(wb.temp_steps().len(), 1);
+        assert!(matches!(a1_value(&wb), Some(CellValue::Number(1.0))));
+
+        // Once the branch is closed, the same write goes through.
+        wb.clean_temp_status();
+        let effect = wb.handle_action(EditAction::Payloads(input_a1("2", true)));
+        assert!(matches!(effect.status, StatusCode::Ok(_)));
+        assert!(matches!(a1_value(&wb), Some(CellValue::Number(2.0))));
+    }
+
+    fn input_at(row: usize, content: &str) -> PayloadsAction {
+        PayloadsAction {
             payloads: vec![EditPayload::CellInput(CellInput {
-                sheet_idx,
-                row: 0,
+                sheet_idx: 0,
+                row,
                 col: 0,
-                content: String::from("real"),
+                content: String::from(content),
             })],
             undoable: true,
             init: false,
-        };
-        wb.handle_action(EditAction::Payloads(normal_action));
-        assert!(!wb.is_in_temp_mode());
+        }
+    }
 
-        let cell_id = wb.status.navigator.fetch_cell_id(&sheet_id, 0, 0).unwrap();
-        let cell = wb.status.container.get_cell(sheet_id, &cell_id).unwrap();
-        // Value should be "real", not "temp"
-        assert!(!matches!(cell.value, CellValue::Blank));
+    fn value_at(wb: &Controller, row: usize) -> Option<CellValue> {
+        let sheet_id = wb.get_sheet_id_by_idx(0)?;
+        let cell_id = wb.status.navigator.fetch_cell_id(&sheet_id, row, 0).ok()?;
+        wb.status
+            .container
+            .get_cell(sheet_id, &cell_id)
+            .map(|c| c.value.clone())
+    }
+
+    fn meta(author: &str, label: &str) -> StepMeta {
+        StepMeta {
+            author: Some(author.to_string()),
+            label: Some(label.to_string()),
+        }
+    }
+
+    #[test]
+    fn test_temp_steps_record_author_label_and_follow_undo() {
+        let mut wb = Controller::default();
+        wb.handle_action_in_temp_status_with(input_at(0, "1"), meta("user", "a"));
+        wb.handle_action_in_temp_status_with(input_at(1, "2"), meta("ai", "b"));
+        let steps = wb.temp_steps();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].meta.author.as_deref(), Some("user"));
+        assert_eq!(steps[1].meta.label.as_deref(), Some("b"));
+
+        // Undo moves the last step out of the live list; redo brings it back.
+        assert!(wb.undo());
+        assert_eq!(wb.temp_steps().len(), 1);
+        assert!(wb.redo());
+        assert_eq!(wb.temp_steps().len(), 2);
+        assert_eq!(wb.temp_steps()[1].meta.author.as_deref(), Some("ai"));
+
+        // A new step after an undo drops the redo branch.
+        assert!(wb.undo());
+        wb.handle_action_in_temp_status_with(input_at(2, "3"), meta("craft:x", "c"));
+        assert_eq!(wb.temp_steps().len(), 2);
+        assert!(!wb.redo());
+    }
+
+    #[test]
+    fn test_commit_after_branch_undo_records_only_live_steps() {
+        let mut wb = Controller::default();
+        let main_version = wb.version();
+        wb.handle_action_in_temp_status(input_at(0, "1"));
+        wb.handle_action_in_temp_status(input_at(1, "2"));
+        assert!(wb.undo());
+        wb.commit_temp_status();
+
+        assert_eq!(wb.version(), main_version + 1);
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
+        assert!(value_at(&wb, 1).is_none());
+        // The undone step's payload used to ride along in the merged log.
+        let sheet_id = wb.get_sheet_id_by_idx(0).unwrap();
+        let diff = wb
+            .version_manager
+            .current_diffs
+            .get(&sheet_id)
+            .expect("the committed step's diff");
+        assert_eq!(diff.data.len(), 1, "only the live step is recorded");
+    }
+
+    #[test]
+    fn test_commit_with_every_step_undone_records_nothing() {
+        let mut wb = Controller::default();
+        let main_version = wb.version();
+        wb.handle_action_in_temp_status(input_at(0, "1"));
+        assert!(wb.undo());
+        wb.commit_temp_status();
+        assert!(!wb.is_in_temp_mode());
+        assert_eq!(wb.version(), main_version);
+    }
+
+    #[test]
+    fn test_rollback_keeps_a_prefix() {
+        let mut wb = Controller::default();
+        wb.handle_action(EditAction::Payloads(input_at(0, "5")));
+        wb.handle_action_in_temp_status(input_at(0, "1"));
+        wb.handle_action_in_temp_status(input_at(1, "2"));
+        wb.handle_action_in_temp_status(input_at(2, "3"));
+
+        // Keeping everything (or more) changes nothing.
+        assert!(!wb.rollback_temp_status(3));
+        assert!(!wb.rollback_temp_status(9));
+
+        assert!(wb.rollback_temp_status(1));
+        assert!(wb.is_in_temp_mode());
+        assert_eq!(wb.temp_steps().len(), 1);
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
+        assert!(value_at(&wb, 1).is_none());
+        assert!(value_at(&wb, 2).is_none());
+
+        // Dropped steps are gone, not on the redo stack…
+        assert!(!wb.redo());
+        // …and undo walks back through exactly what was kept.
+        assert!(wb.undo());
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(5.0))));
+        assert!(!wb.undo());
+        assert!(wb.redo());
+
+        // Committing the kept prefix is one main step.
+        let main_version = wb.version();
+        wb.commit_temp_status();
+        assert_eq!(wb.version(), main_version + 1);
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
+    }
+
+    #[test]
+    fn test_rollback_to_zero_discards() {
+        let mut wb = Controller::default();
+        wb.handle_action(EditAction::Payloads(input_at(0, "5")));
+        wb.handle_action_in_temp_status(input_at(0, "1"));
+        assert!(wb.rollback_temp_status(0));
+        assert!(!wb.is_in_temp_mode());
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(5.0))));
+        assert!(!wb.rollback_temp_status(0), "no branch: nothing to do");
+    }
+
+    #[test]
+    fn test_rollback_past_branch_history_cap() {
+        // The branch's own undo history keeps 50 snapshots; a rollback must
+        // still land on a step older than that.
+        let mut wb = Controller::default();
+        for i in 0..60 {
+            wb.handle_action_in_temp_status(input_at(0, &i.to_string()));
+        }
+        assert!(wb.rollback_temp_status(2));
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
+        assert!(wb.undo());
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(0.0))));
+    }
+
+    #[test]
+    fn test_save_writes_the_fork_while_branch_open() {
+        let mut wb = Controller::default();
+        wb.handle_action(EditAction::Payloads(input_at(0, "5")));
+        wb.handle_action_in_temp_status(input_at(0, "1"));
+
+        let saved = wb.save().expect("save");
+        let reopened = Controller::from_file(String::from("x"), &saved).expect("load");
+        assert!(matches!(
+            value_at(&reopened, 0),
+            Some(CellValue::Number(5.0))
+        ));
+        // Saving does not touch the branch.
+        assert!(wb.is_in_temp_mode());
+        assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
     }
 
     #[test]
