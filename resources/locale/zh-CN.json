@@ -2216,6 +2216,11 @@
             "refused": "此处不允许输入“{{value}}”。",
             "warned": "“{{value}}”不符合该单元格的验证规则。",
             "pick": "选择一个值"
+        },
+        "trace": {
+            "goToTip": "转到 {{ref}}",
+            "otherSheetsTip_one": "其他工作表上有 {{count}} 个区域，点击选择",
+            "otherSheetsTip_other": "其他工作表上有 {{count}} 个区域，点击选择"
         }
     }
 }

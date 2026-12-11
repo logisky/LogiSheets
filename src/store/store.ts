@@ -517,12 +517,18 @@ export interface TraceRect {
     startCol: number
     endRow: number
     endCol: number
+    /** A whole-column reference (`A:A`): every row; the row fields are 0. */
+    allRows?: boolean
+    /** A whole-row reference (`3:3`): every column; the col fields are 0. */
+    allCols?: boolean
 }
 
 export interface TraceResult {
     origin: {sheetIdx: number; row: number; col: number}
     kind: TraceKind
     rects: TraceRect[]
+    /** Sheet names by index when traced, to name a range on another sheet. */
+    sheetNames: string[]
 }
 
 export interface PendingComment {

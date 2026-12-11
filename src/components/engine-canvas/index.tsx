@@ -21,6 +21,7 @@ import {DiffLayer} from '@/components/diff-layer'
 import {CanvasContextMenu, type ContextMenuTrigger} from './canvas-context-menu'
 import {useCraftInputInterception} from '@/core/craft-input/use-interception'
 import {globalStore} from '@/store'
+import {goToChange} from '@/components/temp-mode/go-to-change'
 import {reaction} from 'mobx'
 import {
     HyperlinkDialog,
@@ -131,6 +132,17 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
         setSelection,
     })
     useFollowHyperlinkEvent(engine, followLink)
+    // Select a cell on any sheet: a trace's tag leads to another sheet.
+    const goToCell = useCallback(
+        (sheetIdx: number, row: number, col: number) =>
+            goToChange(
+                {sheetIdx, row, col},
+                activeSheetRef.current,
+                setActiveSheet,
+                setSelection
+            ),
+        [setActiveSheet, setSelection]
+    )
     // Ctrl/⌘+K: insert or edit the link on the active cell.
     const [linkTarget, setLinkTarget] = useInsertHyperlinkShortcut(engine)
     // The engine renders no menu — it emits `contextMenu`; the host menu below
@@ -256,6 +268,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
                 canvasStartX={canvasPos.x}
                 canvasStartY={canvasPos.y}
                 navigateToCell={navigateToCell}
+                goToCell={goToCell}
                 selectedData={selectedData}
             />
             <CanvasContextMenu

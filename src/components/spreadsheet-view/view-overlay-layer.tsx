@@ -22,6 +22,8 @@ export interface ViewOverlayLayerProps {
      * are navigable from either end.
      */
     navigateToCell?: (row: number, col: number) => void
+    /** Select a cell on any sheet, switching this view's sheet first. */
+    goToCell?: (sheetIdx: number, row: number, col: number) => void
     /** This view's selection, for what the active cell's rules show. */
     selectedData?: SelectedData
 }
@@ -59,6 +61,7 @@ export const ViewOverlayLayer: FC<ViewOverlayLayerProps> = ({
     canvasStartX,
     canvasStartY,
     navigateToCell,
+    goToCell,
     selectedData,
 }) => {
     const rootRef = useRef<HTMLDivElement>(null)
@@ -144,7 +147,13 @@ export const ViewOverlayLayer: FC<ViewOverlayLayerProps> = ({
                     selectedData={selectedData}
                 />
             )}
-            {grid && <TraceLayer grid={grid} activeSheet={activeSheet} />}
+            {grid && (
+                <TraceLayer
+                    grid={grid}
+                    activeSheet={activeSheet}
+                    goToCell={goToCell}
+                />
+            )}
             {grid && <LinkLayer grid={grid} activeSheet={activeSheet} />}
         </div>
     )

@@ -2216,6 +2216,11 @@
             "refused": "“{{value}}” isn't allowed here.",
             "warned": "“{{value}}” breaks this cell's validation rule.",
             "pick": "Choose a value"
+        },
+        "trace": {
+            "goToTip": "Go to {{ref}}",
+            "otherSheetsTip_one": "{{count}} range on another sheet; click to pick it",
+            "otherSheetsTip_other": "{{count}} ranges on other sheets; click to pick one"
         }
     }
 }
