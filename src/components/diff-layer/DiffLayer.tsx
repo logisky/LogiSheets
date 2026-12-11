@@ -167,21 +167,34 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     // and a card inside it would let the cells show through. The headers are
     // DOM strips stacked above the grid canvas, so their marks need a layer
     // of their own above them; the cell marks stay below charts.
+    //
+    // The canvases exist only while there is something to paint. They come
+    // before the grid's own canvas in the DOM (the stacking above depends on
+    // it), so anything that finds the grid as "the first canvas" — tests,
+    // and code measuring where the grid is — would find one of these
+    // instead, offset by the headers. `data-overlay` marks them for the
+    // lookups that run while they are up.
     return (
         <>
             <div ref={rootRef} className={styles['diff-root']}>
-                <canvas
-                    ref={cellsCanvasRef}
-                    className={styles['diff-canvas']}
-                    style={{width: size.w, height: size.h}}
-                />
+                {show && (
+                    <canvas
+                        ref={cellsCanvasRef}
+                        data-overlay=""
+                        className={styles['diff-canvas']}
+                        style={{width: size.w, height: size.h}}
+                    />
+                )}
             </div>
             <div className={`${styles['diff-root']} ${styles['diff-headers']}`}>
-                <canvas
-                    ref={headersCanvasRef}
-                    className={styles['diff-canvas']}
-                    style={{width: size.w, height: size.h}}
-                />
+                {show && (
+                    <canvas
+                        ref={headersCanvasRef}
+                        data-overlay=""
+                        className={styles['diff-canvas']}
+                        style={{width: size.w, height: size.h}}
+                    />
+                )}
             </div>
             {grid && (
                 <SeamTags grid={grid} lines={lines} focus={focus} host={size} />

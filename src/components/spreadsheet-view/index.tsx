@@ -28,6 +28,9 @@ import {
     useInsertHyperlinkShortcut,
 } from '@/components/hyperlink'
 
+// The grid's own canvas, not an overlay drawn over it (see DiffLayer).
+const GRID_CANVAS = 'canvas:not([data-overlay])'
+
 /**
  * A self-contained, independent view of the shared workbook.
  *
@@ -171,7 +174,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
     // overlay's hover math. Re-measure on layout shifts and grid changes.
     useEffect(() => {
         const update = () => {
-            const canvas = containerRef.current?.querySelector('canvas')
+            const canvas = containerRef.current?.querySelector(GRID_CANVAS)
             if (!canvas) return
             const rect = canvas.getBoundingClientRect()
             setCanvasPos((prev) =>
@@ -187,7 +190,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
         // pointer against this origin, so a stale one puts every block's
         // hover target a panel-width away from the block. Observe the canvas
         // itself and the miss goes away.
-        const canvas = containerRef.current?.querySelector('canvas')
+        const canvas = containerRef.current?.querySelector(GRID_CANVAS)
         // This view may live in a pop-out: observe from ITS window (a
         // ResizeObserver from another realm never reports).
         const win = hostWin as typeof window

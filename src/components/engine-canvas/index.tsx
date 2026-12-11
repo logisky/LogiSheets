@@ -30,6 +30,9 @@ import {
 } from '@/components/hyperlink'
 import styles from './engine-canvas.module.scss'
 
+// The grid's own canvas, not an overlay drawn over it (see DiffLayer).
+const GRID_CANVAS = 'canvas:not([data-overlay])'
+
 export interface EngineCanvasProps {
     selectedData: SelectedData
     selectedData$: (data: SelectedData) => void
@@ -202,7 +205,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
     const [canvasPos, setCanvasPos] = useState({x: 0, y: 0})
     useEffect(() => {
         const updateCanvasPos = () => {
-            const canvas = containerRef.current?.querySelector('canvas')
+            const canvas = containerRef.current?.querySelector(GRID_CANVAS)
             if (!canvas) return
             const rect = canvas.getBoundingClientRect()
             setCanvasPos((prev) =>
@@ -218,7 +221,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
         // pointer against this origin, so a stale one puts every block's
         // hover target a panel-width away from the block. Observe the canvas
         // itself and the miss goes away.
-        const canvas = containerRef.current?.querySelector('canvas')
+        const canvas = containerRef.current?.querySelector(GRID_CANVAS)
         const observer = new ResizeObserver(updateCanvasPos)
         if (canvas) observer.observe(canvas)
         window.addEventListener('resize', updateCanvasPos)
