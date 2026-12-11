@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use logisheets_base::{
-    Addr, BlockId, BlockRange, CellId, ColId, CubeId, NormalRange, Range, RangeId, RowId, SheetId,
+    Addr, BlockId, BlockRange, CellId, CubeId, NormalRange, Range, RangeId, SheetId,
     errors::BasicError,
 };
 
@@ -55,12 +55,8 @@ pub struct Executor<'a> {
     pub style_updated: HashSet<(SheetId, CellId)>,
     pub dirty_vertices: HashSet<Vertex>,
 
-    pub row_inserted: Vec<(SheetId, RowId)>,
-    pub row_removed: Vec<(SheetId, RowId)>,
-    pub col_inserted: Vec<(SheetId, ColId)>,
-    pub col_removed: Vec<(SheetId, ColId)>,
-    pub block_lines: Vec<crate::navigator::BlockLineChange>,
-    pub block_events: Vec<crate::navigator::BlockEvent>,
+    /// Lines and blocks the payloads inserted, removed, created or moved.
+    pub changes: crate::navigator::NavChanges,
 
     pub sheet_updated: bool,
     pub cell_updated: bool, // todo: updated celll
@@ -346,12 +342,7 @@ impl<'a> Executor<'a> {
         }
 
         result.status.navigator = nav_executor.nav;
-        result.row_inserted.extend(nav_executor.row_inserted);
-        result.row_removed.extend(nav_executor.row_removed);
-        result.col_inserted.extend(nav_executor.col_inserted);
-        result.col_removed.extend(nav_executor.col_removed);
-        result.block_lines.extend(nav_executor.block_lines);
-        result.block_events.extend(nav_executor.block_events);
+        result.changes.append(nav_executor.changes);
         result.status.range_manager = range_executor.manager;
         result.status.cube_manager = cube_executor.manager;
 
@@ -471,12 +462,7 @@ impl<'a> Executor<'a> {
             sid_assigner: result.sid_assigner,
             checkpoint_manager: result.checkpoint_manager,
             style_updated: result.style_updated,
-            row_inserted: result.row_inserted,
-            row_removed: result.row_removed,
-            col_inserted: result.col_inserted,
-            col_removed: result.col_removed,
-            block_lines: result.block_lines,
-            block_events: result.block_events,
+            changes: result.changes,
             header_updated,
         })
     }
@@ -499,12 +485,7 @@ impl<'a> Executor<'a> {
             dirty_vertices,
             sheet_updated,
             cell_updated,
-            row_inserted,
-            row_removed,
-            col_inserted,
-            col_removed,
-            block_lines,
-            block_events,
+            changes,
             header_updated,
         } = self;
 
@@ -592,12 +573,7 @@ impl<'a> Executor<'a> {
             dirty_vertices: HashSet::new(),
             sheet_updated,
             cell_updated,
-            row_inserted,
-            row_removed,
-            col_inserted,
-            col_removed,
-            block_lines,
-            block_events,
+            changes,
             header_updated,
         })
     }

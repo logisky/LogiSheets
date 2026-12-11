@@ -265,6 +265,8 @@ describe('block changes', () => {
         rowCount: 3,
         colCount: 2,
         step: 0,
+        heldCount: 0,
+        heldSample: [],
         ...o,
     })
 

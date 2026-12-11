@@ -3,9 +3,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use super::{cell_positioner::CellPositioner, worksheet::Worksheet};
 use crate::{
     CellInfo, Controller,
-    connectors::NameFetcher,
     controller::{
         FormulaFormat, LineEventKind, StepMeta, TempStatus,
+        cell_input::{CellInput, cell_input, input_changed, read_display_value},
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
             ShadowCellInfo, SheetInfo, TempBlockChange, TempBlockChangeKind, TempCellChange,
@@ -29,7 +29,7 @@ use logisheets_base::{
     errors::BasicError,
 };
 use logisheets_lexer::lex;
-use logisheets_parser::{ast, unparse};
+use logisheets_parser::ast;
 use logisheets_workbook::logisheets::AppData;
 
 const CALC_CONDITION_EPHEMERAL_ID: u64 = 225715;
@@ -515,27 +515,6 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(idx, step)| {
-                let before = match idx {
-                    0 => self.controller.temp_status.as_ref().map(|t| &t.fork_status),
-                    _ => Some(&self.controller.temp_steps()[idx - 1].status_after),
-                };
-                // Written: its input changed. Recalculated: only its value
-                // did. A cell the step merely touched — a block row operation
-                // marks every cell of the block — is neither.
-                let (mut written, mut recalculated) = (0, 0);
-                for (sheet_id, cell_id) in &step.updated_cells {
-                    let Some(before) = before else {
-                        written += 1;
-                        continue;
-                    };
-                    if input_changed(before, &step.status_after, *sheet_id, cell_id) {
-                        written += 1;
-                    } else if read_display_value(before, *sheet_id, cell_id)
-                        != read_display_value(&step.status_after, *sheet_id, cell_id)
-                    {
-                        recalculated += 1;
-                    }
-                }
                 let mut sheet_idxs: Vec<usize> = step
                     .updated_cells
                     .iter()
@@ -547,10 +526,11 @@ impl Workbook {
                     .into_iter()
                     .collect();
                 sheet_idxs.dedup();
-                let block_lines = |is_row: bool, inserted: bool| -> usize {
+                // Lines it inserted or removed: the sheets' own, or blocks'.
+                let lines = |in_block: bool, is_row: bool, inserted: bool| -> usize {
                     step.lines
                         .iter()
-                        .filter(|e| e.block_id.is_some() && e.is_row == is_row)
+                        .filter(|e| e.block_id.is_some() == in_block && e.is_row == is_row)
                         .filter(|e| (e.kind == LineEventKind::Inserted) == inserted)
                         .map(|e| e.ids.len())
                         .sum()
@@ -562,17 +542,17 @@ impl Workbook {
                     idx,
                     author: step.meta.author.clone(),
                     label: step.meta.label.clone(),
-                    cell_count: written,
-                    recalculated_count: recalculated,
+                    cell_count: step.cells.written.len(),
+                    recalculated_count: step.cells.recalculated,
                     style_count: step.style_updated.len(),
-                    rows_inserted: step.rows_inserted,
-                    rows_removed: step.rows_removed,
-                    cols_inserted: step.cols_inserted,
-                    cols_removed: step.cols_removed,
-                    block_rows_inserted: block_lines(true, true),
-                    block_rows_removed: block_lines(true, false),
-                    block_cols_inserted: block_lines(false, true),
-                    block_cols_removed: block_lines(false, false),
+                    rows_inserted: lines(false, true, true),
+                    rows_removed: lines(false, true, false),
+                    cols_inserted: lines(false, false, true),
+                    cols_removed: lines(false, false, false),
+                    block_rows_inserted: lines(true, true, true),
+                    block_rows_removed: lines(true, true, false),
+                    block_cols_inserted: lines(true, false, true),
+                    block_cols_removed: lines(true, false, false),
                     blocks_created: blocks(|k| matches!(k, BlockEventKind::Created)),
                     blocks_removed: blocks(|k| matches!(k, BlockEventKind::Removed { .. })),
                     blocks_moved: blocks(|k| matches!(k, BlockEventKind::Moved { .. })),
@@ -1432,16 +1412,11 @@ impl Workbook {
         let mut last_value_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
         let mut last_style_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
         for (idx, step) in temp.shown_steps().iter().enumerate() {
-            let before = if idx == 0 {
-                &temp.fork_status
-            } else {
-                &temp.steps[idx - 1].status_after
-            };
             for key in &step.updated_cells {
                 last_value_step.insert(*key, idx);
-                if input_changed(before, &step.status_after, key.0, &key.1) {
-                    written_by.entry(*key).or_default().push(idx);
-                }
+            }
+            for key in &step.cells.written {
+                written_by.entry(*key).or_default().push(idx);
             }
             for key in &step.style_updated {
                 last_style_step.insert(*key, idx);
@@ -1704,20 +1679,14 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
         /// Where it was before the branch, if a move came first.
         first_from: Option<NormalCellId>,
         moved: Option<usize>,
+        /// Where it was, its size, and the step that removed it.
         removed: Option<(NormalCellId, usize, usize, usize)>,
     }
-    let mut folds: Vec<((SheetId, BlockId), Fold)> = Vec::new();
-    for (idx, step) in temp.shown_steps().iter().enumerate() {
+    let mut folds: HashMap<(SheetId, BlockId), Fold> = HashMap::new();
+    let steps = temp.shown_steps();
+    for (idx, step) in steps.iter().enumerate() {
         for e in &step.blocks {
-            let key = (e.sheet_id, e.block_id);
-            let i = match folds.iter().position(|(k, _)| *k == key) {
-                Some(i) => i,
-                None => {
-                    folds.push((key, Fold::default()));
-                    folds.len() - 1
-                }
-            };
-            let f = &mut folds[i].1;
+            let f = folds.entry((e.sheet_id, e.block_id)).or_default();
             match &e.kind {
                 BlockEventKind::Created => f.created = Some(idx),
                 BlockEventKind::Moved { from } => {
@@ -1738,46 +1707,45 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
         }
     }
 
+    let nav = &now.navigator;
     let mut out = Vec::new();
     for ((sheet_id, block_id), f) in folds {
         let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
             continue;
         };
-        let nav = &now.navigator;
-        let change = |kind,
-                      (row, col),
-                      (row_count, col_count),
-                      from: Option<(usize, usize)>,
-                      ref_name,
-                      step| TempBlockChange {
+        let blank = |kind, step| TempBlockChange {
             sheet_idx,
             block_id,
             kind,
-            row,
-            col,
-            row_count,
-            col_count,
-            from_row: from.map(|p| p.0),
-            from_col: from.map(|p| p.1),
-            ref_name,
+            row: 0,
+            col: 0,
+            row_count: 0,
+            col_count: 0,
+            from_row: None,
+            from_col: None,
+            ref_name: None,
+            held_count: 0,
+            held_sample: vec![],
             step,
         };
         if let Some((master, rows, cols, step)) = f.removed {
             // Its place is gone too when the rows or columns under it were
             // removed; then there is nowhere to draw it.
-            if let Ok(at) = nav.fetch_normal_cell_idx(&sheet_id, &master) {
-                let name = temp
-                    .fork_status
-                    .block_schema_manager
-                    .fetch_block_ref_name(sheet_id, block_id);
-                out.push(change(
-                    TempBlockChangeKind::Removed,
-                    at,
-                    (rows, cols),
-                    None,
-                    name,
-                    step,
-                ));
+            if let Ok((row, col)) = nav.fetch_normal_cell_idx(&sheet_id, &master) {
+                let held = steps[step].held.get(&(sheet_id, block_id));
+                out.push(TempBlockChange {
+                    row,
+                    col,
+                    row_count: rows,
+                    col_count: cols,
+                    ref_name: temp
+                        .fork_status
+                        .block_schema_manager
+                        .fetch_block_ref_name(sheet_id, block_id),
+                    held_count: held.map_or(0, |h| h.count),
+                    held_sample: held.map_or(vec![], |h| h.sample.clone()),
+                    ..blank(TempBlockChangeKind::Removed, step)
+                });
             }
         }
         let standing = f
@@ -1790,7 +1758,7 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
         let Ok(bp) = nav.get_block_place(&sheet_id, &block_id) else {
             continue;
         };
-        let Ok(at) = nav.fetch_normal_cell_idx(&sheet_id, &bp.master) else {
+        let Ok((row, col)) = nav.fetch_normal_cell_idx(&sheet_id, &bp.master) else {
             continue;
         };
         let from = match kind {
@@ -1800,22 +1768,23 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
             _ => None,
         };
         // A move back to where it started is no move.
-        if kind == TempBlockChangeKind::Moved && from == Some(at) {
+        if kind == TempBlockChangeKind::Moved && from == Some((row, col)) {
             continue;
         }
-        let name = now
-            .block_schema_manager
-            .fetch_block_ref_name(sheet_id, block_id);
-        out.push(change(
-            kind,
-            at,
-            (bp.rows.len(), bp.cols.len()),
-            from,
-            name,
-            step,
-        ));
+        out.push(TempBlockChange {
+            row,
+            col,
+            row_count: bp.rows.len(),
+            col_count: bp.cols.len(),
+            from_row: from.map(|p| p.0),
+            from_col: from.map(|p| p.1),
+            ref_name: now
+                .block_schema_manager
+                .fetch_block_ref_name(sheet_id, block_id),
+            ..blank(kind, step)
+        });
     }
-    out.sort_by_key(|b| (b.sheet_idx, b.row, b.col, b.block_id));
+    out.sort_by_key(|b| (b.sheet_idx, b.row, b.col, b.block_id, b.kind as u8));
     out
 }
 
@@ -2015,93 +1984,6 @@ fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
         )
     });
     out
-}
-
-/// Read a single cell's display value from a specific Status. The temp
-/// branch and the fork (main) branch are both `Status` instances — this
-/// helper lets `get_temp_status_changes` resolve old/new values without
-/// going through `Worksheet` (which is tied to the live status only).
-/// What was typed into a cell: its formula (normalised text, no `=`) or,
-/// when it has none, its literal value. Two statuses disagree on a cell's
-/// input exactly when someone wrote to it; a value that moved while the
-/// input stayed put was recalculated.
-#[derive(Debug, PartialEq)]
-enum CellInput {
-    Formula(String),
-    Literal(DisplayValue),
-}
-
-impl CellInput {
-    fn formula(&self) -> Option<String> {
-        match self {
-            CellInput::Formula(f) => Some(f.clone()),
-            CellInput::Literal(_) => None,
-        }
-    }
-}
-
-fn cell_input(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> CellInput {
-    cell_input_seen_from(status, status, sheet_id, cell_id)
-}
-
-/// A cell's input as held in `status`, with any formula written out through
-/// `view`'s ids-to-positions. Formulas store references by row/column id, so
-/// a formula nobody rewrote reads the same from either side however lines
-/// moved — `SUM(A1:A6)` from before a row went in reads as today's
-/// `SUM(A1:A7)`. Comparing text written out from one side alone would call
-/// every reference shift a write.
-fn cell_input_seen_from(
-    status: &Status,
-    view: &Status,
-    sheet_id: SheetId,
-    cell_id: &CellId,
-) -> CellInput {
-    if let Some(node) = status.formula_manager.formulas.get(&(sheet_id, *cell_id)) {
-        let mut fetcher = NameFetcher {
-            func_manager: &view.func_id_manager,
-            sheet_id_manager: &view.sheet_id_manager,
-            external_links_manager: &view.external_links_manager,
-            text_id_manager: &view.text_id_manager,
-            name_id_manager: &view.name_id_manager,
-            navigator: &view.navigator,
-            range_manager: &view.range_manager,
-            cube_manager: &view.cube_manager,
-            ext_ref_manager: &view.ext_ref_manager,
-            block_schema_manager: &view.block_schema_manager,
-        };
-        if let Ok(f) = unparse::unparse(node, &mut fetcher, sheet_id) {
-            return CellInput::Formula(f);
-        }
-        // Something it refers to is gone from `view`: read it as written.
-        if !std::ptr::eq(status, view) {
-            return cell_input(status, sheet_id, cell_id);
-        }
-    }
-    CellInput::Literal(read_display_value(status, sheet_id, cell_id))
-}
-
-/// Whether someone wrote to the cell between `before` and `after`: its
-/// literal changed, or its formula did beyond references that moved.
-fn input_changed(before: &Status, after: &Status, sheet_id: SheetId, cell_id: &CellId) -> bool {
-    cell_input_seen_from(before, after, sheet_id, cell_id) != cell_input(after, sheet_id, cell_id)
-}
-
-fn read_display_value(status: &Status, sheet_id: SheetId, cell_id: &CellId) -> DisplayValue {
-    let Some(cell) = status.container.get_cell(sheet_id, cell_id) else {
-        return DisplayValue::Empty;
-    };
-    match cell.value {
-        logisheets_base::CellValue::Blank => DisplayValue::Empty,
-        logisheets_base::CellValue::Boolean(b) => DisplayValue::Bool(b),
-        logisheets_base::CellValue::Error(ref e) => DisplayValue::Error(e.to_string()),
-        logisheets_base::CellValue::String(ref s) => match status.text_id_manager.get_string(s) {
-            Some(r) => DisplayValue::Str(r),
-            None => DisplayValue::Str(String::new()),
-        },
-        logisheets_base::CellValue::Number(n) => DisplayValue::Number(n),
-        logisheets_base::CellValue::InlineStr(ref rst) => DisplayValue::Str(rst.plain_text()),
-        logisheets_base::CellValue::FormulaStr(ref s) => DisplayValue::Str(s.clone()),
-    }
 }
 
 /// Recursively collect every `Operator::Function` id in an AST node. Recurses
@@ -2878,6 +2760,9 @@ mod temp_change_tests {
         // Removing the moved block reports it where it was before the
         // branch; removing a block the branch made leaves nothing.
         step(&mut wb, vec![remove_block(1), remove_block(2)]);
+        let d = wb.get_temp_status_changes().unwrap();
+        let removed = d.blocks.iter().find(|b| b.kind == Removed).unwrap();
+        assert_eq!((removed.held_count, removed.held_sample.len()), (0, 0));
         assert_eq!(
             block_changes(&wb),
             vec![
@@ -2913,5 +2798,69 @@ mod temp_change_tests {
         // The first version only removed the block.
         assert!(wb.view_temp_step(Some(0)));
         assert_eq!(block_changes(&wb), vec![(Removed, 10, 0, 2, 2, None, 0)]);
+    }
+
+    #[test]
+    fn an_amend_judges_the_whole_step_again() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1"), input(0, 1, "=A1*2")]);
+        step(&mut wb, vec![input(0, 0, "5"), input(3, 3, "new")]);
+        let s = &wb.get_temp_steps()[0];
+        assert_eq!((s.cell_count, s.recalculated_count), (2, 1));
+        // The amend writes A1 back: the step as a whole no longer wrote it,
+        // and B1 is back to its value.
+        wb.handle_action_amend(
+            PayloadsAction {
+                payloads: vec![input(0, 0, "1")],
+                undoable: true,
+                init: false,
+            },
+            true,
+        );
+        let s = &wb.get_temp_steps()[0];
+        assert_eq!((s.cell_count, s.recalculated_count), (1, 0));
+        let d = wb.get_temp_status_changes().unwrap();
+        assert_eq!(
+            d.cells.iter().map(|c| (c.row, c.col)).collect::<Vec<_>>(),
+            vec![(3, 3)]
+        );
+    }
+
+    #[test]
+    fn a_removed_block_says_what_it_held() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(2, 1, 3, 2)]);
+        let put = |row, col, v: &str| {
+            EditPayload::BlockInput(crate::edit_action::BlockInput {
+                sheet_idx: 0,
+                block_id: 1,
+                row,
+                col,
+                input: v.to_string(),
+            })
+        };
+        committed(
+            &mut wb,
+            vec![
+                put(0, 0, "a"),
+                put(0, 1, "b"),
+                put(1, 1, "c"),
+                put(2, 0, "d"),
+            ],
+        );
+        step(&mut wb, vec![remove_block(1)]);
+        let d = wb.get_temp_status_changes().unwrap();
+        let b = &d.blocks[0];
+        assert_eq!(b.held_count, 4);
+        assert_eq!(
+            b.held_sample,
+            vec![
+                Value::Str("a".into()),
+                Value::Str("b".into()),
+                Value::Str("c".into())
+            ]
+        );
+        // The cells went with the block; they are not listed one by one.
+        assert!(d.cells.is_empty());
     }
 }

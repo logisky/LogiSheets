@@ -2046,7 +2046,11 @@
                 "at": "位于 {{range}}",
                 "was": "原位于 {{range}}",
                 "from": "从 {{from}} 移到 {{to}}",
-                "fromGone": "从已删除的位置移到 {{to}}"
+                "fromGone": "从已删除的位置移到 {{to}}",
+                "held_one": "删掉了 {{count}} 个有值的格子：{{sample}}",
+                "held_other": "删掉了 {{count}} 个有值的格子：{{sample}}",
+                "heldTag_one": "{{count}} 个值",
+                "heldTag_other": "{{count}} 个值"
             }
         },
         "nameManager": {

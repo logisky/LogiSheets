@@ -870,6 +870,11 @@ pub struct TempBlockChange {
     pub from_col: Option<usize>,
     /// The block's reference name (the name formulas use), when it has one.
     pub ref_name: Option<String>,
+    /// `removed`: how many of its cells had a value when it was removed —
+    /// the data that went with it — and the first few of those values.
+    /// Zero and empty otherwise.
+    pub held_count: usize,
+    pub held_sample: Vec<Value>,
     /// The step that created, removed or (last) moved it.
     pub step: usize,
 }

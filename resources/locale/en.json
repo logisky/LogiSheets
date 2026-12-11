@@ -2046,7 +2046,11 @@
                 "at": "At {{range}}",
                 "was": "Was at {{range}}",
                 "from": "From {{from}} to {{to}}",
-                "fromGone": "From a place since deleted, to {{to}}"
+                "fromGone": "From a place since deleted, to {{to}}",
+                "held_one": "Held {{count}} value: {{sample}}",
+                "held_other": "Held {{count}} values: {{sample}}",
+                "heldTag_one": "{{count}} value",
+                "heldTag_other": "{{count}} values"
             }
         },
         "nameManager": {

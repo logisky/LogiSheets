@@ -26,6 +26,7 @@ use logisheets_base::{BlockRange, CellId, NormalRange, Range, SheetId};
 use logisheets_workbook::logisheets::AppData;
 use logisheets_workbook::prelude::{read, write};
 pub mod block_key_guard;
+pub(crate) mod cell_input;
 mod defined_names;
 pub(crate) use defined_names::is_valid_name as is_valid_defined_name;
 pub mod display;
@@ -82,10 +83,10 @@ pub struct TempStep {
     /// Every cell whose value changed, recalculated dependents included.
     pub updated_cells: HashSet<(SheetId, CellId)>,
     pub style_updated: HashSet<(SheetId, CellId)>,
-    pub rows_inserted: usize,
-    pub rows_removed: usize,
-    pub cols_inserted: usize,
-    pub cols_removed: usize,
+    /// `updated_cells` judged against the state the step began from: which
+    /// were written, how many only recalculated. Kept current as the step's
+    /// head moves (an amend, an async result), so readers never re-judge.
+    pub cells: cell_input::StepCells,
     /// The rows and columns this step inserted or removed, written when it
     /// ran and never changed after. The review reads the branch's line
     /// changes from these records alone (see [`LineEvent`]).
@@ -93,6 +94,8 @@ pub struct TempStep {
     /// The blocks this step created, removed or moved, written when it ran
     /// and never changed after.
     pub blocks: Vec<crate::navigator::BlockEvent>,
+    /// For each block this step removed, what it held just before.
+    pub held: std::collections::HashMap<(SheetId, logisheets_base::BlockId), cell_input::BlockHeld>,
     /// The branch head right after this step. `Status` is persistent, so
     /// keeping one per step is cheap, and it is what lets a rollback land on
     /// any step even after the branch's own undo history (capped at 50) has
@@ -279,6 +282,21 @@ pub struct TempView {
 }
 
 impl TempStatus {
+    /// Judge the last step's cells again, against the state it began from,
+    /// after its head moved. Costs what the step changed.
+    fn rejudge_last_step(&mut self) {
+        let n = self.steps.len();
+        let Some(last) = self.steps.last() else {
+            return;
+        };
+        let before = match n {
+            1 => &self.fork_status,
+            _ => &self.steps[n - 2].status_after,
+        };
+        let judged = cell_input::StepCells::judge(before, &last.status_after, &last.updated_cells);
+        self.steps[n - 1].cells = judged;
+    }
+
     /// The steps that make up the state on show: all of them, or those up to
     /// and including the one being viewed.
     pub fn shown_steps(&self) -> &[TempStep] {
@@ -745,12 +763,7 @@ impl Controller {
             sid_assigner: &mut self.sid_assigner,
             checkpoint_manager: &self.checkpoint_manager,
             style_updated: HashSet::new(),
-            row_inserted: vec![],
-            row_removed: vec![],
-            col_inserted: vec![],
-            col_removed: vec![],
-            block_lines: vec![],
-            block_events: vec![],
+            changes: crate::navigator::NavChanges::default(),
             header_updated: HashSet::new(),
         };
         let result = executor.execute_and_calc(exec_action);
@@ -789,22 +802,25 @@ impl Controller {
                 }
                 let step_cells = result.updated_cells.clone();
                 let step_styles = result.style_updated.clone();
-                let step_shape = (
-                    result.row_inserted.len(),
-                    result.row_removed.len(),
-                    result.col_inserted.len(),
-                    result.col_removed.len(),
-                );
                 // `self.status` is still the state the step began from.
+                let before = self.status.clone();
                 let mut step_lines = line_events(
                     &self.status,
-                    (&result.row_inserted, &result.row_removed),
-                    (&result.col_inserted, &result.col_removed),
+                    (&result.changes.row_inserted, &result.changes.row_removed),
+                    (&result.changes.col_inserted, &result.changes.col_removed),
                 );
                 // Block lines come per payload, already anchored to the
                 // block as each payload found it; reading follows the chain.
-                let step_blocks = result.block_events.clone();
-                step_lines.extend(result.block_lines.iter().map(|c| LineEvent {
+                let step_blocks = result.changes.block_events.clone();
+                let step_held: std::collections::HashMap<_, _> = step_blocks
+                    .iter()
+                    .filter(|e| matches!(e.kind, crate::navigator::BlockEventKind::Removed { .. }))
+                    .map(|e| {
+                        let held = cell_input::BlockHeld::read(&before, e.sheet_id, e.block_id);
+                        ((e.sheet_id, e.block_id), held)
+                    })
+                    .collect();
+                step_lines.extend(result.changes.block_lines.iter().map(|c| LineEvent {
                     sheet_id: c.sheet_id,
                     block_id: Some(c.block_id),
                     is_row: c.is_row,
@@ -849,21 +865,25 @@ impl Controller {
                         })
                         .collect(),
                     row_inserted: result
+                        .changes
                         .row_inserted
                         .into_iter()
                         .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                         .collect(),
                     row_removed: result
+                        .changes
                         .row_removed
                         .into_iter()
                         .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                         .collect(),
                     col_inserted: result
+                        .changes
                         .col_inserted
                         .into_iter()
                         .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
                         .collect(),
                     col_removed: result
+                        .changes
                         .col_removed
                         .into_iter()
                         .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
@@ -876,14 +896,12 @@ impl Controller {
                 let new_step = |meta: StepMeta| TempStep {
                     meta,
                     payloads: action.payloads.clone(),
+                    cells: cell_input::StepCells::judge(&before, &status_after, &step_cells),
                     updated_cells: step_cells.clone(),
                     style_updated: step_styles.clone(),
-                    rows_inserted: step_shape.0,
-                    rows_removed: step_shape.1,
-                    cols_inserted: step_shape.2,
-                    cols_removed: step_shape.3,
                     lines: step_lines.clone(),
                     blocks: step_blocks.clone(),
+                    held: step_held.clone(),
                     status_after: status_after.clone(),
                 };
                 match record {
@@ -896,13 +914,12 @@ impl Controller {
                             last.payloads.extend(action.payloads.iter().cloned());
                             last.updated_cells.extend(step_cells.iter().copied());
                             last.style_updated.extend(step_styles.iter().copied());
-                            last.rows_inserted += step_shape.0;
-                            last.rows_removed += step_shape.1;
-                            last.cols_inserted += step_shape.2;
-                            last.cols_removed += step_shape.3;
                             last.lines.extend(step_lines.iter().cloned());
                             last.blocks.extend(step_blocks.iter().cloned());
+                            last.held
+                                .extend(step_held.iter().map(|(k, v)| (*k, v.clone())));
                             last.status_after = status_after.clone();
+                            temp.rejudge_last_step();
                         }
                         // Nothing to join: it is a step of its own.
                         None => temp.steps.push(new_step(StepMeta::default())),
@@ -910,6 +927,7 @@ impl Controller {
                     TempRecord::Internal => {
                         if let Some(last) = temp.steps.last_mut() {
                             last.status_after = status_after.clone();
+                            temp.rejudge_last_step();
                         }
                     }
                 }
@@ -988,12 +1006,7 @@ impl Controller {
                     sid_assigner: &mut self.sid_assigner,
                     checkpoint_manager: &self.checkpoint_manager,
                     style_updated: HashSet::new(),
-                    row_inserted: vec![],
-                    row_removed: vec![],
-                    col_inserted: vec![],
-                    col_removed: vec![],
-                    block_lines: vec![],
-                    block_events: vec![],
+                    changes: crate::navigator::NavChanges::default(),
                     header_updated: HashSet::new(),
                 };
 
@@ -1053,21 +1066,25 @@ impl Controller {
                                 })
                                 .collect(),
                             row_inserted: result
+                                .changes
                                 .row_inserted
                                 .into_iter()
                                 .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                                 .collect(),
                             row_removed: result
+                                .changes
                                 .row_removed
                                 .into_iter()
                                 .map(|(sheet_id, row_id)| SheetRowId { sheet_id, row_id })
                                 .collect(),
                             col_inserted: result
+                                .changes
                                 .col_inserted
                                 .into_iter()
                                 .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
                                 .collect(),
                             col_removed: result
+                                .changes
                                 .col_removed
                                 .into_iter()
                                 .map(|(sheet_id, col_id)| SheetColId { sheet_id, col_id })
@@ -1112,12 +1129,7 @@ impl Controller {
                     checkpoint_manager: &self.checkpoint_manager,
                     cells_removed: HashSet::new(),
                     style_updated: HashSet::new(),
-                    row_inserted: vec![],
-                    row_removed: vec![],
-                    col_inserted: vec![],
-                    col_removed: vec![],
-                    block_lines: vec![],
-                    block_events: vec![],
+                    changes: crate::navigator::NavChanges::default(),
                     header_updated: HashSet::new(),
                 };
                 match executor.calc() {

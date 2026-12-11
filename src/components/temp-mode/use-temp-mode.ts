@@ -120,7 +120,7 @@ export function useTempReviewSync(): void {
         const refresh = () => {
             const mine = ++seq
             if (!globalStore.isTempMode) {
-                globalStore.setTempReviewData([], [])
+                globalStore.setTempReviewData([], null)
                 return
             }
             const workbook = engine.getWorkbook()
@@ -131,16 +131,10 @@ export function useTempReviewSync(): void {
                 .then(([steps, diff]) => {
                     if (!alive || mine !== seq || !globalStore.isTempMode)
                         return
-                    if (isErrorMessage(diff))
-                        globalStore.setTempReviewData(steps, [], [])
-                    else
-                        globalStore.setTempReviewData(
-                            steps,
-                            diff.cells,
-                            diff.lines,
-                            diff.viewedStep ?? null,
-                            diff.blocks
-                        )
+                    globalStore.setTempReviewData(
+                        steps,
+                        isErrorMessage(diff) ? null : diff
+                    )
                 })
                 .catch(() => undefined)
         }

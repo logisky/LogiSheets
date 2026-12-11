@@ -6,6 +6,7 @@ import type {
     TempBlockChange,
     TempCellChange,
     TempLineChange,
+    TempStatusDiff,
     TempStepInfo,
 } from 'logisheets-web'
 import {
@@ -241,18 +242,16 @@ export class GlobalStore {
         )
     }
 
+    /** The review as the engine reports it; no diff clears the changes. */
     setTempReviewData(
         steps: readonly TempStepInfo[],
-        changes: readonly TempCellChange[],
-        lines: readonly TempLineChange[] = [],
-        viewedStep: number | null = null,
-        blocks: readonly TempBlockChange[] = []
+        diff: TempStatusDiff | null
     ) {
         this.tempSteps = steps
-        this.tempChanges = changes
-        this.tempLines = lines
-        this.tempBlocks = blocks
-        this.tempViewedStep = viewedStep
+        this.tempChanges = diff?.cells ?? []
+        this.tempLines = diff?.lines ?? []
+        this.tempBlocks = diff?.blocks ?? []
+        this.tempViewedStep = diff?.viewedStep ?? null
         // A step rolled away cannot stay focused.
         if (
             this.hoveredTempStep !== null &&
