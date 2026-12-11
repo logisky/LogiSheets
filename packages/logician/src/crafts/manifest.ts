@@ -25,6 +25,10 @@ export interface ManifestTool {
     name: string
     /** One-line description; the model uses this to decide when to call. */
     description: string
+    /** Short name for people (`@title`): how a step this tool made is named. */
+    title?: string
+    /** `@title` per language, when the craft gives more than one. */
+    titles?: Record<string, string>
     /** JSON Schema for the argument object the LLM produces. */
     inputSchema: JSONSchema
     /** Documentation only — never sent to the model. */

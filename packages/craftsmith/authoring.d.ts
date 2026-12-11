@@ -23,6 +23,8 @@
  *
  *   // per exported function — becomes one manifest tool
  *   /** @tool <one-line description>
+ *    *  @title <short name people see>      (optional; one per language,
+ *    *  @title [zh-CN] <...>                 `[lang]` naming all but English)
  *    *  @param name <description>
  *    *  @mutates none|temp|true      (default: none)
  *    *  @confirm never|once|always|destructive

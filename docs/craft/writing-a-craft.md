@@ -120,6 +120,8 @@ import type {SkillCtx} from 'logisheets-craftsmith/authoring'
 
 /**
  * @tool Write text into a cell on the first sheet.
+ * @title Write cell
+ * @title [zh-CN] 写单元格
  * @param row  Zero-based row index.
  * @param col  Zero-based column index.
  * @param text The text to write.
@@ -151,6 +153,7 @@ export async function countSheets(ctx: SkillCtx): Promise<{sheets: number}> {
 | `@logicianSkill <text>` | once, top of file | What the craft is for and **when** Watson should use it. This is the line Watson sees when browsing installed crafts. |
 | `@guidance <text>` | once, optional | Extra how-to injected when Watson picks this craft (combining tools, gotchas). |
 | `@tool <text>` | each exported fn | Makes the function a callable tool. The text tells the model *when* to call it. |
+| `@title [lang] <text>` | per tool, optional | A short name **people** see: in temp mode, a step this tool made is listed as "*craft* · *title*". One tag per language; `[zh-CN]` names one, no brackets means English. Without it the tool name is shown. Keep it to a few words — 40 characters at most before `check` warns. |
 | `@param name <text>` | per argument | Describes an argument (shown to the model). |
 | `@mutates none\|temp\|true` | per tool | Does it change the sheet? Default `none`. |
 | `@confirm never\|once\|always\|destructive` | per tool | Ask the user before running? Default `never` for `@mutates none`, `always` otherwise. |
@@ -403,7 +406,10 @@ Everything below appears **after** the iframe loads — guard with `whenReady`.
   does not apply. So a craft that writes from its page should send
   `temp: window.uiSettings.getTempMode()`; its steps show up in the review list
   under the craft's name (the host stamps the author, so do not bother setting
-  one). A craft may turn temp mode on itself (`setTempMode(true)`) and, as long
+  one). Give each such transaction a `label` saying what it did — "Deal a
+  hand", in `window.locale`'s language — or the step reads only "Edit": the
+  host cannot tell which of your functions wrote it. (Tools Watson calls are
+  named for you, by their `@title`.) A craft may turn temp mode on itself (`setTempMode(true)`) and, as long
   as every step on it is its own, end it with `commitTempStatus()` /
   `cleanupTempStatus()` — a game settling a round, say. Once the user or
   Watson has a step there, those calls are refused: the review is theirs.

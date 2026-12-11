@@ -50,6 +50,15 @@ export interface ManifestTool {
      */
     description: string
     /**
+     * From `@title`: a short name for people — what the review list calls a
+     * step this tool made, where `description` is for the model. The English
+     * one, else the first. Absent when the tool has none; hosts then show the
+     * tool name.
+     */
+    title?: string
+    /** Every `@title` by language, when one named its language. */
+    titles?: Record<string, string>
+    /**
      * JSON Schema for the argument object the LLM produces: always
      * `type: 'object'`, one property per parameter after `ctx`, `required`
      * listing the non-optional ones (omitted when none are).

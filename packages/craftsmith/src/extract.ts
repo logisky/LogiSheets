@@ -340,6 +340,55 @@ function parseConfirm(raw: string): ConfirmationPolicy | undefined {
     return undefined
 }
 
+/** Longest `@title` that still reads as a name rather than a sentence. */
+const TITLE_MAX = 40
+
+/**
+ * The `@title` tags: a short name for people, not the model. One per
+ * language — `@title Add item` is English, `@title [zh-CN] 添加商品` names
+ * the language. Returns `title` (the English one, else the first) and, only
+ * when some language was named, every one by language.
+ */
+export function parseTitles(
+    texts: readonly string[],
+    push: (level: 'error' | 'warn', message: string) => void
+): {title?: string; titles?: Record<string, string>} {
+    const byLang: Record<string, string> = {}
+    let named = false
+    for (const raw of texts) {
+        const m = /^\[([^\]]*)\]\s*(.*)$/.exec(raw)
+        const lang = m ? m[1].trim() : 'en'
+        const text = (m ? m[2] : raw).trim()
+        if (m) named = true
+        if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(lang)) {
+            push(
+                'error',
+                `@title [${lang}]: not a language tag (e.g. en, zh-CN)`
+            )
+            continue
+        }
+        if (!text) {
+            push('error', `@title${m ? ` [${lang}]` : ''}: add the title text`)
+            continue
+        }
+        if (lang in byLang) {
+            push('error', `@title: more than one for "${lang}"`)
+            continue
+        }
+        if (text.length > TITLE_MAX)
+            push(
+                'warn',
+                `@title "${text}": over ${TITLE_MAX} characters — it names a ` +
+                    'step in the review list; the @tool text explains it'
+            )
+        byLang[lang] = text
+    }
+    const langs = Object.keys(byLang)
+    if (langs.length === 0) return {}
+    const title = byLang.en ?? byLang[langs[0]]
+    return named ? {title, titles: byLang} : {title}
+}
+
 function extractTool(
     cand: Candidate,
     toolTag: ts.JSDocTag,
@@ -457,6 +506,13 @@ function extractTool(
         // output schema is optional; ignore anything not serializable
     }
 
+    const {title, titles} = parseTitles(
+        tagsOf(cand.jsdocNode)
+            .filter((t) => t.tagName.escapedText === 'title')
+            .map(tagText),
+        (level, message) => push(level, `@tool ${cand.name}: ${message}`)
+    )
+
     const mutates = parseMutates(tagText(tagNamed(cand.jsdocNode, 'mutates')))
     const confirmTag = tagNamed(cand.jsdocNode, 'confirm')
     const confirmation: ConfirmationPolicy =
@@ -466,6 +522,8 @@ function extractTool(
     return {
         name: toSnake(cand.name),
         description,
+        ...(title ? {title} : {}),
+        ...(titles ? {titles} : {}),
         inputSchema,
         outputSchema,
         paramOrder,

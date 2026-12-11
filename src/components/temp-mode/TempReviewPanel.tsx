@@ -22,7 +22,13 @@ import CloseIcon from '@mui/icons-material/Close'
 import {globalStore} from '@/store'
 import {SETTINGS} from '@/core/settings'
 import {stepMadePlace, stepOutOfView, type CellPlace} from './review-model'
-import {authorKind, authorText, stepLabel, stepSummary} from './step-text'
+import {
+    authorKind,
+    authorText,
+    stepLabel,
+    stepLabelTip,
+    stepSummary,
+} from './step-text'
 import {StepWhere} from './StepWhere'
 import styles from './temp-mode.module.scss'
 
@@ -138,7 +144,10 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                                     >
                                         {authorText(step.author, t)}
                                     </span>
-                                    <span className={styles.stepLabel}>
+                                    <span
+                                        className={styles.stepLabel}
+                                        title={stepLabelTip(step.label)}
+                                    >
                                         {stepLabel(step.label, t)}
                                     </span>
                                 </div>

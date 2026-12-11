@@ -17,6 +17,7 @@ import type {
     InstalledCraftSummary,
 } from 'logisheets-logician'
 import {getCraftPackageStore, getCraftRegistry} from '@/core/craft-packages'
+import {noteCraftManifest} from '@/core/craft-packages/step-names'
 
 export interface WebCraftStoreOptions {
     /** Craft ids considered installed (e.g. the current distribution's list). */
@@ -133,6 +134,7 @@ export class WebCraftStore implements InstalledCraftStore {
                 manifest = undefined
             }
             this.manifestCache.set(craftId, manifest)
+            if (manifest) noteCraftManifest(manifest)
             return manifest
         }
         try {
@@ -144,6 +146,7 @@ export class WebCraftStore implements InstalledCraftStore {
             manifest = undefined
         }
         this.manifestCache.set(craftId, manifest)
+        if (manifest) noteCraftManifest(manifest)
         return manifest
     }
 
