@@ -1434,12 +1434,12 @@ impl Workbook {
                 .copied(),
         );
 
+        let positions = cell_positions(temp, now, &keys);
         let mut cells: Vec<TempCellChange> = Vec::new();
         for (sheet_id, cell_id) in keys {
-            // Resolve to (row, col) via the current navigator. A cell that
-            // is no longer addressable (deleted) is a structural change,
-            // which this list does not carry.
-            let Ok((row, col)) = now.navigator.clone().fetch_cell_idx(&sheet_id, &cell_id) else {
+            // A cell that is no longer addressable (its line or block was
+            // deleted) is a structural change, which this list does not carry.
+            let Some(&(row, col)) = positions.get(&(sheet_id, cell_id)) else {
                 continue;
             };
             let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
@@ -1559,6 +1559,113 @@ impl Workbook {
 /// after its anchor; when a later step removed the anchor too, the gap
 /// follows that step's record to the anchor's own anchor, and so on to a
 /// line that still stands.
+/// Where each of `keys` is now, all at once: one pass over a sheet's rows
+/// and one over its columns, each stopping at the deepest line wanted, and
+/// one pass over a block's own lines for its cells. Looking cells up one at a
+/// time costs a scan from the top per cell, which a review of many cells far
+/// down a sheet pays over and over.
+///
+/// Lines the branch removed are left out up front: they are not in the
+/// vectors any more, and asking for one would scan to the sheet's end.
+fn cell_positions(
+    temp: &TempStatus,
+    now: &Status,
+    keys: &[(SheetId, CellId)],
+) -> HashMap<(SheetId, CellId), (usize, usize)> {
+    // (sheet, block, is_row) -> ids the branch removed.
+    let mut gone: HashSet<(SheetId, Option<BlockId>, bool, u32)> = HashSet::new();
+    for step in &temp.steps {
+        for e in &step.lines {
+            if let LineEventKind::Removed { .. } = e.kind {
+                for id in &e.ids {
+                    gone.insert((e.sheet_id, e.block_id, e.is_row, *id));
+                }
+            }
+        }
+    }
+
+    // What to look for, per sheet.
+    #[derive(Default)]
+    struct Wanted {
+        rows: HashSet<u32>,
+        cols: HashSet<u32>,
+        // block -> (its rows, its cols)
+        blocks: HashMap<BlockId, (HashSet<u32>, HashSet<u32>)>,
+    }
+    let mut wanted: HashMap<SheetId, Wanted> = HashMap::new();
+    for (sheet_id, cell_id) in keys {
+        let Some(nav) = now.navigator.sheet_navs.get(sheet_id) else {
+            continue;
+        };
+        let w = wanted.entry(*sheet_id).or_default();
+        let sheet_line = |is_row: bool, id: u32| !gone.contains(&(*sheet_id, None, is_row, id));
+        match cell_id {
+            CellId::NormalCell(c) => {
+                if sheet_line(true, c.row) && sheet_line(false, c.col) {
+                    w.rows.insert(c.row);
+                    w.cols.insert(c.col);
+                }
+            }
+            CellId::BlockCell(b) => {
+                let Some(bp) = nav.data.blocks.get(&b.block_id) else {
+                    continue;
+                };
+                let block_line = |is_row: bool, id: u32| {
+                    !gone.contains(&(*sheet_id, Some(b.block_id), is_row, id))
+                };
+                if !block_line(true, b.row) || !block_line(false, b.col) {
+                    continue;
+                }
+                if sheet_line(true, bp.master.row) && sheet_line(false, bp.master.col) {
+                    w.rows.insert(bp.master.row);
+                    w.cols.insert(bp.master.col);
+                }
+                let e = w.blocks.entry(b.block_id).or_default();
+                e.0.insert(b.row);
+                e.1.insert(b.col);
+            }
+            CellId::EphemeralCell(_) => {}
+        }
+    }
+
+    let mut out = HashMap::with_capacity(keys.len());
+    for (sheet_id, w) in &wanted {
+        let Some(nav) = now.navigator.sheet_navs.get(sheet_id) else {
+            continue;
+        };
+        let rows = positions_of(&nav.data.rows, &w.rows);
+        let cols = positions_of(&nav.data.cols, &w.cols);
+        let blocks: HashMap<BlockId, (HashMap<u32, usize>, HashMap<u32, usize>)> = w
+            .blocks
+            .iter()
+            .filter_map(|(id, (r, c))| {
+                let bp = nav.data.blocks.get(id)?;
+                Some((*id, (positions_of(&bp.rows, r), positions_of(&bp.cols, c))))
+            })
+            .collect();
+        for (sid, cell_id) in keys.iter().filter(|(s, _)| s == sheet_id) {
+            let at = match cell_id {
+                CellId::NormalCell(c) => rows
+                    .get(&c.row)
+                    .zip(cols.get(&c.col))
+                    .map(|(r, c)| (*r, *c)),
+                CellId::BlockCell(b) => (|| {
+                    let bp = nav.data.blocks.get(&b.block_id)?;
+                    let (br, bc) = blocks.get(&b.block_id)?;
+                    let mr = rows.get(&bp.master.row)?;
+                    let mc = cols.get(&bp.master.col)?;
+                    Some((mr + br.get(&b.row)?, mc + bc.get(&b.col)?))
+                })(),
+                CellId::EphemeralCell(_) => None,
+            };
+            if let Some(at) = at {
+                out.insert((*sid, *cell_id), at);
+            }
+        }
+    }
+    out
+}
+
 fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
     // Which lines: a sheet's own rows/columns, or one block's.
     type Key = (SheetId, Option<BlockId>, bool);
@@ -2304,6 +2411,55 @@ mod temp_change_tests {
         // The sheet's own rows did not move.
         let lines = wb.get_temp_status_changes().unwrap().lines;
         assert!(lines.iter().all(|l| l.block_id.is_some()), "{lines:?}");
+    }
+
+    #[test]
+    fn cells_are_placed_by_id_after_sheet_and_block_lines_move() {
+        use crate::edit_action::{DeleteRowsInBlock, InsertRowsInBlock};
+        let mut wb = Workbook::default();
+        // A 4x2 block at B2.
+        committed(&mut wb, vec![block(1, 1, 4, 2)]);
+        step(
+            &mut wb,
+            vec![
+                input(0, 0, "top"),
+                input(3, 2, "in block"), // block row 2, field 1
+                input(900_000, 4, "deep"),
+                input(10, 0, "doomed"),
+            ],
+        );
+        step(&mut wb, vec![rows(false, 10, 1)]); // the "doomed" row goes
+        step(&mut wb, vec![rows(true, 0, 2)]); // two rows on top
+        step(
+            &mut wb,
+            vec![
+                EditPayload::DeleteRowsInBlock(DeleteRowsInBlock {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    start: 0,
+                    cnt: 1,
+                }),
+                EditPayload::InsertRowsInBlock(InsertRowsInBlock {
+                    sheet_idx: 0,
+                    block_id: 1,
+                    start: 0,
+                    cnt: 3,
+                }),
+            ],
+        );
+        let mut at: Vec<(usize, usize, String)> = wb
+            .get_temp_status_changes()
+            .unwrap()
+            .cells
+            .into_iter()
+            .filter(|c| c.kind == TempChangeKind::Written)
+            .map(|c| (c.row, c.col, format!("{:?}", c.new_value)))
+            .collect();
+        at.sort();
+        let placed: Vec<(usize, usize)> = at.iter().map(|(r, c, _)| (*r, *c)).collect();
+        // top: row 0 + 2. In block: block now starts at row 3, and its row 2
+        // moved to 2 - 1 + 3 = 4 within it. Deep: - 1 + 2. Doomed: gone.
+        assert_eq!(placed, vec![(2, 0), (7, 2), (900_001, 4)], "{at:?}");
     }
 
     #[test]
