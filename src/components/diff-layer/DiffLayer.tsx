@@ -41,6 +41,7 @@ import {
 } from 'logisheets-engine'
 import type {TempCellChange, TempLineChange} from 'logisheets-web'
 import {globalStore} from '@/store'
+import {useHostWindow} from '@/ui/popout-window'
 import {
     outlineEdges,
     stepMadeChange,
@@ -199,10 +200,12 @@ function paintLines(
 /** Size a canvas for the screen's pixel ratio and clear it. */
 function prepare(
     canvas: HTMLCanvasElement | null,
-    size: {w: number; h: number}
+    size: {w: number; h: number},
+    hostWin: Window
 ): CanvasRenderingContext2D | null {
     if (!canvas) return null
-    const dpr = window.devicePixelRatio || 1
+    // The window this view is in: a popped-out view can be on another screen.
+    const dpr = hostWin.devicePixelRatio || 1
     canvas.width = Math.round(size.w * dpr)
     canvas.height = Math.round(size.h * dpr)
     const ctx = canvas.getContext('2d')
@@ -316,6 +319,7 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     grid,
     sheetIdx,
 }) {
+    const hostWin = useHostWindow()
     const rootRef = useRef<HTMLDivElement>(null)
     const cellsCanvasRef = useRef<HTMLCanvasElement>(null)
     const headersCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -350,8 +354,8 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     }, [])
 
     useEffect(() => {
-        const cells = prepare(cellsCanvasRef.current, size)
-        const headers = prepare(headersCanvasRef.current, size)
+        const cells = prepare(cellsCanvasRef.current, size, hostWin)
+        const headers = prepare(headersCanvasRef.current, size, hostWin)
         if (!cells || !headers) return
         if (!grid || (changes.length === 0 && lines.length === 0)) return
         const inView = changes.filter((c) => visible(grid, c))
@@ -372,9 +376,9 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
         headers.clip()
         paintLines(headers, grid, lines, focus, size)
         headers.restore()
-    }, [grid, changes, lines, focus, size])
+    }, [grid, changes, lines, focus, size, hostWin])
 
-    const card = useHoverCard(rootRef, grid, changes, lines)
+    const card = useHoverCard(rootRef, grid, changes, lines, hostWin)
 
     // The card is a sibling, not a child: the root multiplies onto the grid,
     // and a card inside it would let the cells show through. The headers are
@@ -483,26 +487,33 @@ function useHoverCard(
     rootRef: React.RefObject<HTMLDivElement | null>,
     grid: Grid | null,
     changes: readonly TempCellChange[],
-    lines: readonly LineMark[]
+    lines: readonly LineMark[],
+    hostWin: Window
 ): CardState | null {
     const [card, setCard] = useState<CardState | null>(null)
 
     useEffect(() => {
         // New data or a scrolled grid: whatever the card showed may be gone
-        // or elsewhere. The next mouse move opens it again.
+        // or elsewhere. The next mouse move opens it again. (The pointed step
+        // this layer set was released by the previous run's cleanup.)
         setCard(null)
-        globalStore.setPointedTempStep(null)
-        if (!grid || (changes.length === 0 && lines.length === 0)) {
-            setCard(null)
-            globalStore.setPointedTempStep(null)
-            return
-        }
+        if (!grid || (changes.length === 0 && lines.length === 0)) return
         let timer: ReturnType<typeof setTimeout> | undefined
         let pending: TempCellChange | LineMark | null = null
+        // Whether this layer set the pointed step. Each view has a layer of
+        // its own, all listening to the same window: one the pointer is not
+        // over must not clear what another one is showing.
+        let owned = false
         const clear = () => {
             if (timer) clearTimeout(timer)
             timer = undefined
             pending = null
+        }
+        const release = () => {
+            clear()
+            setCard(null)
+            if (owned) globalStore.setPointedTempStep(null)
+            owned = false
         }
         const onMove = (e: MouseEvent) => {
             const root = rootRef.current
@@ -510,6 +521,10 @@ function useHoverCard(
             const box = root.getBoundingClientRect()
             const x = e.clientX - box.left
             const y = e.clientY - box.top
+            if (x < 0 || y < 0 || x >= box.width || y >= box.height) {
+                release()
+                return
+            }
             const inCells =
                 x >= LeftTop.width &&
                 y >= LeftTop.height &&
@@ -538,10 +553,16 @@ function useHoverCard(
                               y: tag.y,
                               ...TAG_SIZE,
                           }
-                    near =
-                        (l.isRow
-                            ? Math.abs(y - r.y) <= SEAM_REACH
-                            : Math.abs(x - r.x) <= SEAM_REACH) || within(tagBox)
+                    // Along the seam only as far as it runs: a block's seam
+                    // spans the block, not the sheet.
+                    const onSeam = l.isRow
+                        ? Math.abs(y - r.y) <= SEAM_REACH &&
+                          x >= r.x &&
+                          x < r.x + r.w
+                        : Math.abs(x - r.x) <= SEAM_REACH &&
+                          y >= r.y &&
+                          y < r.y + r.h
+                    near = onSeam || within(tagBox)
                 } else if (l.blockId !== undefined) {
                     // The bar is thin: reach a little either side of it.
                     near = within(
@@ -573,9 +594,7 @@ function useHoverCard(
                     }
             }
             if (!hit) {
-                clear()
-                setCard(null)
-                globalStore.setPointedTempStep(null)
+                release()
                 return
             }
             const target = (hit.change ?? hit.line)!
@@ -595,16 +614,17 @@ function useHoverCard(
             timer = setTimeout(() => {
                 setCard(found)
                 globalStore.setPointedTempStep(step)
+                owned = true
             }, HOVER_DELAY_MS)
         }
-        document.addEventListener('mousemove', onMove)
+        const doc = hostWin.document
+        doc.addEventListener('mousemove', onMove)
         return () => {
             clear()
-            document.removeEventListener('mousemove', onMove)
+            if (owned) globalStore.setPointedTempStep(null)
+            doc.removeEventListener('mousemove', onMove)
         }
-    }, [rootRef, grid, changes, lines])
-
-    useEffect(() => () => globalStore.setPointedTempStep(null), [])
+    }, [rootRef, grid, changes, lines, hostWin])
 
     return card
 }

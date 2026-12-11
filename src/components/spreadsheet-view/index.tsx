@@ -15,6 +15,7 @@ import {
     type ContextMenuTrigger,
 } from '@/components/engine-canvas/canvas-context-menu'
 import {ViewOverlayLayer} from './view-overlay-layer'
+import {DiffLayer} from '@/components/diff-layer'
 import {InlineCellEditor} from './inline-cell-editor'
 import {ActiveViewBadge} from './active-view-badge'
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
@@ -220,6 +221,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
                 ref={containerRef}
                 style={{flex: 1, minHeight: 0, position: 'relative'}}
             >
+                <DiffLayer grid={grid} sheetIdx={activeSheet} />
                 {session && (
                     <InlineCellEditor
                         eventSource={session}
