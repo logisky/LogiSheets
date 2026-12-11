@@ -2,8 +2,8 @@ use crate::{
     ActionEffect, AppData, BasicError, BlockDataRow, BlockField, BlockId, BlockSortOrder,
     CellCoordinateWithSheet, CellInfo, ColId, DisplayWindow, EditAction, Error, ErrorMessage,
     FormulaDisplayInfo, PayloadsAction, PivotExcelNote, PivotPlan, PivotSpecParts, RowId, RowInfo,
-    SaveFileResult, ShadowCellInfo, SheetCellId, SheetId, SheetInfo, StepMeta, TempStatusDiff,
-    TempStepInfo, Workbook, lex_and_fmt, lex_success,
+    SaveFileResult, ShadowCellInfo, SheetCellId, SheetId, SheetInfo, TempStatusDiff, TempStepInfo,
+    Workbook, lex_and_fmt, lex_success,
 };
 
 use super::{Manager, Transaction};
@@ -621,13 +621,7 @@ pub fn handle_transaction(
         return Ok(wb.handle_action_amend(payloads_action, transaction.temp));
     }
     Ok(if transaction.temp {
-        wb.handle_action_in_temp_status_with(
-            payloads_action,
-            StepMeta {
-                author: transaction.author,
-                label: transaction.label,
-            },
-        )
+        wb.handle_action_in_temp_status_with(payloads_action, transaction.meta.unwrap_or_default())
     } else {
         wb.handle_action(EditAction::Payloads(payloads_action))
     })

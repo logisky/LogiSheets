@@ -180,6 +180,20 @@
     text-overflow: ellipsis;
 }
 
+// The step's description, under its name.
+.card-description {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    margin-top: 3px;
+    color: #475467;
+    font-size: 11px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
 // One part of a line mark's card; parts after the first get a hairline.
 .card-part + .card-part {
     margin-top: 4px;

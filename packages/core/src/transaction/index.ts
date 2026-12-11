@@ -7,14 +7,11 @@ import type {Transaction, Payload} from 'logisheets-web'
 export type {Transaction, Payload}
 
 /**
- * Who made a temp-branch step and what it was, for the temp-mode review list.
- * `author` is `"user"`, `"ai"` or `"craft:<id>"` by convention; absent reads
- * as the user. Meaningless on a non-temp transaction, so it is dropped there.
+ * Who made a temp-branch step, its name and what it was for, for the
+ * temp-mode review list (see the engine's `StepMeta`). Meaningless on a
+ * non-temp transaction, so it is dropped there.
  */
-export interface StepMeta {
-    author?: string
-    label?: string
-}
+export type StepMeta = NonNullable<Transaction['meta']>
 
 /**
  * Build a {@link Transaction}. `temp` is explicit here — the host decides
@@ -28,12 +25,16 @@ export function makeTransaction(
     meta: StepMeta = {}
 ): Transaction {
     if (!temp) return {payloads, undoable, temp}
-    return {payloads, undoable, temp, ...definedOnly(meta)}
+    const given = definedOnly(meta)
+    return Object.keys(given).length > 0
+        ? {payloads, undoable, temp, meta: given}
+        : {payloads, undoable, temp}
 }
 
 function definedOnly(meta: StepMeta): StepMeta {
     const out: StepMeta = {}
     if (meta.author !== undefined) out.author = meta.author
     if (meta.label !== undefined) out.label = meta.label
+    if (meta.description !== undefined) out.description = meta.description
     return out
 }

@@ -170,11 +170,59 @@ export function toLlmTool(t: Tool): {
     description: string
     input_schema: JSONSchema
 } {
+    const schema: JSONSchema = {type: 'object', ...t.inputSchema}
     return {
         name: toolId(t),
         description: t.description,
-        input_schema: {type: 'object', ...t.inputSchema},
+        input_schema: t.mutates ? withIntent(schema) : schema,
     }
+}
+
+/**
+ * The parameter every mutating tool is offered on top of its own: one line,
+ * for the person reviewing the change, of what the call is for. The loop
+ * takes it off the input before the tool runs (see {@link takeIntent}), so no
+ * handler sees it, and writes it as the description of the steps the call
+ * makes.
+ *
+ * Required so the model always says; a call that leaves it out still runs.
+ * The model, not the tool, is asked, because only the model knows why: the
+ * tool knows what it was told to write, not what the user asked for.
+ */
+export const INTENT_PARAM = 'intent'
+
+const INTENT_SCHEMA: JSONSchema = {
+    type: 'string',
+    description:
+        'One sentence for the person who will review this change: what it ' +
+        'is for, in the language the user writes in. E.g. "Fill in each ' +
+        'store\'s Q3 sales and total them". Say what and why, not how.',
+}
+
+function withIntent(schema: JSONSchema): JSONSchema {
+    const props = (schema.properties ?? {}) as Record<string, JSONSchema>
+    const required = (schema.required ?? []) as string[]
+    return {
+        ...schema,
+        properties: {...props, [INTENT_PARAM]: INTENT_SCHEMA},
+        required: [...required, INTENT_PARAM],
+    }
+}
+
+/**
+ * Split the model's {@link INTENT_PARAM} off a tool call's input: the input
+ * the tool should see, and the intent when the model gave a usable one.
+ */
+export function takeIntent(input: unknown): {
+    input: unknown
+    intent?: string
+} {
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+        return {input}
+    const {[INTENT_PARAM]: raw, ...rest} = input as Record<string, unknown>
+    if (!(INTENT_PARAM in input)) return {input}
+    const intent = typeof raw === 'string' ? raw.trim() : ''
+    return intent ? {input: rest, intent} : {input: rest}
 }
 
 /**

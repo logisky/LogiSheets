@@ -406,10 +406,14 @@ Everything below appears **after** the iframe loads — guard with `whenReady`.
   does not apply. So a craft that writes from its page should send
   `temp: window.uiSettings.getTempMode()`; its steps show up in the review list
   under the craft's name (the host stamps the author, so do not bother setting
-  one). Give each such transaction a `label` saying what it did — "Deal a
-  hand", in `window.locale`'s language — or the step reads only "Edit": the
-  host cannot tell which of your functions wrote it. (Tools Watson calls are
-  named for you, by their `@title`.) A craft may turn temp mode on itself (`setTempMode(true)`) and, as long
+  one). Give each such transaction a `meta: {label, description}`, in
+  `window.locale`'s language: `label` a short name — "Deal a hand" — and
+  `description` what this write did, with the numbers you have — "Dealt 5
+  cards to each of 4 players". Without a label the step reads only "Edit": the
+  host cannot tell which of your functions wrote it. A tool Watson calls may
+  set them too, per write, and they are kept; whatever it leaves out the host
+  fills in — the label with the tool's `@title`, the description with what the
+  model said the call was for. A craft may turn temp mode on itself (`setTempMode(true)`) and, as long
   as every step on it is its own, end it with `commitTempStatus()` /
   `cleanupTempStatus()` — a game settling a round, say. Once the user or
   Watson has a step there, those calls are refused: the review is theirs.

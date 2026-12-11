@@ -340,25 +340,32 @@ const StepLine = observer(function StepLine({
     const step = globalStore.tempSteps[idx]
     if (!step) return null
     return (
-        <div className={styles['card-step']}>
-            {t(
-                caused
-                    ? 'ui.tempMode.card.causedBy'
-                    : 'ui.tempMode.card.madeBy',
-                {
-                    n: step.idx + 1,
-                }
+        <>
+            <div className={styles['card-step']}>
+                {t(
+                    caused
+                        ? 'ui.tempMode.card.causedBy'
+                        : 'ui.tempMode.card.madeBy',
+                    {
+                        n: step.idx + 1,
+                    }
+                )}
+                <span
+                    className={`${styles['card-author']} ${
+                        styles[`author-${authorKind(step.meta.author)}`]
+                    }`}
+                >
+                    {authorText(step.meta.author, t)}
+                </span>
+                <span className={styles['card-label']}>
+                    {stepLabel(step.meta.label, t)}
+                </span>
+            </div>
+            {step.meta.description && (
+                <div className={styles['card-description']}>
+                    {step.meta.description}
+                </div>
             )}
-            <span
-                className={`${styles['card-author']} ${
-                    styles[`author-${authorKind(step.author)}`]
-                }`}
-            >
-                {authorText(step.author, t)}
-            </span>
-            <span className={styles['card-label']}>
-                {stepLabel(step.label, t)}
-            </span>
-        </div>
+        </>
     )
 })

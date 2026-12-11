@@ -139,18 +139,27 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                                 <div className={styles.stepLine}>
                                     <span
                                         className={`${styles.author} ${
-                                            styles[authorKind(step.author)]
+                                            styles[authorKind(step.meta.author)]
                                         }`}
                                     >
-                                        {authorText(step.author, t)}
+                                        {authorText(step.meta.author, t)}
                                     </span>
                                     <span
                                         className={styles.stepLabel}
-                                        title={stepLabelTip(step.label)}
+                                        title={stepLabelTip(step.meta.label)}
                                     >
-                                        {stepLabel(step.label, t)}
+                                        {stepLabel(step.meta.label, t)}
                                     </span>
                                 </div>
+                                {step.meta.description && (
+                                    <div
+                                        className={styles.stepDescription}
+                                        title={step.meta.description}
+                                        data-testid="temp-step-description"
+                                    >
+                                        {step.meta.description}
+                                    </div>
+                                )}
                                 <div className={styles.stepSummary}>
                                     {stepSummary(step, t)}
                                     {stepOutOfView(places, step.idx, view) && (

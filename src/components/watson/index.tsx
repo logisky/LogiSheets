@@ -112,12 +112,17 @@ interface PendingConfirm {
  */
 function reviewNote(outcome: TempReviewOutcome): string | null {
     const mine = (steps: readonly TempStepInfo[]) =>
-        steps.filter((s) => s.author === 'ai')
+        steps.filter((s) => s.meta.author === 'ai')
     const kept = mine(outcome.kept)
     const dropped = mine(outcome.dropped)
     if (kept.length === 0 && dropped.length === 0) return null
     const list = (steps: readonly TempStepInfo[]) =>
-        steps.map((s) => `#${s.idx + 1} ${s.label ?? 'edit'}`).join(', ')
+        steps
+            .map(
+                (s) =>
+                    `#${s.idx + 1} ${s.meta.description ?? s.meta.label ?? 'edit'}`
+            )
+            .join(', ')
     const parts = ['[Temp-mode review]']
     if (outcome.kind === 'commit') {
         parts.push(

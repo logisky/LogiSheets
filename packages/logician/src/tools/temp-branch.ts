@@ -58,10 +58,14 @@ export async function tempBranchIsOpen(
  * engine's reason, addressed to the model).
  *
  * While temp mode is open the transaction becomes an `ai` step on the branch,
- * labelled `label` (the tool's name), so the reviewer can tell it apart from
- * their own edits. Otherwise it is an ordinary committed write — unless the
- * host wrapped the client with {@link reviewingClient}, which routes it into
- * temp mode first.
+ * so the reviewer can tell it apart from their own edits. Otherwise it is an
+ * ordinary committed write — unless the host wrapped the client with
+ * {@link reviewingClient}, which routes it into temp mode first and names the
+ * step after the tool being run.
+ *
+ * `label` names the write in an error only. It is not the step's name: a
+ * built-in tool has nothing to say about its step that the tool's own name
+ * does not, so it leaves that to {@link reviewingClient}.
  */
 export async function commitPayloads(
     client: Client,
@@ -71,7 +75,7 @@ export async function commitPayloads(
 ): Promise<ActionEffect> {
     const temp = (await tempBranchIsOpen(client)) === true
     const tx: Transaction = temp
-        ? {payloads, undoable, temp, author: AI_AUTHOR, label}
+        ? {payloads, undoable, temp, meta: {author: AI_AUTHOR}}
         : {payloads, undoable, temp}
     const result = await client.handleTransaction({transaction: tx})
     if (isErrorMessage(result)) throw new Error(`${label}: ${result.msg}`)
@@ -81,8 +85,9 @@ export async function commitPayloads(
 
 /**
  * A `WorkbookOps` for an agent tool: while temp mode is open its
- * transactions are `ai` steps on the branch, labelled `label`; otherwise
- * ordinary writes. (Under {@link reviewingClient} they are routed into temp
+ * transactions are `ai` steps on the branch; otherwise ordinary writes.
+ * `label` is kept for callers and names nothing on the branch (see
+ * {@link commitPayloads}). (Under {@link reviewingClient} they are routed into temp
  * mode either way.)
  */
 export async function agentOps(
@@ -93,7 +98,7 @@ export async function agentOps(
     return new WorkbookOps(
         client,
         () => temp,
-        () => ({author: AI_AUTHOR, label})
+        () => ({author: AI_AUTHOR})
     )
 }
 
@@ -104,8 +109,17 @@ export interface ReviewOptions {
      * it lands. Read on every write, so a host toggle takes effect mid-turn.
      */
     review: () => boolean
-    /** Step label for every transaction it routes (the tool's full name). */
+    /**
+     * The step's name when the write does not name it: the tool's full id,
+     * `<namespace>__<name>`, which the review list turns into a craft tool's
+     * `@title`.
+     */
     label: string
+    /**
+     * What the step was for when the write does not say: the `intent` the
+     * model gave with this tool call.
+     */
+    description?: string
 }
 
 /**
@@ -127,14 +141,19 @@ export function reviewingClient(client: Client, opts: ReviewOptions): Client {
             tx.temp ||
             opts.review() ||
             (await tempBranchIsOpen(client)) === true
+        // The writer's own name and description for its step win — a craft
+        // tool knows that this write was "Deal round 3"; the host only fills
+        // what the writer left out.
+        const meta = tx.meta ?? {}
         const transaction: Transaction = temp
             ? {
                   ...tx,
                   temp: true,
-                  author: tx.author ?? AI_AUTHOR,
-                  // The tool being run names every step it makes, however
-                  // the write was built, so one tool's steps read alike.
-                  label: opts.label,
+                  meta: {
+                      author: meta.author ?? AI_AUTHOR,
+                      label: meta.label ?? opts.label,
+                      description: meta.description ?? opts.description,
+                  },
               }
             : tx
         return client.handleTransaction({...params, transaction}, bookId)

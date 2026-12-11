@@ -298,6 +298,21 @@ $ink: #92620a;
     font-size: 11px;
 }
 
+// What the writer said the step was for. Two lines at most; the whole text
+// is the tooltip.
+.stepDescription {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    color: #475467;
+    font-size: 12px;
+    line-height: 1.4;
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+}
+
 .sheetDot {
     width: 6px;
     height: 6px;

@@ -552,8 +552,7 @@ impl Workbook {
                 };
                 TempStepInfo {
                     idx,
-                    author: step.meta.author.clone(),
-                    label: step.meta.label.clone(),
+                    meta: step.meta.clone(),
                     cell_count: step.cells.written.len(),
                     recalculated_count: step.cells.recalculated,
                     style_count: step.style_updated.len(),
