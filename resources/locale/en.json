@@ -1181,13 +1181,12 @@
             "blockOverlays": "Block overlays always visible",
             "showGridlines": "Show gridlines",
             "showFormulas": "Show formulas",
+            "showValues": "Show cell values",
             "showComments": "Show comments",
             "zoomOut": "Zoom out",
             "zoomIn": "Zoom in",
             "resetZoom": "Reset",
-            "resetZoomTip": "Reset zoom to 100%",
-            "values": "Values",
-            "valuesTip": "Show or hide cell contents"
+            "resetZoomTip": "Reset zoom to 100%"
         },
         "insert": {
             "chart": "Chart",

@@ -1181,13 +1181,12 @@
             "blockOverlays": "始终显示块覆盖层",
             "showGridlines": "显示网格线",
             "showFormulas": "显示公式",
+            "showValues": "显示单元格内容",
             "showComments": "显示批注",
             "zoomOut": "缩小",
             "zoomIn": "放大",
             "resetZoom": "重置",
-            "resetZoomTip": "缩放重置为 100%",
-            "values": "单元格内容",
-            "valuesTip": "显示或隐藏单元格内容"
+            "resetZoomTip": "缩放重置为 100%"
         },
         "insert": {
             "chart": "图表",

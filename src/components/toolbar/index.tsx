@@ -73,7 +73,6 @@ import TextDecreaseIcon from '@mui/icons-material/TextDecrease'
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline'
 import ZoomOutIcon from '@mui/icons-material/ZoomOut'
 import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong'
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import ExtensionIcon from '@mui/icons-material/Extension'
@@ -411,7 +410,10 @@ export const Toolbar = observer(
         // Which toolbar ribbon tab is active.
         const fontSizeBoxRef = useRef<HTMLDivElement>(null)
         const [saving, setSaving] = useState(false)
-        const [showValues, setShowValues] = useState(true)
+        // Seeded from the engine: it, not this toolbar, owns the setting.
+        const [showValues, setShowValues] = useState(() =>
+            engine.getShowCellValues()
+        )
         const [activeTab, setActiveTab] = useState<
             'home' | 'insert' | 'formulas' | 'data' | 'view' | 'advanced'
         >('home')
@@ -1598,6 +1600,14 @@ export const Toolbar = observer(
                                             globalStore.setShowFormulas(v),
                                     },
                                     {
+                                        label: t('toolbar.view.showValues'),
+                                        checked: showValues,
+                                        onChange: (v: boolean) => {
+                                            void engine.setShowCellValues(v)
+                                            setShowValues(v)
+                                        },
+                                    },
+                                    {
                                         label: t('toolbar.view.showComments'),
                                         checked: globalStore.showComments,
                                         onChange: (v: boolean) =>
@@ -1721,26 +1731,6 @@ export const Toolbar = observer(
                                         <CenterFocusStrongIcon fontSize="small" />
                                     }
                                     onClick={() => engine.resetZoom()}
-                                />
-                            </div>
-                            <Divider
-                                orientation="vertical"
-                                flexItem
-                                className={styles.divider}
-                            />
-                            {/* Cell values */}
-                            <div className={styles.section}>
-                                <ToolButton
-                                    label={t('toolbar.view.values')}
-                                    tip={t('toolbar.view.valuesTip')}
-                                    icon={
-                                        <VisibilityOutlinedIcon fontSize="small" />
-                                    }
-                                    onClick={() => {
-                                        const v = !showValues
-                                        engine.setShowCellValues(v)
-                                        setShowValues(v)
-                                    }}
                                 />
                             </div>
                         </>
