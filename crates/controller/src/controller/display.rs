@@ -1013,6 +1013,9 @@ pub struct StepMeta {
     /// language: "Filled each store's Q3 sales into column B and totalled
     /// them in B20". Shown under the label.
     pub description: Option<String>,
+    /// When it was made, in milliseconds since the Unix epoch. The engine
+    /// reads no clock: the host stamps it.
+    pub at: Option<f64>,
 }
 
 /// One live step of the open temp branch, as the review list shows it. Steps
@@ -1021,7 +1024,18 @@ pub struct StepMeta {
 #[derive(Debug, Clone, TS)]
 #[ts(file_name = "temp_step_info.ts", rename_all = "camelCase")]
 pub struct TempStepInfo {
+    /// Its place in the list it belongs to: the temp branch, the main
+    /// history, or a committed group's steps.
     pub idx: usize,
+    /// Stable across the list shifting; what `view_version`, `resume_from`
+    /// and `get_history_changes` take.
+    pub id: u32,
+    /// Whether undo stops at it. Non-undoable writes (a game's moves) are
+    /// listed too.
+    pub undoable: bool,
+    /// How many transactions it stands for: consecutive non-undoable writes
+    /// by one author fold into one step.
+    pub merged: u32,
     /// Who made it, its name and what it was for, as the writer gave them.
     pub meta: StepMeta,
     /// Cells this step wrote: their formula or literal changed.
@@ -1061,6 +1075,38 @@ pub struct TempStepInfo {
     pub sheet_idxs: Vec<usize>,
 }
 
+/// One step of the main history, with the steps inside it when it is a
+/// committed temp branch.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "history_entry.ts", rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub step: TempStepInfo,
+    /// The committed branch's own steps, oldest first; empty for an ordinary
+    /// step.
+    pub children: Vec<TempStepInfo>,
+}
+
+/// The workbook's history, as one list: the main history, then the temp
+/// branch's steps under review. Session-only; nothing of it is saved.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "history_info.ts", rename_all = "camelCase")]
+pub struct HistoryInfo {
+    /// Oldest first. `entries[..cursor]` are in effect; the rest were undone
+    /// and can be redone until the next write.
+    pub entries: Vec<HistoryEntry>,
+    pub cursor: usize,
+    /// The temp branch's steps, oldest first: the end of the history, not yet
+    /// committed. Empty when temp mode is off.
+    pub pending: Vec<TempStepInfo>,
+    pub in_temp_mode: bool,
+    /// The step whose version is on show read-only, if an earlier one is.
+    /// `0` is the state before the oldest entry.
+    pub viewing: Option<u32>,
+    /// The latest step: the temp branch's head, else the entry at the
+    /// cursor; `0` when there is none.
+    pub head: u32,
+}
+
 /// Diff between the active temp branch and the committed branch.
 /// Returned by `Workbook::get_temp_status_changes`; empty when no temp
 /// branch is currently active.
@@ -1079,6 +1125,10 @@ pub struct TempStatusDiff {
     /// viewed (read-only). `cells` and `lines` are then the changes from the
     /// fork up to and including that step: what that version changed in all.
     pub viewed_step: Option<usize>,
+    /// The id of each step the changes name by index (`step`, `steps`,
+    /// `writes[].step`): those indices count from the first step of the
+    /// span read.
+    pub step_ids: Vec<u32>,
 }
 
 #[derive(Debug, Clone, TS)]

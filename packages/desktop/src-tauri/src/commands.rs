@@ -566,6 +566,19 @@ impl AppState {
                         Message::RollbackTempStatus(params) => {
                             res_to_json(controller::rollback_temp_status(&mut mgr, id, params.keep))
                         }
+                        Message::GetHistory => res_to_json(controller::get_history(&mgr, id)),
+                        Message::GetHistoryChanges(p) => res_to_json(
+                            controller::get_history_changes(&mgr, id, p.from, p.to),
+                        ),
+                        Message::ViewVersion(p) => {
+                            res_to_json(controller::view_version(&mut mgr, id, p.step))
+                        }
+                        Message::ResumeFrom(p) => {
+                            res_to_json(controller::resume_from(&mut mgr, id, p.step))
+                        }
+                        Message::CommitTempStatusWith(p) => res_to_json(
+                            controller::commit_temp_status_with(&mut mgr, id, p.meta),
+                        ),
                         Message::ViewTempStep(params) => {
                             res_to_json(controller::view_temp_step(&mut mgr, id, params.step))
                         }

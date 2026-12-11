@@ -11,7 +11,8 @@ use crate::{controller::status::Status, edit_action::PayloadsAction};
 
 use self::diff::{SheetDiff, convert_payloads_to_sheet_diff};
 
-const HISTORY_SIZE: usize = 50;
+/// How many undoable steps undo can reach. The history keeps as many.
+pub(crate) const HISTORY_SIZE: usize = 100;
 /// VersionManager records the history of a workbook and the payloads. It can help
 /// users find out the minimal updates at a certain version.
 pub type VersionManager = VersionManagerHelper<Status, SheetDiff, HISTORY_SIZE>;

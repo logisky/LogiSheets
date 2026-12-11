@@ -4,6 +4,19 @@ $edge: #f3c86b;
 $fill: #fdf5e4;
 $ink: #92620a;
 
+// Everything that is not temp mode wears the app's chrome: the toolbar's
+// neutral ramp and its one blue accent (see toolbar.module.scss).
+$c-ink: #1f2937;
+$c-ink-muted: #5b6472;
+$c-ink-faint: #98a2b3;
+$c-line: #e4e7ec;
+$c-line-strong: #d0d5dd;
+$c-surface: #ffffff;
+$c-hover: #f2f4f7;
+$c-sunken: #f9fafb;
+$c-accent: #1d4ed8;
+$c-accent-wash: #e8eefc;
+
 // The bar sits in the top bar, beside the document actions.
 .wrap {
     min-width: 0;
@@ -156,63 +169,71 @@ $ink: #92620a;
     border-left: 1px solid #e4e7ec;
     box-shadow: -2px 0 8px rgba(16, 24, 40, 0.06);
     color: #344054;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .panelHead {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: 8px;
     height: 40px;
     padding: 0 8px 0 14px;
-    border-bottom: 1px solid #f2f4f7;
-    color: #667085;
+    border-bottom: 1px solid $c-line;
+    color: $c-ink-faint;
 }
 
 .panelTitle {
-    color: #101828;
-    font-size: 13px;
+    color: $c-ink;
+    font-size: 14px;
     font-weight: 600;
 }
 
 .panelCount {
     flex: 1;
+    font-size: 12px;
 }
 
-.panelHint {
-    margin: 0;
-    padding: 8px 14px;
-    color: #98a2b3;
-    font-size: 11px;
-    line-height: 1.4;
+// The panel's own icon buttons: the toolbar's quiet squares.
+.panel .iconBtn {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 4px;
+    color: $c-ink-muted;
+
+    &:hover {
+        background: $c-hover;
+        color: $c-ink;
+    }
 }
 
 .steps {
     flex: 1;
     margin: 0;
-    padding: 0 6px 8px;
+    padding: 6px 6px 8px;
     list-style: none;
     overflow-y: auto;
 }
 
 .empty {
     padding: 6px 8px;
-    color: #777;
+    color: $c-ink-faint;
 }
 
 .step {
     position: relative;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
-    padding: 6px;
+    padding: 7px 6px;
     border: 1px solid transparent;
     border-radius: 6px;
     white-space: nowrap;
     cursor: pointer;
 
     &:hover {
-        background: #fffaf0;
+        background: $c-hover;
 
         .keep {
             visibility: visible;
@@ -221,17 +242,32 @@ $ink: #92620a;
 }
 
 // Singled out: held by a click, or lit because the pointer is on one of
-// its cells on the grid.
+// its cells on the grid. Blue like every other selection in the app; the
+// pending section below keeps temp mode's amber.
 .stepSelected {
-    background: $fill;
-    border-color: $edge;
+    background: $c-accent-wash;
+    border-color: #c7d5f6;
 
     &:hover {
-        background: $fill;
+        background: $c-accent-wash;
     }
 }
 
 .stepPointed {
+    background: $c-sunken;
+}
+
+.pendingSection .step:hover {
+    background: #fffaf0;
+}
+
+.pendingSection .stepSelected,
+.pendingSection .stepSelected:hover {
+    background: $fill;
+    border-color: $edge;
+}
+
+.pendingSection .stepPointed {
     background: #fffaf0;
 }
 
@@ -256,13 +292,159 @@ $ink: #92620a;
     align-items: center;
     gap: 6px;
     min-width: 0;
+    min-height: 20px;
 }
 
-.stepNo {
-    flex: 0 0 18px;
-    color: #999;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+// The timeline down the left: a dot per version, joined by a line. Each row
+// draws its own piece of the line — half above its dot, half below — so the
+// pieces meet across rows of any height.
+$dot-y: 10px; // the dot's centre, level with the title line
+
+.rail {
+    position: relative;
+    flex: 0 0 14px;
+    align-self: stretch;
+    display: flex;
+    justify-content: center;
+
+    &::before,
+    &::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        margin-left: -0.5px;
+        border-left: 1px solid $c-line-strong;
+    }
+
+    // Row padding (7px) plus the row's 1px border: reach the next row.
+    &::before {
+        top: -8px;
+        height: $dot-y + 8px;
+    }
+
+    &::after {
+        top: $dot-y;
+        bottom: -8px;
+    }
+}
+
+// The first version has nothing before it, the last nothing after.
+.steps > li:first-child > .rail::before,
+.steps > li:last-child > .rail::after {
+    display: none;
+}
+
+// Into a version the one on show has not made — and out of the one on
+// show — the line is dashed: that is the future, from here.
+.railFuture::before,
+.railFuture::after,
+.railTail::after {
+    border-left-style: dashed;
+}
+
+.dot {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-top: $dot-y - 8px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+
+    // The dot itself; the button around it is the easier target.
+    &::before {
+        content: '';
+        box-sizing: border-box;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: $c-ink-faint;
+        transition:
+            transform 0.1s ease,
+            background 0.1s ease;
+    }
+
+    &:hover::before {
+        transform: scale(1.35);
+        background: $c-accent;
+    }
+}
+
+// Not made in the version on show: hollow.
+.dotFuture::before {
+    border: 1.5px solid $c-ink-faint;
+    background: $c-surface;
+}
+
+.dotFuture:hover::before {
+    border-color: $c-accent;
+    background: $c-surface;
+}
+
+// The version on show.
+.dotCurrent::before,
+.dotCurrent:hover::before {
+    width: 10px;
+    height: 10px;
+    background: $c-accent;
+    box-shadow: 0 0 0 3px $c-accent-wash;
+}
+
+// A step inside a committed group: a smaller dot.
+.dotChild::before {
+    width: 6px;
+    height: 6px;
+}
+
+.pendingSection .dot:hover::before,
+.pendingSection .dotCurrent::before {
+    background: #e9b44c;
+}
+
+.pendingSection .dotFuture:hover::before {
+    border-color: #e9b44c;
+    background: $c-surface;
+}
+
+.pendingSection .dotCurrent::before {
+    box-shadow: 0 0 0 3px #fbedd0;
+}
+
+// A step with nothing to select (its changes are gone, or it has none).
+.noTarget {
+    cursor: default;
+
+    // No row-wide hover for a row that does nothing on click; its arrow
+    // still lights.
+    &:hover,
+    .pendingSection &:hover {
+        background: transparent;
+    }
+}
+
+// A lone change's address, in the title: `You · Edit · A6:`.
+.stepTarget {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    color: $c-ink-muted;
+    white-space: nowrap;
+}
+
+// …and what it did, underneath.
+.stepChange {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 20px;
+    color: #475467;
 }
 
 .author {
@@ -289,13 +471,15 @@ $ink: #92620a;
 }
 
 .stepLabel {
+    color: $c-ink;
+    font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .stepSummary {
-    color: #888;
-    font-size: 11px;
+    color: $c-ink-muted;
+    font-size: 12px;
 }
 
 // What the writer said the step was for. Two lines at most; the whole text
@@ -322,7 +506,7 @@ $ink: #92620a;
 
 // What a step changed, where: one line per change, each going to it.
 .where {
-    margin: 3px 0 0;
+    margin: 4px 0 0;
     padding: 0;
     list-style: none;
     display: flex;
@@ -342,7 +526,8 @@ $ink: #92620a;
     border-radius: 4px;
     background: none;
     font: inherit;
-    font-size: 11px;
+    font-size: 13px;
+    line-height: 20px;
     color: #475467;
     text-align: left;
     cursor: pointer;
@@ -360,7 +545,8 @@ $ink: #92620a;
     background: #fdf3df;
     color: #8a5a00;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 10.5px;
+    font-size: 12px;
+    line-height: 18px;
 }
 
 .whereAddrRemoved {
@@ -405,7 +591,7 @@ $ink: #92620a;
     gap: 10px;
     padding-left: 0;
     color: #98a2b3;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .whereMoreButton {
@@ -429,7 +615,7 @@ $ink: #92620a;
     border: none;
     background: none;
     font: inherit;
-    color: #b7791f;
+    color: $c-accent;
     cursor: pointer;
 
     &:hover {
@@ -446,4 +632,172 @@ $ink: #92620a;
 .viewing {
     color: #8a5a00;
     font-weight: 600;
+}
+
+// ---- history panel ---------------------------------------------------------
+
+.stepChild .stepBody {
+    padding-left: 12px;
+}
+
+.stepCount,
+.time {
+    flex: 0 0 auto;
+    color: #98a2b3;
+    font-size: 11px;
+}
+
+.time {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.undone {
+    color: $c-ink-faint;
+}
+
+.undone .stepLabel {
+    color: $c-ink-faint;
+    font-weight: 400;
+}
+
+.startRow {
+    color: $c-ink-muted;
+    font-size: 12px;
+
+    .stepLabel {
+        color: $c-ink-muted;
+    }
+}
+
+.expand {
+    flex: 0 0 14px;
+    margin-left: -6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: $c-ink-faint;
+    font-size: 16px;
+    cursor: pointer;
+
+    &:hover {
+        background: $c-line;
+        color: $c-ink;
+    }
+
+    svg {
+        transition: transform 0.12s;
+    }
+}
+
+.expandOpen svg {
+    transform: rotate(90deg);
+}
+
+.pendingSection {
+    display: flex;
+    flex-direction: column;
+    max-height: 55%;
+    min-height: 0;
+    border-top: 1px solid $edge;
+    background: #fffcf5;
+}
+
+.sectionHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    white-space: nowrap;
+    padding: 8px 14px 4px;
+}
+
+.sectionTitle {
+    color: $ink;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+// Panel buttons: the top bar's Save button, and its primary sibling.
+.panel .btn {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-weight: 500;
+    transition:
+        background 0.12s ease,
+        border-color 0.12s ease;
+}
+
+.panel .commit {
+    background: $c-accent;
+    border-color: $c-accent;
+    color: #fff;
+
+    &:hover:not(:disabled) {
+        background: #1a43b8;
+        border-color: #1a43b8;
+    }
+
+    &:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+}
+
+.panel .discard,
+.panel .keep {
+    background: $c-surface;
+    border-color: $c-line;
+    color: $c-ink;
+
+    &:hover {
+        background: $c-hover;
+        border-color: $c-line-strong;
+    }
+}
+
+.panel .keep {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11px;
+}
+
+// An earlier version on show, outside temp mode: the app's chrome, not
+// temp mode's amber — nothing is pending, it is just a place in time.
+.viewBar {
+    gap: 8px;
+    height: 26px;
+    padding: 0 4px 0 10px;
+    border-color: $c-line;
+    border-radius: 6px;
+    background: $c-surface;
+    color: $c-ink;
+
+    .icon {
+        color: $c-accent;
+    }
+}
+
+.viewBar .back {
+    height: 20px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 4px;
+    background: $c-accent-wash;
+    color: $c-accent;
+
+    &:hover {
+        background: #dbe5fa;
+    }
+}
+
+.sectionActions {
+    display: inline-flex;
+    gap: 6px;
+    margin-left: auto;
 }

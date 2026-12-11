@@ -26,6 +26,8 @@ import type {
     Value,
     SheetCellId,
     TempStepInfo,
+    HistoryInfo,
+    TempStatusDiff,
 } from 'logisheets-web'
 import type {Client} from '../port.js'
 import {makeTransaction} from '../transaction/index.js'
@@ -2187,6 +2189,56 @@ export class WorkbookOps {
             throw new Error('Failed to roll back temp status: ' + res.msg)
         }
         return res
+    }
+
+    /** The whole history: main steps, then the temp branch's. */
+    async getHistory(): Promise<HistoryInfo> {
+        const res = await this.client.getHistory()
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to read the history: ' + res.msg)
+        }
+        return res
+    }
+
+    /** What steps `from..=to` (one list, oldest first) changed together. */
+    async getHistoryChanges(from: number, to: number): Promise<TempStatusDiff> {
+        const res = await this.client.getHistoryChanges({from, to})
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to read history changes: ' + res.msg)
+        }
+        return res
+    }
+
+    /**
+     * Show the version after step `step` read-only; `null` for the latest.
+     * Returns whether the state on show changed.
+     */
+    async viewVersion(step: number | null): Promise<boolean> {
+        const res = await this.client.viewVersion(step === null ? {} : {step})
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to view version: ' + res.msg)
+        }
+        return res
+    }
+
+    /**
+     * Carry on from the version after step `step`, discarding everything
+     * after it. Returns whether anything changed.
+     */
+    async resumeFrom(step: number): Promise<boolean> {
+        const res = await this.client.resumeFrom({step})
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to resume from step: ' + res.msg)
+        }
+        return res
+    }
+
+    /** {@link commitTempStatus}, naming the step it becomes. */
+    async commitTempStatusWith(meta: StepMeta): Promise<void> {
+        const res = await this.client.commitTempStatusWith({meta})
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to commit temp status: ' + res.msg)
+        }
     }
 
     /** Commit the workbook's temp (speculative) branch into the main branch. */

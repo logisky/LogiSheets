@@ -106,7 +106,7 @@ export const ContentComponent = observer(function ContentComponent({
             floating={!slot}
             outOfView={outOfView(grid, activeSheet)}
             onStep={stepChange}
-            onCommit={() => void tempControls.commit()}
+            onCommit={() => globalStore.setCommitDialogOpen(true)}
             onDiscard={() => void tempControls.discard()}
             onViewLatest={() => void tempControls.view(null)}
         />

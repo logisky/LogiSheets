@@ -15,6 +15,8 @@ import {NO_SELECTION, nextSelection} from './selection-suppression'
 import {observer} from 'mobx-react-lite'
 import {
     TempReviewPanel,
+    CommitDialog,
+    ResumeDialog,
     LeaveGuard,
     TEMP_REVIEW_PANEL_WIDTH,
     goToChange,
@@ -70,8 +72,8 @@ export const RootContainer = observer(function RootContainer() {
     // right by its width whenever either is open (never covered).
     const dockOpen = isWatsonVisible || isCraftPanelVisible
     // The review panel docks right, beside the cells it is about.
-    const reviewOpen = globalStore.isTempMode && globalStore.tempReviewPanelOpen
-    const {rollback, view} = useTempModeControls()
+    const reviewOpen = globalStore.tempReviewPanelOpen
+    const {rollback, view, commit, discard} = useTempModeControls()
 
     return (
         <div className={styles.container}>
@@ -129,15 +131,27 @@ export const RootContainer = observer(function RootContainer() {
                 }
             />
             <LeaveGuard />
+            <CommitDialog
+                open={globalStore.commitDialogOpen}
+                onClose={() => globalStore.setCommitDialogOpen(false)}
+                onCommit={(meta) => {
+                    globalStore.setCommitDialogOpen(false)
+                    void commit(meta)
+                }}
+            />
+            <ResumeDialog />
             <TempReviewPanel
                 onRollback={(keep) => void rollback(keep)}
                 onView={view}
-                goTo={(place) =>
+                onCommit={() => globalStore.setCommitDialogOpen(true)}
+                onDiscard={() => void discard()}
+                goTo={(place, extent) =>
                     goToChange(
                         place,
                         activeSheet,
                         setActiveSheet,
-                        applySelectedData
+                        applySelectedData,
+                        extent
                     )
                 }
             />

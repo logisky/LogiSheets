@@ -4,13 +4,14 @@ use super::{cell_positioner::CellPositioner, worksheet::Worksheet};
 use crate::{
     CellInfo, Controller,
     controller::{
-        FormulaFormat, LineEventKind, StepMeta, TempStatus,
+        FormulaFormat, LineEventKind, Located, Step, StepMeta,
         cell_input::{CellInput, cell_input, input_changed, read_display_value},
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
-            ShadowCellInfo, SheetInfo, TempBlockChange, TempBlockChangeKind, TempCellChange,
-            TempCellWrite, TempChangeKind, TempLineChange, TempLineChangeKind, TempPropChange,
-            TempPropKind, TempStatusDiff, TempStepInfo, Value as DisplayValue,
+            HistoryEntry, HistoryInfo, ShadowCellInfo, SheetInfo, TempBlockChange,
+            TempBlockChangeKind, TempCellChange, TempCellWrite, TempChangeKind, TempLineChange,
+            TempLineChangeKind, TempPropChange, TempPropKind, TempStatusDiff, TempStepInfo,
+            Value as DisplayValue,
         },
         positions_of,
         status::Status,
@@ -78,6 +79,22 @@ impl Workbook {
     /// Execute the `EditAction`. See `Controller::handle_action` for the
     /// contract: never panics, rejections come back in the effect. On top of
     /// that, re-syncs conditional-formatting shadows for the cells touched.
+    /// A transaction as a step of the main history, recording who made it
+    /// and what for. See [`Workbook::handle_action`].
+    pub fn handle_action_with(&mut self, action: PayloadsAction, meta: StepMeta) -> ActionEffect {
+        let restores_snapshot = action
+            .payloads
+            .iter()
+            .any(is_conditional_formatting_payload);
+        let dv_full = action.payloads.iter().any(is_data_validation_payload);
+        let had_dv = !self.controller.status.data_validation_manager.is_empty();
+        let effect = self.controller.handle_action_with(action, meta);
+        self.invalidate_positioners();
+        self.resync_conditional_formatting(&effect, restores_snapshot);
+        self.resync_data_validation(&effect, dv_full, had_dv);
+        effect
+    }
+
     pub fn handle_action(&mut self, action: EditAction) -> ActionEffect {
         // Undo/Redo report an empty change list (they swap a whole status
         // snapshot rather than enumerating cells), so the incremental re-sync
@@ -486,6 +503,12 @@ impl Workbook {
         self.controller.commit_temp_status();
     }
 
+    /// [`Workbook::commit_temp_status`], naming the step it becomes.
+    pub fn commit_temp_status_with(&mut self, meta: StepMeta) {
+        self.controller.commit_temp_status_with(meta);
+        self.invalidate_positioners();
+    }
+
     /// Keep the first `keep` steps of the temp branch and drop the rest. See
     /// `Controller::rollback_temp_status`. Returns whether anything changed.
     pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
@@ -510,9 +533,12 @@ impl Workbook {
 
     /// The live steps of the open temp branch, oldest first; empty without one.
     pub fn get_temp_steps(&self) -> Vec<TempStepInfo> {
+        self.step_infos(self.controller.temp_steps())
+    }
+
+    fn step_infos(&self, steps: &[Step]) -> Vec<TempStepInfo> {
         let sheets = &self.controller.status.sheet_info_manager;
-        self.controller
-            .temp_steps()
+        steps
             .iter()
             .enumerate()
             .map(|(idx, step)| {
@@ -552,6 +578,9 @@ impl Workbook {
                 };
                 TempStepInfo {
                     idx,
+                    id: step.id,
+                    undoable: step.undoable,
+                    merged: step.merged,
                     meta: step.meta.clone(),
                     cell_count: step.cells.written.len(),
                     recalculated_count: step.cells.recalculated,
@@ -586,6 +615,97 @@ impl Workbook {
                 }
             })
             .collect()
+    }
+
+    /// The whole history as one list: the main history, then the temp
+    /// branch under review. See [`HistoryInfo`].
+    pub fn get_history(&self) -> HistoryInfo {
+        let c = &self.controller;
+        HistoryInfo {
+            entries: self
+                .step_infos(&c.history.steps)
+                .into_iter()
+                .zip(&c.history.steps)
+                .map(|(step, s)| HistoryEntry {
+                    step,
+                    children: self.step_infos(&s.children),
+                })
+                .collect(),
+            cursor: c.history.cursor,
+            pending: self.get_temp_steps(),
+            in_temp_mode: c.is_in_temp_mode(),
+            viewing: c.viewed_step(),
+            head: c.head_step(),
+        }
+    }
+
+    /// What the steps `from..=to` changed together, judged against the state
+    /// before `from`. Both must be in the same list — the main history, the
+    /// temp branch, or one committed group's steps — with `from` first. The
+    /// latest state counts as `to`'s when `to` is the latest step.
+    pub fn get_history_changes(&self, from: u32, to: u32) -> Result<TempStatusDiff> {
+        let c = &self.controller;
+        let missing = |id: u32| -> Error {
+            BasicError::History(format!("no step {id} in the history")).into()
+        };
+        let list_of = |id: u32| -> Option<(&[Step], usize)> {
+            if let Some(t) = &c.temp_status {
+                if let Some(i) = t.steps.iter().position(|s| s.id == id) {
+                    return Some((&t.steps[..], i));
+                }
+            }
+            match c.history.locate(id)? {
+                Located::Top(i) => Some((&c.history.steps[..], i)),
+                Located::Child(g, j) => Some((&c.history.steps[g].children[..], j)),
+            }
+        };
+        let (list, i) = list_of(from).ok_or_else(|| missing(from))?;
+        let (other, j) = list_of(to).ok_or_else(|| missing(to))?;
+        if !std::ptr::eq(list, other) || j < i {
+            return Err(BasicError::History(format!(
+                "steps {from} and {to} are not a run of one list, oldest first"
+            ))
+            .into());
+        }
+        let steps = &list[i..=j];
+        let span = Span {
+            base: &steps[0].status_before,
+            steps,
+        };
+        let latest = to == c.head_step();
+        let now = match (&c.viewing, latest) {
+            (None, true) => &c.status,
+            _ => &steps[steps.len() - 1].status_after,
+        };
+        let mut diff = span_changes(&span, now);
+        diff.viewed_step = None;
+        Ok(diff)
+    }
+
+    /// Show the version after step `step` read-only (`None` for the latest).
+    /// See `Controller::view_version`.
+    pub fn view_version(&mut self, step: Option<u32>) -> Result<bool> {
+        let changed = self
+            .controller
+            .view_version(step)
+            .map_err(BasicError::History)?;
+        if changed {
+            self.invalidate_positioners();
+        }
+        Ok(changed)
+    }
+
+    /// Carry on from the version after step `step`, discarding everything
+    /// after it. See `Controller::resume_from`.
+    pub fn resume_from(&mut self, step: u32) -> Result<bool> {
+        let changed = self
+            .controller
+            .resume_from(step)
+            .map_err(BasicError::History)?;
+        if changed {
+            self.invalidate_positioners();
+        }
+        Ok(changed)
     }
 
     /// Discard the temp branch, restoring the state it forked from. No-op
@@ -1429,15 +1549,39 @@ impl Workbook {
         let Some(temp) = &self.controller.temp_status else {
             return Ok(TempStatusDiff::default());
         };
-        let now = &self.controller.status;
+        let shown = match self.controller.viewed_temp_step() {
+            Some(k) => &temp.steps[..=k],
+            None => &temp.steps[..],
+        };
+        let span = Span {
+            base: &temp.fork_status,
+            steps: shown,
+        };
+        let mut diff = span_changes(&span, &self.controller.status);
+        diff.viewed_step = self.controller.viewed_temp_step();
+        Ok(diff)
+    }
+}
 
+/// A run of consecutive steps to read changes from: the state before the
+/// first of them, and the steps. Its changes are judged against `base`.
+pub(crate) struct Span<'a> {
+    pub base: &'a Status,
+    pub steps: &'a [Step],
+}
+
+/// What `span`'s steps changed, from its base to `now`. Each change names the
+/// step (by index into `span.steps`) that made it; `step_ids` maps those
+/// indices to ids. Reads the steps' records and the two snapshots only.
+fn span_changes(span: &Span, now: &Status) -> TempStatusDiff {
+    {
         // Which steps wrote (changed the input of) each cell, and the last
         // step to touch it at all. A step's own before/after snapshots tell
         // the two apart, so this stays right after undo and rollback.
         let mut writes: HashMap<(SheetId, CellId), Vec<TempCellWrite>> = HashMap::new();
         let mut last_value_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
         let mut last_style_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
-        for (idx, step) in temp.shown_steps().iter().enumerate() {
+        for (idx, step) in span.steps.iter().enumerate() {
             for key in &step.updated_cells {
                 last_value_step.insert(*key, idx);
             }
@@ -1464,7 +1608,7 @@ impl Workbook {
                 .copied(),
         );
 
-        let positions = cell_positions(temp, now, &keys);
+        let positions = cell_positions(span, now, &keys);
         let mut cells: Vec<TempCellChange> = Vec::new();
         for (sheet_id, cell_id) in keys {
             // A cell that is no longer addressable (its line or block was
@@ -1475,12 +1619,12 @@ impl Workbook {
             let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
                 continue;
             };
-            let old_input = cell_input(&temp.fork_status, sheet_id, &cell_id);
+            let old_input = cell_input(span.base, sheet_id, &cell_id);
             let new_input = cell_input(now, sheet_id, &cell_id);
-            let old_value = read_display_value(&temp.fork_status, sheet_id, &cell_id);
+            let old_value = read_display_value(span.base, sheet_id, &cell_id);
             let new_value = read_display_value(now, sheet_id, &cell_id);
             let styled = last_style_step.contains_key(&(sheet_id, cell_id));
-            let kind = if input_changed(&temp.fork_status, now, sheet_id, &cell_id) {
+            let kind = if input_changed(span.base, now, sheet_id, &cell_id) {
                 if new_input == CellInput::Literal(DisplayValue::Empty)
                     && old_input != CellInput::Literal(DisplayValue::Empty)
                 {
@@ -1518,18 +1662,21 @@ impl Workbook {
             });
         }
         cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
-        let lines = temp_line_changes(temp, now);
-        let blocks = temp_block_changes(temp, now);
-        let props = temp_prop_changes(temp, now);
-        Ok(TempStatusDiff {
+        let lines = temp_line_changes(span, now);
+        let blocks = temp_block_changes(span, now);
+        let props = temp_prop_changes(span, now);
+        TempStatusDiff {
             cells,
             lines,
             blocks,
             props,
-            viewed_step: self.controller.viewed_temp_step(),
-        })
+            viewed_step: None,
+            step_ids: span.steps.iter().map(|s| s.id).collect(),
+        }
     }
+}
 
+impl Workbook {
     /// Evaluate a formula (with its leading `=`) as a condition on this sheet
     /// and return its truthiness; an error result, or a bad `sheet_idx`, is
     /// `Err`.
@@ -1547,13 +1694,13 @@ impl Workbook {
         let temp_status = self.controller.temp_status.take();
         let revision = self.controller.version_manager.revision;
 
-        let effect = self.handle_action(EditAction::Payloads(PayloadsAction::new().add_payload(
-            EphemeralCellInput {
+        let effect = self
+            .controller
+            .handle_scratch_action(PayloadsAction::new().add_payload(EphemeralCellInput {
                 sheet_idx,
                 id: CALC_CONDITION_EPHEMERAL_ID,
                 content: f.clone(),
-            },
-        )));
+            }));
         let value = match effect.status {
             StatusCode::Ok(_) => self
                 .controller
@@ -1606,13 +1753,13 @@ impl Workbook {
 /// Lines the branch removed are left out up front: they are not in the
 /// vectors any more, and asking for one would scan to the sheet's end.
 fn cell_positions(
-    temp: &TempStatus,
+    span: &Span,
     now: &Status,
     keys: &[(SheetId, CellId)],
 ) -> HashMap<(SheetId, CellId), (usize, usize)> {
     // (sheet, block, is_row) -> ids the branch removed.
     let mut gone: HashSet<(SheetId, Option<BlockId>, bool, u32)> = HashSet::new();
-    for step in temp.shown_steps() {
+    for step in span.steps {
         for e in &step.lines {
             if let LineEventKind::Removed { .. } = e.kind {
                 for id in &e.ids {
@@ -1710,12 +1857,12 @@ fn cell_positions(
 /// The branch's sheet, merge, size and block-setting changes: each thing a
 /// step touched, read in the fork and in `now`, kept when the two differ.
 /// Costs the keys the steps recorded, never a pass over a sheet.
-fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
+fn temp_prop_changes(span: &Span, now: &Status) -> Vec<TempPropChange> {
     use crate::controller::step_props as sp;
     // Each key once, in the order first touched, with the steps that did.
     let mut order: Vec<PropKey> = vec![];
     let mut steps_of: HashMap<PropKey, Vec<usize>> = HashMap::new();
-    for (idx, step) in temp.shown_steps().iter().enumerate() {
+    for (idx, step) in span.steps.iter().enumerate() {
         for key in &step.props {
             let steps = steps_of.entry(*key).or_insert_with(|| {
                 order.push(*key);
@@ -1726,7 +1873,7 @@ fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
             }
         }
     }
-    let fork = &temp.fork_status;
+    let fork = span.base;
     let mut out = vec![];
     // Lines hidden or shown, one at a time here, joined into runs below.
     let mut lines: Vec<HiddenLine> = vec![];
@@ -2041,7 +2188,7 @@ fn hidden_runs(mut lines: Vec<HiddenLine>) -> Vec<TempPropChange> {
     out
 }
 
-fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
+fn temp_block_changes(span: &Span, now: &Status) -> Vec<TempBlockChange> {
     #[derive(Default)]
     struct Fold {
         created: Option<usize>,
@@ -2052,7 +2199,7 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
         removed: Option<(NormalCellId, usize, usize, usize)>,
     }
     let mut folds: HashMap<(SheetId, BlockId), Fold> = HashMap::new();
-    let steps = temp.shown_steps();
+    let steps = span.steps;
     for (idx, step) in steps.iter().enumerate() {
         for e in &step.blocks {
             let f = folds.entry((e.sheet_id, e.block_id)).or_default();
@@ -2107,8 +2254,8 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
                     col,
                     row_count: rows,
                     col_count: cols,
-                    ref_name: temp
-                        .fork_status
+                    ref_name: span
+                        .base
                         .block_schema_manager
                         .fetch_block_ref_name(sheet_id, block_id),
                     held_count: held.map_or(0, |h| h.count),
@@ -2157,7 +2304,7 @@ fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
     out
 }
 
-fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
+fn temp_line_changes(span: &Span, now: &Status) -> Vec<TempLineChange> {
     // Which lines: a sheet's own rows/columns, or one block's.
     type Key = (SheetId, Option<BlockId>, bool);
     // Lines the branch inserted that still stand: id -> step.
@@ -2166,7 +2313,7 @@ fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
     let mut anchor_of: HashMap<(Key, u32), Option<u32>> = HashMap::new();
     // Lines that were there before the branch and are gone: (id, step).
     let mut removed: Vec<(Key, u32, usize)> = Vec::new();
-    for (idx, step) in temp.shown_steps().iter().enumerate() {
+    for (idx, step) in span.steps.iter().enumerate() {
         for e in &step.lines {
             let key = (e.sheet_id, e.block_id, e.is_row);
             match e.kind {
@@ -2231,7 +2378,7 @@ fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
         };
         // A block the branch created is new as a whole; its lines are not
         // changes of their own.
-        let Some(fork_lines) = lines_of(&temp.fork_status) else {
+        let Some(fork_lines) = lines_of(span.base) else {
             continue;
         };
         // Where a block's line index lands on the sheet, and the block's
@@ -3595,5 +3742,309 @@ mod temp_change_tests {
             })],
         );
         assert_eq!(props(&wb).len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::Workbook;
+    use crate::controller::{HISTORY_VIEW_REFUSAL, RESUME_INSIDE_GROUP, StepMeta};
+    use crate::edit_action::{CellInput, EditAction, EditPayload, PayloadsAction, StatusCode};
+
+    fn input(row: usize, col: usize, content: &str) -> EditPayload {
+        EditPayload::CellInput(CellInput {
+            sheet_idx: 0,
+            row,
+            col,
+            content: content.to_string(),
+        })
+    }
+
+    fn meta(author: &str, label: &str) -> StepMeta {
+        StepMeta {
+            author: Some(author.into()),
+            label: Some(label.into()),
+            ..Default::default()
+        }
+    }
+
+    fn write(wb: &mut Workbook, undoable: bool, author: &str, payloads: Vec<EditPayload>) {
+        let effect = wb.handle_action_with(
+            PayloadsAction {
+                payloads,
+                undoable,
+                init: false,
+            },
+            meta(author, "edit"),
+        );
+        assert!(matches!(effect.status, StatusCode::Ok(_)), "{effect:?}");
+    }
+
+    fn temp(wb: &mut Workbook, author: &str, payloads: Vec<EditPayload>) {
+        wb.handle_action_in_temp_status_with(
+            PayloadsAction {
+                payloads,
+                undoable: true,
+                init: false,
+            },
+            meta(author, "edit"),
+        );
+    }
+
+    fn a(wb: &Workbook, row: usize) -> String {
+        format!(
+            "{:?}",
+            wb.get_sheet_by_idx(0).unwrap().get_value(row, 0).unwrap()
+        )
+    }
+
+    fn num(n: f64) -> String {
+        format!("{:?}", crate::Value::Number(n))
+    }
+
+    fn ids(wb: &Workbook) -> Vec<u32> {
+        wb.get_history().entries.iter().map(|e| e.step.id).collect()
+    }
+
+    #[test]
+    fn every_write_is_a_step_with_its_own_record() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(&mut wb, true, "ai", vec![input(1, 0, "=A1*2")]);
+        let h = wb.get_history();
+        assert_eq!(h.entries.len(), 2);
+        assert_eq!(h.cursor, 2);
+        assert_eq!(h.entries[1].step.meta.author.as_deref(), Some("ai"));
+        assert_eq!(h.entries[1].step.cell_count, 1);
+        assert_eq!(h.head, h.entries[1].step.id);
+
+        // Editing A1 recalculates A2: written once, recalculated once.
+        write(&mut wb, true, "user", vec![input(0, 0, "5")]);
+        let last = wb.get_history().entries[2].step.clone();
+        assert_eq!((last.cell_count, last.recalculated_count), (1, 1));
+    }
+
+    #[test]
+    fn undo_and_redo_move_the_cursor_and_a_new_write_drops_the_rest() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(&mut wb, true, "user", vec![input(0, 0, "2")]);
+        write(&mut wb, true, "user", vec![input(0, 0, "3")]);
+        let all = ids(&wb);
+        wb.handle_action(EditAction::Undo);
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(wb.get_history().cursor, 1);
+        assert_eq!(wb.get_history().head, all[0]);
+        assert_eq!(a(&wb, 0), num(1.0));
+        wb.handle_action(EditAction::Redo);
+        assert_eq!(wb.get_history().cursor, 2);
+        assert_eq!(a(&wb, 0), num(2.0));
+        write(&mut wb, true, "user", vec![input(0, 0, "9")]);
+        let now = ids(&wb);
+        assert_eq!(now.len(), 3);
+        assert_eq!(&now[..2], &all[..2]);
+        assert!(!now.contains(&all[2]));
+    }
+
+    #[test]
+    fn non_undoable_writes_are_listed_folded_and_undo_passes_over_them() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(&mut wb, false, "craft:game", vec![input(1, 0, "m1")]);
+        write(&mut wb, false, "craft:game", vec![input(2, 0, "m2")]);
+        let h = wb.get_history();
+        assert_eq!(h.entries.len(), 2);
+        assert!(!h.entries[1].step.undoable);
+        assert_eq!(h.entries[1].step.merged, 2);
+        assert_eq!(h.entries[1].step.cell_count, 2);
+
+        write(&mut wb, true, "user", vec![input(3, 0, "x")]);
+        // Undo takes back the user's last edit only: the moves before it stay.
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(wb.get_history().cursor, 2);
+        assert_eq!(a(&wb, 2), format!("{:?}", crate::Value::Str("m2".into())));
+        // The next undo takes the first edit and the moves after it.
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(wb.get_history().cursor, 0);
+        assert_eq!(a(&wb, 1), format!("{:?}", crate::Value::Empty));
+        wb.handle_action(EditAction::Redo);
+        assert_eq!(wb.get_history().cursor, 2);
+        assert_eq!(a(&wb, 2), format!("{:?}", crate::Value::Str("m2".into())));
+    }
+
+    #[test]
+    fn a_committed_branch_is_one_named_step_that_one_undo_reverts() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        temp(&mut wb, "ai", vec![input(1, 0, "2")]);
+        temp(&mut wb, "ai", vec![input(2, 0, "3")]);
+        let pending = wb.get_history().pending;
+        assert_eq!(pending.len(), 2);
+        assert_eq!(wb.get_history().head, pending[1].id);
+
+        wb.commit_temp_status_with(StepMeta {
+            label: Some("Fill column A".into()),
+            ..Default::default()
+        });
+        let h = wb.get_history();
+        assert!(h.pending.is_empty());
+        assert_eq!(h.entries.len(), 2);
+        let group = &h.entries[1];
+        assert_eq!(group.step.meta.label.as_deref(), Some("Fill column A"));
+        assert_eq!(
+            group.step.meta.author.as_deref(),
+            Some("ai"),
+            "common author"
+        );
+        assert_eq!(group.step.cell_count, 2);
+        assert_eq!(
+            group.children.iter().map(|c| c.id).collect::<Vec<_>>(),
+            pending.iter().map(|p| p.id).collect::<Vec<_>>(),
+            "the branch's steps keep their ids inside the group"
+        );
+
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(wb.get_history().cursor, 1);
+        assert_eq!(a(&wb, 1), format!("{:?}", crate::Value::Empty));
+        assert_eq!(a(&wb, 2), format!("{:?}", crate::Value::Empty));
+    }
+
+    #[test]
+    fn changes_of_a_run_are_judged_against_its_start() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![input(0, 0, "2"), input(1, 0, "b")],
+        );
+        write(&mut wb, true, "user", vec![input(0, 0, "3")]);
+        let ids = ids(&wb);
+
+        // From the first step to the second: A1 and A2, against the empty start.
+        let d = wb.get_history_changes(ids[0], ids[1]).unwrap();
+        assert_eq!(d.cells.len(), 2);
+        assert_eq!(d.step_ids, ids[..2].to_vec());
+        // One step on its own: only what it did.
+        let d = wb.get_history_changes(ids[2], ids[2]).unwrap();
+        assert_eq!(d.cells.len(), 1);
+        assert_eq!(d.cells[0].old_value, crate::Value::Number(2.0));
+        assert_eq!(d.cells[0].new_value, crate::Value::Number(3.0));
+        // Backwards, or across lists, is refused.
+        assert!(wb.get_history_changes(ids[1], ids[0]).is_err());
+        assert!(wb.get_history_changes(ids[0], 999).is_err());
+    }
+
+    #[test]
+    fn any_version_can_be_viewed_read_only_even_with_temp_open() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(&mut wb, true, "user", vec![input(0, 0, "2")]);
+        temp(&mut wb, "ai", vec![input(0, 0, "3")]);
+        let ids = ids(&wb);
+
+        assert!(wb.view_version(Some(ids[0])).unwrap());
+        assert_eq!(a(&wb, 0), num(1.0));
+        assert_eq!(wb.get_history().viewing, Some(ids[0]));
+        // The base: before the first step.
+        assert!(wb.view_version(Some(0)).unwrap());
+        assert_eq!(a(&wb, 0), format!("{:?}", crate::Value::Empty));
+
+        // Writes are refused, temp or not, and so is undo.
+        let effect = wb.handle_action_with(
+            PayloadsAction {
+                payloads: vec![input(0, 0, "x")],
+                undoable: true,
+                init: false,
+            },
+            StepMeta::default(),
+        );
+        assert!(matches!(&effect.status, StatusCode::Err(_)));
+        assert_eq!(effect.error_message.as_deref(), Some(HISTORY_VIEW_REFUSAL));
+        temp(&mut wb, "ai", vec![input(0, 0, "x")]);
+        assert_eq!(wb.get_history().pending.len(), 1);
+        assert!(matches!(
+            wb.handle_action(EditAction::Undo).status,
+            StatusCode::Ok(crate::edit_action::WorkbookUpdateType::UndoNothing)
+        ));
+
+        // Back to the latest: the temp branch's head.
+        assert!(wb.view_version(None).unwrap());
+        assert_eq!(a(&wb, 0), num(3.0));
+        assert!(wb.view_version(Some(12345)).is_err());
+    }
+
+    #[test]
+    fn resuming_from_an_old_version_discards_everything_after_it() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(&mut wb, true, "user", vec![input(0, 0, "2")]);
+        write(&mut wb, true, "user", vec![input(0, 0, "3")]);
+        temp(&mut wb, "ai", vec![input(0, 0, "4")]);
+        let ids = ids(&wb);
+
+        wb.view_version(Some(ids[0])).unwrap();
+        assert!(wb.resume_from(ids[0]).unwrap());
+        let h = wb.get_history();
+        assert_eq!(h.entries.len(), 1);
+        assert!(!h.in_temp_mode, "the branch came after it, so it went too");
+        assert_eq!(h.viewing, None);
+        assert_eq!(a(&wb, 0), num(1.0));
+        // Nothing to redo: those steps are gone.
+        wb.handle_action(EditAction::Redo);
+        assert_eq!(a(&wb, 0), num(1.0));
+
+        // Writing carries on from there, and undo walks back through it.
+        write(&mut wb, true, "user", vec![input(0, 0, "7")]);
+        assert_eq!(wb.get_history().entries.len(), 2);
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(a(&wb, 0), num(1.0));
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(a(&wb, 0), format!("{:?}", crate::Value::Empty));
+    }
+
+    #[test]
+    fn resuming_inside_the_branch_keeps_the_branch_up_to_that_step() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        temp(&mut wb, "ai", vec![input(0, 0, "2")]);
+        temp(&mut wb, "ai", vec![input(0, 0, "3")]);
+        let first = wb.get_history().pending[0].id;
+        assert!(wb.resume_from(first).unwrap());
+        let h = wb.get_history();
+        assert_eq!(h.pending.len(), 1);
+        assert_eq!(h.entries.len(), 1);
+        assert_eq!(a(&wb, 0), num(2.0));
+    }
+
+    #[test]
+    fn a_step_inside_a_committed_group_can_be_viewed_but_not_resumed_from() {
+        let mut wb = Workbook::default();
+        temp(&mut wb, "ai", vec![input(0, 0, "1")]);
+        temp(&mut wb, "ai", vec![input(0, 0, "2")]);
+        wb.commit_temp_status();
+        let child = wb.get_history().entries[0].children[0].id;
+        assert!(wb.view_version(Some(child)).unwrap());
+        assert_eq!(a(&wb, 0), num(1.0));
+        assert_eq!(
+            wb.resume_from(child).unwrap_err().to_string(),
+            RESUME_INSIDE_GROUP
+        );
+        let group = wb.get_history().entries[0].step.id;
+        assert!(wb.get_history_changes(child, child).is_ok());
+        assert!(wb.get_history_changes(group, child).is_err());
+    }
+
+    #[test]
+    fn calc_condition_leaves_no_trace_in_the_history() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        wb.handle_action(EditAction::Undo);
+        assert!(wb.calc_condition(0, "=1=1".into()).unwrap());
+        let h = wb.get_history();
+        assert_eq!((h.entries.len(), h.cursor), (1, 0));
+        wb.handle_action(EditAction::Redo);
+        assert_eq!(a(&wb, 0), num(1.0));
     }
 }

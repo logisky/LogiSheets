@@ -1,27 +1,36 @@
 /**
- * TempReviewPanel — the steps of the open review, docked on the right.
+ * HistoryPanel — the workbook's history, docked on the right. One list, one
+ * set of rules: the main history's steps, oldest first, then — while temp
+ * mode is on — the steps still waiting for review, which are simply the end
+ * of that history.
  *
- * Beside the grid rather than over it, so the cells under review stay in
- * sight while the list is open. Steps are listed oldest first with who made
- * each and what it touched. Pointing at a step singles out its cells on the
- * grid (the rest fade); clicking one shows the workbook as it was right
- * after it — read-only, with the changes made up to it — and jumps to its
- * first change; clicking it again (or the last step) returns to the latest.
- * Pointing at a changed cell lights its step here. "Keep up to here" keeps a
- * prefix: a later step may build on an earlier one, so skipping one in the
- * middle is not offered.
+ * Beside the grid rather than over it, so the cells stay in sight. Each step
+ * says what it changed — `You · Edit · A6:` over `blank → 1` — and clicking it
+ * selects that on the grid. Down the left runs the timeline, a dot per
+ * version: solid for the past, ringed blue for the one on show, hollow (on a
+ * dashed line) for what that version has not made yet. Clicking a dot shows
+ * the workbook as it was right after that step, read-only, with the changes
+ * of its section up to it marked; the ringed dot (or the latest) returns to
+ * the latest. Editing while an earlier version is
+ * on show asks first, then carries on from it and drops everything after (see
+ * `ResumeDialog`). A committed review is one step — one undo reverts it — and
+ * opens to show the steps it was made of.
+ *
+ * The pending section keeps the review's own controls: commit (as one named
+ * step), discard, and keep a prefix.
  */
 
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {observer} from 'mobx-react-lite'
-import {when} from 'mobx'
-import {isErrorMessage} from 'logisheets-web'
+import {isErrorMessage, type TempStepInfo} from 'logisheets-web'
 import {useEngine} from '@/core/engine/provider'
 import {useTranslation} from 'react-i18next'
 import CloseIcon from '@mui/icons-material/Close'
+import ExpandIcon from '@mui/icons-material/ChevronRight'
 import {globalStore} from '@/store'
 import {SETTINGS} from '@/core/settings'
-import {stepMadePlace, stepOutOfView, type CellPlace} from './review-model'
+import {stepWhere, type CellPlace, type WhereItem} from './review-model'
+import {itemExtent, type Extent} from './go-to-change'
 import {
     authorKind,
     authorText,
@@ -29,61 +38,293 @@ import {
     stepLabelTip,
     stepSummary,
 } from './step-text'
-import {StepWhere} from './StepWhere'
+import {StepWhere, whereParts, wherePrefix} from './StepWhere'
 import styles from './temp-mode.module.scss'
 
 /** Fixed width of the panel (px); the workbook is pushed left by it. */
 export const TEMP_REVIEW_PANEL_WIDTH = 320
 
+/** The id that names the state before the oldest step. */
+const START = 0
+
 export interface TempReviewPanelProps {
-    /** Keep the first `keep` steps and drop the rest. */
+    /** Keep the first `keep` pending steps and drop the rest. */
     onRollback: (keep: number) => void
-    /** Select a changed cell, switching sheets if need be. */
-    goTo: (place: CellPlace) => void
-    /** Show step `step`'s version, read-only; `null` for the latest. */
-    onView: (step: number | null) => Promise<void>
+    /** Select a change — a cell, cells, whole lines — switching sheets. */
+    goTo: (place: CellPlace, extent?: Extent) => void
+    /** Show the version after step `id`, read-only; `null` for the latest. */
+    onView: (id: number | null) => Promise<void>
+    /** Ask for a name and commit the pending steps as one step. */
+    onCommit: () => void
+    onDiscard: () => void
 }
 
 export const TempReviewPanel = observer(function TempReviewPanel({
     onRollback,
     goTo,
     onView,
+    onCommit,
+    onDiscard,
 }: TempReviewPanelProps) {
     const {t} = useTranslation()
     const sheetNames = useSheetNames()
-    if (!globalStore.isTempMode || !globalStore.tempReviewPanelOpen) return null
-    const steps = globalStore.tempSteps
-    const viewed = globalStore.tempViewedStep
-    const pointed = globalStore.pointedTempStep
+    const expanded = globalStore.historyExpanded
+    const listRef = useRef<HTMLOListElement>(null)
+    const open = globalStore.tempReviewPanelOpen
+    const count = globalStore.history?.entries.length ?? 0
+    // Newest last: keep the latest steps in sight as the list grows.
+    useEffect(() => {
+        const el = listRef.current
+        if (open && el) el.scrollTop = el.scrollHeight
+    }, [open, count])
+    if (!open) return null
+    const h = globalStore.history
+    const entries = h?.entries ?? []
+    const cursor = h?.cursor ?? 0
+    const pending = h?.pending ?? []
+    const viewing = h?.viewing ?? null
+    const head = h?.head ?? START
+    const spanKey = globalStore.spanKey
 
-    const places = globalStore.tempPlaces
-    const view = globalStore.tempViewWindow
-    const jump = (idx: number) => {
-        // Read now, not from this render: after a version switch the places
-        // (and where cells sit) are the new version's.
-        const first = globalStore.tempPlaces.find((p) => stepMadePlace(p, idx))
-        if (first) goTo(first)
+    const select = (item: WhereItem | undefined) => {
+        if (item?.place) goTo(item.place, itemExtent(item))
     }
 
-    const onPick = async (idx: number) => {
-        // The viewed step again: back to the latest, staying where we are.
-        if (viewed === idx) {
-            await onView(null)
-            return
-        }
-        // The last step's version IS the latest.
-        const target = idx === steps.length - 1 ? null : idx
-        await onView(target)
-        // Jump once the changes of the version now on show have arrived:
-        // where a cell sits can differ between versions.
-        when(
-            () => globalStore.tempViewedStep === target,
-            () => jump(idx),
-            {
-                timeout: 3000,
-            }
+    // The version a step's arrow shows: again on the one on show, or on the
+    // latest step, is the way back to the latest.
+    const viewTo = (id: number) =>
+        void onView(viewing === id || id === head ? null : id)
+
+    // The timeline in order, a group's steps just before the group itself
+    // (the group's version is the one after all of them).
+    const order = [
+        START,
+        ...entries.flatMap((e) => [...e.children.map((c) => c.id), e.step.id]),
+        ...pending.map((s) => s.id),
+    ]
+    const viewingAt = viewing === null ? -1 : order.indexOf(viewing)
+    const later = (id: number) =>
+        viewingAt >= 0 && order.indexOf(id) > viewingAt
+
+    const toggle = (id: number) => globalStore.toggleHistoryExpanded(id)
+
+    // A version's dot on the timeline, and the line through it. The version
+    // on show is the current one; the line out of it, and into anything it
+    // has not made, is dashed.
+    const dot = (id: number, future: boolean, child = false) => {
+        const current = viewing !== null ? viewing === id : id === head
+        const rail = [styles.rail]
+        if (future) rail.push(styles.railFuture)
+        if (current) rail.push(styles.railTail)
+        const cls = [styles.dot]
+        if (current) cls.push(styles.dotCurrent)
+        else if (future) cls.push(styles.dotFuture)
+        if (child) cls.push(styles.dotChild)
+        return (
+            <span className={rail.join(' ')}>
+                <button
+                    type="button"
+                    className={cls.join(' ')}
+                    onClick={(e) => {
+                        e.stopPropagation()
+                        viewTo(id)
+                    }}
+                    title={String(
+                        t(
+                            viewing === id
+                                ? 'ui.tempMode.latestTip'
+                                : 'ui.history.viewTip'
+                        )
+                    )}
+                    aria-label={String(t('ui.history.viewTip'))}
+                    aria-current={current ? 'step' : undefined}
+                    data-testid="history-view"
+                />
+            </span>
         )
     }
+
+    const row = (
+        step: TempStepInfo,
+        key: string,
+        opts: {
+            undone?: boolean
+            child?: boolean
+            group?: number
+            keep?: boolean
+        }
+    ) => {
+        // The grid's marks name steps by index into one list: only that
+        // list's rows can single theirs out or show where they wrote.
+        const inSpan = key === spanKey
+        const cls = [styles.step]
+        if (viewing === step.id) cls.push(styles.stepSelected)
+        else if (inSpan && globalStore.pointedTempStep === step.idx)
+            cls.push(styles.stepPointed)
+        // Undone, or not yet made in the version on show.
+        if (opts.undone || later(step.id)) cls.push(styles.stepLater)
+        if (opts.child) cls.push(styles.stepChild)
+        const label = stepLabel(step.meta.label, t)
+        // What the step changed. The marks of the version on show place it
+        // where the grid has it; a step that version has not made (undone,
+        // or after the one viewed) reads from its whole list instead, so
+        // every row says what it does and keeps its height.
+        // Made in the version on show: neither undone nor after the one viewed.
+        const present = !opts.undone && !later(step.id)
+        const made = inSpan && present
+        const marks = {
+            places: globalStore.tempPlaces,
+            gone: globalStore.tempProps.filter(
+                (p) => p.sheetIdx === undefined || p.sheetIdx === null
+            ),
+        }
+        const detail = globalStore.historyDetails.get(key)
+        const fromMarks = made
+            ? stepWhere(marks.places, step.idx, 2, marks.gone)
+            : null
+        const source =
+            fromMarks && fromMarks.items.length > 0 ? marks : (detail ?? marks)
+        const where =
+            source === marks && fromMarks
+                ? fromMarks
+                : stepWhere(source.places, step.idx, 2, source.gone)
+        // One change: its address joins the title, its what goes below.
+        const lone =
+            where.items.length === 1 && where.more === 0 ? where.items[0] : null
+        const parts = lone
+            ? whereParts(lone, wherePrefix(lone, source.places, sheetNames), t)
+            : null
+        // Only what the version on show has made can be selected: a later
+        // or undone step's cells are not there (its arrow still shows it).
+        const target = present ? where.items.find((i) => i.place) : undefined
+        const isViewed = viewing === step.id
+        return (
+            <li
+                key={`${key}:${step.id}`}
+                className={`${cls.join(' ')} ${target ? '' : styles.noTarget}`}
+                onMouseEnter={() =>
+                    globalStore.setHoveredTempStep(inSpan ? step.idx : null)
+                }
+                onClick={() => select(target)}
+                aria-selected={isViewed}
+                title={
+                    opts.undone ? String(t('ui.history.undoneTip')) : undefined
+                }
+                data-testid="temp-step"
+            >
+                {dot(step.id, !present, opts.child)}
+                {opts.group !== undefined && (
+                    <button
+                        type="button"
+                        className={`${styles.expand} ${
+                            expanded.has(opts.group) ? styles.expandOpen : ''
+                        }`}
+                        onClick={(e) => {
+                            e.stopPropagation()
+                            toggle(opts.group!)
+                        }}
+                        title={String(
+                            t(
+                                expanded.has(opts.group)
+                                    ? 'ui.history.collapseTip'
+                                    : 'ui.history.expandTip'
+                            )
+                        )}
+                        data-testid="history-expand"
+                    >
+                        <ExpandIcon fontSize="inherit" />
+                    </button>
+                )}
+                <div className={styles.stepBody}>
+                    <div className={styles.stepLine}>
+                        <span
+                            className={`${styles.author} ${
+                                styles[authorKind(step.meta.author)]
+                            }`}
+                        >
+                            {authorText(step.meta.author, t)}
+                        </span>
+                        <span
+                            className={styles.stepLabel}
+                            title={stepLabelTip(step.meta.label)}
+                        >
+                            {label}
+                        </span>
+                        {parts && (
+                            <span className={styles.stepTarget}>
+                                {parts.addr}
+                                {t('ui.history.colon')}
+                            </span>
+                        )}
+                        {opts.group !== undefined && (
+                            <span className={styles.stepCount}>
+                                {t('ui.history.groupSteps', {
+                                    count: groupSize(opts.group),
+                                })}
+                            </span>
+                        )}
+                        {step.merged > 1 && (
+                            <span className={styles.stepCount}>
+                                {t('ui.history.merged', {count: step.merged})}
+                            </span>
+                        )}
+                        {opts.undone && (
+                            <span className={styles.stepCount}>
+                                {t('ui.history.undone')}
+                            </span>
+                        )}
+                        {step.meta.at !== undefined && (
+                            <span className={styles.time}>
+                                {clock(step.meta.at)}
+                            </span>
+                        )}
+                    </div>
+                    {step.meta.description && (
+                        <div
+                            className={styles.stepDescription}
+                            title={step.meta.description}
+                            data-testid="temp-step-description"
+                        >
+                            {step.meta.description}
+                        </div>
+                    )}
+                    {parts ? (
+                        <div className={styles.stepChange}>{parts.body}</div>
+                    ) : where.items.length > 0 ? (
+                        <StepWhere
+                            step={step.idx}
+                            places={source.places}
+                            gone={source.gone}
+                            goTo={present ? select : undefined}
+                            sheetNames={sheetNames}
+                        />
+                    ) : (
+                        <div className={styles.stepSummary}>
+                            {stepSummary(step, t)}
+                        </div>
+                    )}
+                </div>
+                {opts.keep && (
+                    <button
+                        type="button"
+                        className={`${styles.btn} ${styles.keep}`}
+                        onClick={(e) => {
+                            e.stopPropagation()
+                            onRollback(step.idx + 1)
+                        }}
+                        title={String(t('ui.tempMode.keepToHereTip'))}
+                    >
+                        {t('ui.tempMode.keepToHere')}
+                    </button>
+                )}
+            </li>
+        )
+    }
+
+    const groupSize = (id: number) =>
+        entries.find((e) => e.step.id === id)?.children.length ?? 0
+
+    const empty = entries.length === 0 && pending.length === 0
 
     return (
         <aside
@@ -94,10 +335,12 @@ export const TempReviewPanel = observer(function TempReviewPanel({
         >
             <header className={styles.panelHead}>
                 <span className={styles.panelTitle}>
-                    {t('ui.tempMode.panelTitle')}
+                    {t('ui.history.title')}
                 </span>
                 <span className={styles.panelCount}>
-                    {t('ui.tempMode.steps', {count: steps.length})}
+                    {t('ui.tempMode.steps', {
+                        count: entries.length + pending.length,
+                    })}
                 </span>
                 <button
                     type="button"
@@ -109,104 +352,107 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                     <CloseIcon fontSize="small" />
                 </button>
             </header>
-            <p className={styles.panelHint}>{t('ui.tempMode.panelHint')}</p>
-            <ol className={styles.steps} data-testid="temp-mode-steps">
-                {steps.length === 0 && (
-                    <li className={styles.empty}>{t('ui.tempMode.empty')}</li>
+            <ol
+                ref={listRef}
+                className={styles.steps}
+                data-testid="history-steps"
+            >
+                {empty && (
+                    <li className={styles.empty}>{t('ui.history.empty')}</li>
                 )}
-                {steps.map((step) => {
-                    const cls = [styles.step]
-                    if (viewed === step.idx) cls.push(styles.stepSelected)
-                    else if (pointed === step.idx) cls.push(styles.stepPointed)
-                    // Not yet made, in the version on show.
-                    if (viewed !== null && step.idx > viewed)
-                        cls.push(styles.stepLater)
-                    return (
-                        <li
-                            key={step.idx}
-                            className={cls.join(' ')}
-                            onMouseEnter={() =>
-                                globalStore.setHoveredTempStep(step.idx)
-                            }
-                            onClick={() => void onPick(step.idx)}
-                            aria-selected={viewed === step.idx}
-                            data-testid="temp-step"
-                        >
-                            <span className={styles.stepNo}>
-                                {step.idx + 1}
-                            </span>
-                            <div className={styles.stepBody}>
-                                <div className={styles.stepLine}>
-                                    <span
-                                        className={`${styles.author} ${
-                                            styles[authorKind(step.meta.author)]
-                                        }`}
-                                    >
-                                        {authorText(step.meta.author, t)}
-                                    </span>
-                                    <span
-                                        className={styles.stepLabel}
-                                        title={stepLabelTip(step.meta.label)}
-                                    >
-                                        {stepLabel(step.meta.label, t)}
-                                    </span>
-                                </div>
-                                {step.meta.description && (
-                                    <div
-                                        className={styles.stepDescription}
-                                        title={step.meta.description}
-                                        data-testid="temp-step-description"
-                                    >
-                                        {step.meta.description}
-                                    </div>
-                                )}
-                                <div className={styles.stepSummary}>
-                                    {stepSummary(step, t)}
-                                    {stepOutOfView(places, step.idx, view) && (
-                                        <button
-                                            type="button"
-                                            className={styles.jump}
-                                            data-testid="temp-step-jump"
-                                            onClick={(e) => {
-                                                e.stopPropagation()
-                                                jump(step.idx)
-                                            }}
-                                            title={String(
-                                                t('ui.tempMode.jumpToTip')
-                                            )}
-                                        >
-                                            {t('ui.tempMode.jumpTo')}
-                                        </button>
-                                    )}
-                                </div>
-                                <StepWhere
-                                    step={step.idx}
-                                    goTo={goTo}
-                                    sheetNames={sheetNames}
-                                />
-                            </div>
-                            {step.idx < steps.length - 1 && (
-                                <button
-                                    type="button"
-                                    className={`${styles.btn} ${styles.keep}`}
-                                    onClick={(e) => {
-                                        e.stopPropagation()
-                                        onRollback(step.idx + 1)
-                                    }}
-                                    title={String(
-                                        t('ui.tempMode.keepToHereTip')
-                                    )}
-                                >
-                                    {t('ui.tempMode.keepToHere')}
-                                </button>
-                            )}
-                        </li>
-                    )
+                {!empty && (
+                    <li
+                        className={`${styles.step} ${styles.startRow} ${
+                            viewing === START ? styles.stepSelected : ''
+                        }`}
+                        onClick={() => viewTo(START)}
+                        title={String(t('ui.history.startTip'))}
+                        data-testid="history-start"
+                    >
+                        {dot(START, false)}
+                        <span className={styles.stepLabel}>
+                            {t('ui.history.start')}
+                        </span>
+                    </li>
+                )}
+                {entries.map((e, i) => {
+                    const isGroup = e.children.length > 0
+                    const out = [
+                        row(e.step, 'main', {
+                            undone: i >= cursor,
+                            group: isGroup ? e.step.id : undefined,
+                        }),
+                    ]
+                    if (isGroup && expanded.has(e.step.id)) {
+                        e.children.forEach((c) =>
+                            out.push(
+                                row(c, `g:${e.step.id}`, {
+                                    child: true,
+                                    undone: i >= cursor,
+                                })
+                            )
+                        )
+                    }
+                    return out
                 })}
             </ol>
+            {globalStore.isTempMode && (
+                <section
+                    className={styles.pendingSection}
+                    data-testid="history-pending"
+                >
+                    <header className={styles.sectionHead}>
+                        <span className={styles.sectionTitle}>
+                            {t('ui.history.pending')}
+                        </span>
+                        <span className={styles.panelCount}>
+                            {t('ui.tempMode.steps', {count: pending.length})}
+                        </span>
+                        <span className={styles.sectionActions}>
+                            <button
+                                type="button"
+                                className={`${styles.btn} ${styles.commit}`}
+                                onClick={onCommit}
+                                disabled={pending.length === 0}
+                                title={String(t('ui.tempMode.commitTip'))}
+                                data-testid="history-commit"
+                            >
+                                {t('ui.tempMode.commit')}
+                            </button>
+                            <button
+                                type="button"
+                                className={`${styles.btn} ${styles.discard}`}
+                                onClick={onDiscard}
+                                title={String(t('ui.tempMode.discardTip'))}
+                            >
+                                {t('ui.tempMode.discard')}
+                            </button>
+                        </span>
+                    </header>
+                    <ol className={styles.steps} data-testid="temp-mode-steps">
+                        {pending.length === 0 && (
+                            <li className={styles.empty}>
+                                {t('ui.tempMode.empty')}
+                            </li>
+                        )}
+                        {pending.map((s) =>
+                            row(s, 'pending', {
+                                keep: s.idx < pending.length - 1,
+                            })
+                        )}
+                    </ol>
+                </section>
+            )}
         </aside>
     )
 })
+
+/** `HH:MM` of a millisecond timestamp, in the reader's own time zone. */
+function clock(ms: number): string {
+    const d = new Date(ms)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 /** The sheets' names by tab position, kept current as sheets change. */
 function useSheetNames(): readonly string[] {

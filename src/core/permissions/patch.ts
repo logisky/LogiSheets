@@ -15,6 +15,7 @@ import {fieldAt} from './field-editable'
 import {callerRegistry} from 'logisheets-core'
 import i18n from '@/core/i18n/i18n'
 import {globalStore} from '@/store'
+import {insideGroup} from '@/components/temp-mode/HistoryDialogs'
 
 const CALLER_UUID_KEY = '__callerUuid'
 const PATCHED_FLAG = '__logisheetsPermPatched'
@@ -27,6 +28,7 @@ declare module 'logisheets-engine' {
 
 interface ParamsWithCaller {
     transaction: Transaction
+    temp?: boolean
     [CALLER_UUID_KEY]?: string
 }
 
@@ -767,16 +769,50 @@ function applyPatch() {
             const callerUuid =
                 params?.[CALLER_UUID_KEY] ?? callerRegistry.getUserUuid()
 
-            // An earlier version of the temp-mode changes is on show,
-            // read-only. The engine refuses the write too; this says why,
-            // instead of letting the typed value silently vanish.
+            // An earlier version is on show, read-only. Editing it means
+            // carrying on from it, which drops every later step: ask first,
+            // and only then let the write through. The engine refuses the
+            // write until then, so a declined edit changes nothing.
             const tx0 = params?.transaction as Transaction | undefined
-            if (globalStore.tempViewedStep !== null && tx0?.payloads.length) {
-                toast.warning(i18n.t('ui.tempMode.viewReadOnly'))
-                return Promise.resolve({
-                    msg: 'an earlier temp-mode version is on show, read-only',
+            const viewing = globalStore.historyViewing
+            if (viewing !== null && tx0?.payloads.length) {
+                const refused = {
+                    msg: 'an earlier version is on show, read-only',
                     ty: 409,
-                })
+                }
+                const h = globalStore.history
+                if (h && insideGroup(h, viewing)) {
+                    toast.warning(i18n.t('ui.history.insideGroup'))
+                    return Promise.resolve(refused)
+                }
+                if (!(await globalStore.requestResume(viewing))) {
+                    return Promise.resolve(refused)
+                }
+                const resumed = await this.resumeFrom({step: viewing})
+                globalStore.refreshHistory()
+                if (isErrorMessage(resumed)) return resumed
+                // Carrying on from before the temp branch dropped it: the
+                // write, routed onto it while it was open, goes to the
+                // workbook instead.
+                if ((await this.isInTempMode()) !== true) {
+                    if (globalStore.isTempMode) globalStore.setTempMode(false)
+                    params = {
+                        ...params,
+                        temp: false,
+                        transaction: {...tx0, temp: false},
+                    }
+                }
+            }
+            // When it was made, for the history; the engine reads no clock.
+            const txAt = params?.transaction as Transaction | undefined
+            if (txAt && txAt.meta?.at === undefined) {
+                params = {
+                    ...params,
+                    transaction: {
+                        ...txAt,
+                        meta: {...txAt.meta, at: Date.now()},
+                    },
+                }
             }
 
             const validate = (
