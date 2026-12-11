@@ -92,6 +92,7 @@ import {
     Undo as UndoIcon,
     Redo as RedoIcon,
     Science as ScienceIcon,
+    History as HistoryIcon,
     FormatPaint as FormatPaintIcon,
     FormatBold as FormatBoldIcon,
     FormatItalic as FormatItalicIcon,
@@ -1919,6 +1920,17 @@ export const Toolbar = observer(
                                     icon={<ScienceIcon fontSize="small" />}
                                     onClick={() => void onToggleTempMode()}
                                     active={globalStore.isTempMode}
+                                />
+                                <ToolButton
+                                    label={t('toolbar.advanced.history')}
+                                    tip={t('toolbar.advanced.historyTip')}
+                                    icon={<HistoryIcon fontSize="small" />}
+                                    onClick={() =>
+                                        globalStore.setTempReviewPanelOpen(
+                                            !globalStore.tempReviewPanelOpen
+                                        )
+                                    }
+                                    active={globalStore.tempReviewPanelOpen}
                                 />
                             </div>
                             <Divider

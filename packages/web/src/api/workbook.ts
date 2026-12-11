@@ -41,6 +41,8 @@ import {
     GetAvailableBlockIdParams,
     TempStatusDiff,
     TempStepInfo,
+    HistoryInfo,
+    StepMeta,
     BlockDataRow,
     CommentMention,
 } from '../bindings'
@@ -474,6 +476,61 @@ export class Workbook {
             this._onCellUpdate()
             this._onSheetUpdate()
         }
+        return res
+    }
+
+    /**
+     * The whole history: the main history's steps, oldest first, then the
+     * temp branch's steps under review. Session-only.
+     */
+    public getHistory(): Result<HistoryInfo> {
+        return rpc('getHistory', undefined, this._id)
+    }
+
+    /**
+     * What steps `from..=to` (ids from {@link getHistory}, in one list)
+     * changed together, judged against the state before `from`.
+     */
+    public getHistoryChanges(from: number, to: number): Result<TempStatusDiff> {
+        return rpc('getHistoryChanges', {from, to}, this._id)
+    }
+
+    /**
+     * Show the version after step `step` read-only (`0`: before the oldest);
+     * omit it to return to the latest. Every write is refused meanwhile.
+     */
+    public viewVersion(step?: number): Result<boolean> {
+        const res = rpc('viewVersion', {step}, this._id) as Result<boolean>
+        if (res === true) {
+            this._onCellUpdate()
+            this._onSheetUpdate()
+        }
+        return res
+    }
+
+    /**
+     * Carry on from the version after step `step`, DISCARDING everything
+     * after it (later steps, redo, and the temp branch unless `step` is in
+     * it). Tell the user first.
+     */
+    public resumeFrom(step: number): Result<boolean> {
+        const res = rpc('resumeFrom', {step}, this._id) as Result<boolean>
+        if (res === true) {
+            this._onCellUpdate()
+            this._onSheetUpdate()
+        }
+        return res
+    }
+
+    /** {@link commitTempStatus}, naming the step the branch becomes. */
+    public commitTempStatusWith(meta: StepMeta): Result<void> {
+        const res = rpc(
+            'commitTempStatusWith',
+            {meta},
+            this._id
+        ) as Result<void>
+        this._onCellUpdate()
+        this._onSheetUpdate()
         return res
     }
 

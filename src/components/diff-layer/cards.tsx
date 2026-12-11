@@ -337,7 +337,7 @@ const StepLine = observer(function StepLine({
     caused: boolean
 }) {
     const {t} = useTranslation()
-    const step = globalStore.tempSteps[idx]
+    const step = globalStore.spanSteps[idx]
     if (!step) return null
     return (
         <>

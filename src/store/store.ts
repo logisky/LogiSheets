@@ -9,6 +9,7 @@ import type {
     TempLineChange,
     TempStatusDiff,
     TempStepInfo,
+    HistoryInfo,
 } from 'logisheets-web'
 import {
     lineMarks,
@@ -17,6 +18,22 @@ import {
     type ReviewPlace,
     type ViewWindow,
 } from '@/components/temp-mode/review-model'
+
+/** What one history list's steps changed, ready for the panel. */
+export interface HistoryDetail {
+    places: readonly ReviewPlace[]
+    /** Changes with no place left: a deleted sheet, a constant name. */
+    gone: readonly TempPropChange[]
+}
+
+export function historyDetail(d: TempStatusDiff): HistoryDetail {
+    return {
+        places: reviewPlaces(d.cells, lineMarks(d.lines), d.blocks, d.props),
+        gone: d.props.filter(
+            (p) => p.sheetIdx === undefined || p.sheetIdx === null
+        ),
+    }
+}
 
 /** Persisted choice: route Watson's edits through temp mode for review. */
 const KEY_REVIEW_AI_EDITS = 'logisheets.reviewAiEdits'
@@ -67,6 +84,19 @@ export class GlobalStore {
             tempReviewOutcome: observableRef,
             tempReviewPanelOpen: observable,
             tempSteps: observableRef,
+            history: observableRef,
+            spanKey: observable,
+            spanSteps: observableRef,
+            historyDetails: observableRef,
+            historyExpanded: observableRef,
+            toggleHistoryExpanded: action,
+            resumeRequest: observableRef,
+            requestResume: action,
+            settleResume: action,
+            historyRefreshes: observable,
+            commitDialogOpen: observable,
+            setCommitDialogOpen: action,
+            refreshHistory: action,
             tempChanges: observableRef,
             tempLines: observableRef,
             tempBlocks: observableRef,
@@ -80,6 +110,7 @@ export class GlobalStore {
             hoveredTempStep: observable,
             tempViewedStep: observable,
             focusedTempStep: computed,
+            historyViewing: computed,
             pointedTempStep: observable,
             setPointedTempStep: action,
             showTempChanges: observable,
@@ -153,7 +184,6 @@ export class GlobalStore {
         if (v && !this.isTempMode) this.tempModeOpenedBy = by
         if (!v) {
             this.tempModeOpenedBy = null
-            this.tempReviewPanelOpen = false
             this.tempSteps = []
             this.tempChanges = []
             this.tempLines = []
@@ -224,6 +254,86 @@ export class GlobalStore {
         this.tempBarSlot = el
     }
 
+    /**
+     * The workbook's history as the engine reports it (`getHistory`): the
+     * main steps, then the temp branch's. Refreshed by `useTempReviewSync`
+     * while the history panel is open, temp mode is on, or a version is on
+     * show; `null` otherwise.
+     */
+    history: HistoryInfo | null = null
+
+    /** The step whose version is on show read-only, if an earlier one is. */
+    get historyViewing(): number | null {
+        return this.history?.viewing ?? null
+    }
+
+    /**
+     * The list the grid's marks are read from, and its steps: the change
+     * records name steps by index into it. `'pending'` for the temp branch,
+     * `'main'` for the main history, `'g:<id>'` for a committed group's steps.
+     */
+    spanKey: string | null = null
+    spanSteps: readonly TempStepInfo[] = []
+
+    /**
+     * What every step shown in the history panel changed, per list (keys as
+     * `spanKey`): read over the WHOLE list, so a step the version on show has
+     * not made yet — undone, or after the one viewed — still says what it
+     * does. Places are where things sit after the list's last step.
+     */
+    historyDetails: ReadonlyMap<string, HistoryDetail> = new Map()
+
+    /** Committed groups opened in the history panel, by step id. */
+    historyExpanded: ReadonlySet<number> = new Set()
+
+    toggleHistoryExpanded(id: number) {
+        const next = new Set(this.historyExpanded)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        this.historyExpanded = next
+    }
+
+    /** The "commit as one step" dialog, from the bar or the history panel. */
+    commitDialogOpen = false
+
+    setCommitDialogOpen(v: boolean) {
+        this.commitDialogOpen = v
+    }
+
+    /** Bumped to make `useTempReviewSync` read the history again. */
+    historyRefreshes = 0
+
+    refreshHistory() {
+        this.historyRefreshes++
+    }
+
+    /**
+     * A write made while an earlier version is on show, waiting for the user
+     * to agree to drop everything after that version. See `requestResume`.
+     */
+    resumeRequest: {
+        step: number
+        resolve: (ok: boolean) => void
+    } | null = null
+
+    /**
+     * Ask the user whether to carry on from the version on show — which
+     * discards every later step. Resolves `false` if they decline, or if a
+     * question is already open.
+     */
+    requestResume(step: number): Promise<boolean> {
+        if (this.resumeRequest) return Promise.resolve(false)
+        return new Promise((resolve) => {
+            this.resumeRequest = {step, resolve}
+        })
+    }
+
+    settleResume(ok: boolean) {
+        const r = this.resumeRequest
+        this.resumeRequest = null
+        r?.resolve(ok)
+    }
+
     /** The line runs as the grid marks them: removals at one gap merged. */
     get tempLineMarks(): readonly LineMark[] {
         return lineMarks(this.tempLines)
@@ -261,17 +371,31 @@ export class GlobalStore {
         )
     }
 
-    /** The review as the engine reports it; no diff clears the changes. */
+    /**
+     * The history as the engine reports it, and the changes the grid marks:
+     * those of `spanSteps` (the list `spanKey`) up to the step on show, or
+     * of the whole temp branch. No diff clears the changes.
+     */
     setTempReviewData(
-        steps: readonly TempStepInfo[],
-        diff: TempStatusDiff | null
+        history: HistoryInfo | null,
+        span: {key: string; steps: readonly TempStepInfo[]} | null,
+        diff: TempStatusDiff | null,
+        viewedIdx: number | null,
+        details: ReadonlyMap<string, TempStatusDiff> = new Map()
     ) {
-        this.tempSteps = steps
+        this.history = history
+        this.historyDetails = new Map(
+            [...details].map(([key, d]) => [key, historyDetail(d)])
+        )
+        this.tempSteps = history?.pending ?? []
+        this.spanKey = span?.key ?? null
+        this.spanSteps = span?.steps ?? []
+        const steps = this.spanSteps
         this.tempChanges = diff?.cells ?? []
         this.tempLines = diff?.lines ?? []
         this.tempBlocks = diff?.blocks ?? []
         this.tempProps = diff?.props ?? []
-        this.tempViewedStep = diff?.viewedStep ?? null
+        this.tempViewedStep = viewedIdx
         // A step rolled away cannot stay focused.
         if (
             this.hoveredTempStep !== null &&

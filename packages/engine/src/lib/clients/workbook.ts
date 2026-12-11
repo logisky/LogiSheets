@@ -38,6 +38,8 @@ import type {
     BlockOpPolicy,
     TempStatusDiff,
     TempStepInfo,
+    HistoryInfo,
+    StepMeta,
     ShadowCellInfo,
     Client,
     CellImageInfo,
@@ -516,6 +518,32 @@ export class WorkbookClient implements Client {
         return this._call(MethodName.GetTempSteps) as Resp<
             readonly TempStepInfo[]
         >
+    }
+
+    getHistory(): Resp<HistoryInfo> {
+        return this._call(MethodName.GetHistory) as Resp<HistoryInfo>
+    }
+
+    getHistoryChanges(params: {
+        from: number
+        to: number
+    }): Resp<TempStatusDiff> {
+        return this._call(
+            MethodName.GetHistoryChanges,
+            params
+        ) as Resp<TempStatusDiff>
+    }
+
+    viewVersion(params: {step?: number}): Resp<boolean> {
+        return this._call(MethodName.ViewVersion, params) as Resp<boolean>
+    }
+
+    resumeFrom(params: {step: number}): Resp<boolean> {
+        return this._call(MethodName.ResumeFrom, params) as Resp<boolean>
+    }
+
+    commitTempStatusWith(params: {meta: StepMeta}): Resp<void> {
+        return this._call(MethodName.CommitTempStatusWith, params) as Resp<void>
     }
 
     viewTempStep(params: {step?: number}): Resp<boolean> {

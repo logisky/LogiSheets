@@ -2,21 +2,21 @@
  * StepWhere — under a step in the review panel, what it changed and where:
  * the cells it wrote (with what this step changed each from and to),
  * groups of touching cells, rows and columns, blocks. Each line goes to its
- * change on the grid. Built from the changes of the version on show, so a
- * step that version has not made yet lists nothing.
+ * change on the grid. Built from the changes of the step's whole list, so a
+ * step the version on show has not made yet still says what it does.
  */
 
-import {useState} from 'react'
+import {useState, type ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
 import type {TFunction} from 'i18next'
 import {toA1notation} from 'logisheets-engine'
-import {globalStore} from '@/store'
+import type {TempPropChange} from 'logisheets-web'
 import {areaName, lineAxis, valueToString} from '@/components/diff-layer'
 import {
     stepWhere,
-    type CellPlace,
     type CellText,
+    type ReviewPlace,
     type WhereItem,
 } from './review-model'
 import {isNameProp, propAddr, propSummary, settingsText} from './prop-text'
@@ -24,7 +24,11 @@ import styles from './temp-mode.module.scss'
 
 export interface StepWhereProps {
     step: number
-    goTo: (place: CellPlace) => void
+    /** The changes of the step's list (see `historyDetails`). */
+    places: readonly ReviewPlace[]
+    gone: readonly TempPropChange[]
+    /** Select a change; without it the lines are text, not buttons. */
+    goTo?: (item: WhereItem) => void
     /** Sheet names by tab position, to name a sheet when several changed. */
     sheetNames: readonly string[]
 }
@@ -35,49 +39,34 @@ const PAGE = 20
 
 export const StepWhere = observer(function StepWhere({
     step,
+    places,
+    gone,
     goTo,
     sheetNames,
 }: StepWhereProps) {
     const {t} = useTranslation()
-    const places = globalStore.tempPlaces
-    const gone = globalStore.tempProps.filter(
-        (p) => p.sheetIdx === undefined || p.sheetIdx === null
-    )
     // Grows a page at a time: a step can touch thousands of places, and a
     // list that long is the grid's job, not the panel's.
     const [limit, setLimit] = useState(FIRST)
     const {items, more} = stepWhere(places, step, limit, gone)
     if (items.length === 0) return null
-    const sheets = new Set(places.map((p) => p.sheetIdx))
-    const sheetOf = (p: CellPlace | undefined) =>
-        p && sheets.size > 1 && sheetNames[p.sheetIdx]
-            ? `${sheetNames[p.sheetIdx]}!`
-            : ''
     return (
         <ul className={styles.where} data-testid="temp-step-where">
             {items.map((item, i) => (
                 <li key={i}>
-                    {item.place ? (
+                    {item.place && goTo ? (
                         <button
                             type="button"
                             className={styles.whereItem}
                             onClick={(e) => {
                                 e.stopPropagation()
-                                goTo(item.place!)
+                                goTo(item)
                             }}
                             title={String(t('ui.tempMode.where.goTip'))}
                         >
                             <WhereText
                                 item={item}
-                                prefix={
-                                    // A sheet's own change names the sheet,
-                                    // a name's names the name.
-                                    item.kind === 'prop' &&
-                                    (item.prop.kind.startsWith('sheet') ||
-                                        isNameProp(item.prop))
-                                        ? ''
-                                        : sheetOf(item.place)
-                                }
+                                prefix={wherePrefix(item, places, sheetNames)}
                                 t={t}
                             />
                         </button>
@@ -127,6 +116,27 @@ export const StepWhere = observer(function StepWhere({
     )
 })
 
+/**
+ * `Sheet2!` before an address when the list's changes span several sheets.
+ * A sheet's own change names the sheet, a name's names the name: no prefix.
+ */
+export function wherePrefix(
+    item: WhereItem,
+    places: readonly ReviewPlace[],
+    sheetNames: readonly string[]
+): string {
+    if (
+        item.kind === 'gone' ||
+        (item.kind === 'prop' &&
+            (item.prop.kind.startsWith('sheet') || isNameProp(item.prop)))
+    )
+        return ''
+    const name = sheetNames[item.place.sheetIdx]
+    if (!name) return ''
+    const first = places[0]?.sheetIdx
+    return places.some((p) => p.sheetIdx !== first) ? `${name}!` : ''
+}
+
 function cellName(row: number, col: number): string {
     return `${toA1notation(col)}${row + 1}`
 }
@@ -140,37 +150,65 @@ function WhereText({
     prefix: string
     t: TFunction
 }) {
-    const addr = (text: string) => (
-        <code className={styles.whereAddr}>
+    const {addr, body} = whereParts(item, prefix, t)
+    return (
+        <>
+            {addr}
+            {body}
+        </>
+    )
+}
+
+/**
+ * One change, in two parts: where (the address, as the name box shows it)
+ * and what. The history panel puts a lone change's address in the step's
+ * title line, and its what underneath.
+ */
+export function whereParts(
+    item: WhereItem,
+    prefix: string,
+    t: TFunction
+): {addr: ReactNode; body: ReactNode} {
+    const addr = (text: string, removed = false) => (
+        <code
+            className={`${styles.whereAddr} ${
+                removed ? styles.whereAddrRemoved : ''
+            }`}
+        >
             {prefix}
             {text}
         </code>
     )
+    const text = (body: ReactNode, removed = false) => (
+        <span
+            className={`${styles.whereText} ${
+                removed ? styles.whereRemoved : ''
+            }`}
+        >
+            {body}
+        </span>
+    )
     switch (item.kind) {
         case 'cell':
-            return (
-                <>
-                    {addr(cellName(item.place.row, item.place.col))}
+            return {
+                addr: addr(cellName(item.place.row, item.place.col)),
+                body: (
                     <CellBeforeAfter
                         before={item.before}
                         after={item.after}
                         t={t}
                     />
-                </>
-            )
+                ),
+            }
         case 'range':
-            return (
-                <>
-                    {addr(
-                        item.count === 1
-                            ? cellName(item.rows[0], item.cols[0])
-                            : `${cellName(item.rows[0], item.cols[0])}:${cellName(item.rows[1], item.cols[1])}`
-                    )}
-                    <span className={styles.whereText}>
-                        {t('ui.tempMode.where.cells', {count: item.count})}
-                    </span>
-                </>
-            )
+            return {
+                addr: addr(
+                    item.count === 1
+                        ? cellName(item.rows[0], item.cols[0])
+                        : `${cellName(item.rows[0], item.cols[0])}:${cellName(item.rows[1], item.cols[1])}`
+                ),
+                body: text(t('ui.tempMode.where.cells', {count: item.count})),
+            }
         case 'line': {
             const l = item.line
             const p = l.parts[0]
@@ -187,59 +225,44 @@ function WhereText({
                     ? name(from)
                     : `${name(from)}–${name(from + l.count - 1)}`
             const removed = l.kind === 'removed'
-            return (
-                <>
-                    <code
-                        className={`${styles.whereAddr} ${
-                            removed ? styles.whereAddrRemoved : ''
-                        }`}
-                    >
-                        {prefix}
-                        {inBlock && removed ? `#${span}` : span}
-                    </code>
-                    <span
-                        className={`${styles.whereText} ${
-                            removed ? styles.whereRemoved : ''
-                        }`}
-                    >
-                        {t(`ui.tempMode.line.${lineAxis(l)}.${l.kind}`, {
-                            count: l.count,
-                        })}
-                    </span>
-                </>
-            )
+            return {
+                addr: addr(inBlock && removed ? `#${span}` : span, removed),
+                body: text(
+                    t(`ui.tempMode.line.${lineAxis(l)}.${l.kind}`, {
+                        count: l.count,
+                    }),
+                    removed
+                ),
+            }
         }
         case 'block': {
             const b = item.block
-            return (
-                <>
-                    {addr(areaName(b))}
-                    <span
-                        className={`${styles.whereText} ${
-                            b.kind === 'removed' ? styles.whereRemoved : ''
-                        }`}
-                    >
+            return {
+                addr: addr(areaName(b)),
+                body: text(
+                    <>
                         {t(`ui.tempMode.block.${b.kind}`)}
                         {b.refName ? ` · ${b.refName}` : ''}
                         {b.heldCount > 0
                             ? ` · ${t('ui.tempMode.block.heldTag', {count: b.heldCount})}`
                             : ''}
-                    </span>
-                </>
-            )
+                    </>,
+                    b.kind === 'removed'
+                ),
+            }
         }
         case 'settings':
-            return (
-                <>
-                    {addr(areaName(item.props[0]))}
-                    <span className={styles.whereText}>
+            return {
+                addr: addr(areaName(item.props[0])),
+                body: text(
+                    <>
                         {settingsText(item.props, t)}
                         {item.props[0].refName
                             ? ` · ${item.props[0].refName}`
                             : ''}
-                    </span>
-                </>
-            )
+                    </>
+                ),
+            }
         case 'prop':
         case 'gone': {
             const p = item.prop
@@ -247,26 +270,16 @@ function WhereText({
                 p.kind === 'sheetDeleted' ||
                 p.kind === 'unmerged' ||
                 p.kind === 'nameDeleted'
-            return (
-                <>
-                    <code
-                        className={`${styles.whereAddr} ${
-                            removed ? styles.whereAddrRemoved : ''
-                        }`}
-                    >
-                        {prefix}
-                        {propAddr(p)}
-                    </code>
-                    <span
-                        className={`${styles.whereText} ${
-                            removed ? styles.whereRemoved : ''
-                        }`}
-                    >
+            return {
+                addr: addr(propAddr(p), removed),
+                body: text(
+                    <>
                         {propSummary(p, t)}
                         {p.refName ? ` · ${p.refName}` : ''}
-                    </span>
-                </>
-            )
+                    </>,
+                    removed
+                ),
+            }
         }
     }
 }

@@ -37,6 +37,8 @@ import type {
     BlockDataRow,
     TempStatusDiff,
     TempStepInfo,
+    HistoryInfo,
+    StepMeta,
     CellInput,
     PredictFillParams,
     LinkInfo,
@@ -655,6 +657,39 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return this.workbook.getTempSteps()
     }
 
+    public getHistory(): Result<HistoryInfo> {
+        return this.workbook.getHistory()
+    }
+
+    public getHistoryChanges(params: {
+        from: number
+        to: number
+    }): Result<TempStatusDiff> {
+        return this.workbook.getHistoryChanges(params.from, params.to)
+    }
+
+    public viewVersion(params: {step?: number}): Result<boolean> {
+        const result = this.workbook.viewVersion(params.step)
+        if (result === true) {
+            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        }
+        return result
+    }
+
+    public resumeFrom(params: {step: number}): Result<boolean> {
+        const result = this.workbook.resumeFrom(params.step)
+        if (result === true) {
+            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        }
+        return result
+    }
+
+    public commitTempStatusWith(params: {meta: StepMeta}): Result<void> {
+        const result = this.workbook.commitTempStatusWith(params.meta)
+        this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        return result
+    }
+
     public viewTempStep(params: {step?: number}): Result<boolean> {
         const result = this.workbook.viewTempStep(params.step)
         // Another version under the canvas: repaint everything.
@@ -1041,6 +1076,21 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.ViewTempStep:
                     result = this.viewTempStep(args)
+                    break
+                case MethodName.GetHistory:
+                    result = this.getHistory()
+                    break
+                case MethodName.GetHistoryChanges:
+                    result = this.getHistoryChanges(args)
+                    break
+                case MethodName.ViewVersion:
+                    result = this.viewVersion(args)
+                    break
+                case MethodName.ResumeFrom:
+                    result = this.resumeFrom(args)
+                    break
+                case MethodName.CommitTempStatusWith:
+                    result = this.commitTempStatusWith(args)
                     break
                 case MethodName.GetSheetNameByIdx:
                     result = this.getSheetNameByIdx(args)

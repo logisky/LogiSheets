@@ -120,6 +120,10 @@ pub enum BasicError {
     },
     #[error("no checkpoint is saved under the label {0:?}")]
     CheckpointNotFound(String),
+    /// Browsing or resuming the history failed: no such step, or a step
+    /// inside a committed group. The text says which.
+    #[error("{0}")]
+    History(String),
     #[error(
         "{0:?} is not a valid name: start with a letter, `_` or `\\`, use only letters, digits, `_` and `.`, and do not look like a cell reference (A1, R1C1) or TRUE/FALSE"
     )]

@@ -55,6 +55,10 @@
 //!   one undo step), `rollback_temp_status` (keep a prefix) or
 //!   `clean_temp_status`. A non-temp write is REFUSED while it is open
 //!   (`TEMP_MODE_OPEN_REFUSAL`), and `save` writes the committed state.
+//! - **Every write is a step of the history** (`get_history`), the temp
+//!   branch being its last, uncommitted part. Any version can be viewed
+//!   read-only (`view_version`); editing from an earlier one means
+//!   `resume_from`, which discards everything after it.
 //! - **Reads return [`Result`]** with [`Error`]; the RPC layer flattens that
 //!   to [`ErrorMessage`].
 
@@ -73,8 +77,8 @@ pub use logisheets_controller::controller::display::{
     BlockSchemaRandomEntry, BlockSchemaType, CellCoordinate, CellCoordinateWithSheet,
     CellImageInfo, CellPosition, ChartAxisScaleInfo, ChartDataLabelsInfo, ChartInfo,
     ChartOfPieSplitInfo, ChartSeriesInfo, ColInfo, DisplayWindow, DisplayWindowRequest,
-    DisplayWindowWithStartPoint, LinkInfo, RowInfo, ShadowCellInfo, SheetInfo, TempCellChange,
-    TempStatusDiff, TempStepInfo,
+    DisplayWindowWithStartPoint, HistoryEntry, HistoryInfo, LinkInfo, RowInfo, ShadowCellInfo,
+    SheetInfo, TempCellChange, TempStatusDiff, TempStepInfo,
 };
 
 // Re-export edit actions

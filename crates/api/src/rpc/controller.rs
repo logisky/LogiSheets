@@ -1,6 +1,6 @@
 use crate::{
     ActionEffect, AppData, BasicError, BlockDataRow, BlockField, BlockId, BlockSortOrder,
-    CellCoordinateWithSheet, CellInfo, ColId, DisplayWindow, EditAction, Error, ErrorMessage,
+    CellCoordinateWithSheet, CellInfo, ColId, DisplayWindow, Error, ErrorMessage,
     FormulaDisplayInfo, PayloadsAction, PivotExcelNote, PivotPlan, PivotSpecParts, RowId, RowInfo,
     SaveFileResult, ShadowCellInfo, SheetCellId, SheetId, SheetInfo, TempStatusDiff, TempStepInfo,
     Workbook, lex_and_fmt, lex_success,
@@ -112,6 +112,42 @@ pub fn view_temp_step(
 
 pub fn get_temp_steps(mgr: &Manager, id: usize) -> Result<Vec<TempStepInfo>, ErrorMessage> {
     Ok(mgr.workbook(id)?.get_temp_steps())
+}
+
+pub fn commit_temp_status_with(
+    mgr: &mut Manager,
+    id: usize,
+    meta: crate::StepMeta,
+) -> Result<(), ErrorMessage> {
+    mgr.workbook_mut(id)?.commit_temp_status_with(meta);
+    Ok(())
+}
+
+pub fn get_history(mgr: &Manager, id: usize) -> Result<crate::HistoryInfo, ErrorMessage> {
+    Ok(mgr.workbook(id)?.get_history())
+}
+
+pub fn get_history_changes(
+    mgr: &Manager,
+    id: usize,
+    from: u32,
+    to: u32,
+) -> Result<TempStatusDiff, ErrorMessage> {
+    mgr.workbook(id)?
+        .get_history_changes(from, to)
+        .map_err(ErrorMessage::from)
+}
+
+pub fn view_version(mgr: &mut Manager, id: usize, step: Option<u32>) -> Result<bool, ErrorMessage> {
+    mgr.workbook_mut(id)?
+        .view_version(step)
+        .map_err(ErrorMessage::from)
+}
+
+pub fn resume_from(mgr: &mut Manager, id: usize, step: u32) -> Result<bool, ErrorMessage> {
+    mgr.workbook_mut(id)?
+        .resume_from(step)
+        .map_err(ErrorMessage::from)
 }
 
 pub fn is_in_temp_mode(mgr: &Manager, id: usize) -> Result<bool, ErrorMessage> {
@@ -620,10 +656,11 @@ pub fn handle_transaction(
     if transaction.amend == Some(true) {
         return Ok(wb.handle_action_amend(payloads_action, transaction.temp));
     }
+    let meta = transaction.meta.unwrap_or_default();
     Ok(if transaction.temp {
-        wb.handle_action_in_temp_status_with(payloads_action, transaction.meta.unwrap_or_default())
+        wb.handle_action_in_temp_status_with(payloads_action, meta)
     } else {
-        wb.handle_action(EditAction::Payloads(payloads_action))
+        wb.handle_action_with(payloads_action, meta)
     })
 }
 

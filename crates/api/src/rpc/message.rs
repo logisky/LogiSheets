@@ -88,6 +88,11 @@ pub enum Message {
     GetTempSteps,
     RollbackTempStatus(RollbackTempStatusParams),
     ViewTempStep(ViewTempStepParams),
+    GetHistory,
+    GetHistoryChanges(GetHistoryChangesParams),
+    ViewVersion(ViewVersionParams),
+    ResumeFrom(ResumeFromParams),
+    CommitTempStatusWith(CommitTempStatusWithParams),
     GetBlockDisplayWindow(GetBlockDisplayWindowParams),
     GetBlockRowId(GetBlockRowIdParams),
     GetBlockColId(GetBlockColIdParams),
@@ -566,6 +571,57 @@ pub struct ViewTempStepParams {
     pub step: Option<usize>,
 }
 
+/// What the steps `from..=to` changed together, judged against the state
+/// before `from`. Both are step ids from `getHistory`, in the same list — the
+/// main history's entries, the temp branch's `pending` steps, or one entry's
+/// `children` — with `from` first. To see one step's own changes, pass its id
+/// twice; to see everything up to a step, pass the first id of its list.
+#[derive(Debug, Clone, TS)]
+#[ts(
+    file_name = "rpc_get_history_changes_params.ts",
+    rename_all = "camelCase"
+)]
+pub struct GetHistoryChangesParams {
+    pub from: u32,
+    pub to: u32,
+}
+
+/// Show the workbook as it was right after step `step` (an id from
+/// `getHistory`; `0` is the state before the oldest entry), read-only. Any
+/// step can be shown: main or temp, undone, or inside a committed group.
+/// Omit `step` (or name the latest step) to return to the latest version.
+/// Every write is refused while an earlier version is on show; to edit from
+/// it, `resumeFrom` it. Returns whether the state on show changed.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_view_version_params.ts", rename_all = "camelCase")]
+pub struct ViewVersionParams {
+    pub step: Option<u32>,
+}
+
+/// Make the version after step `step` the latest and carry on editing from
+/// it. Everything after it is DISCARDED for good — later steps, what undo
+/// could redo, and the temp branch (unless `step` is one of its own steps,
+/// which keeps the branch up to it). There is one line of history; tell the
+/// user before calling this. A step inside a committed group is refused: the
+/// group is one undo step. Returns whether anything changed.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_resume_from_params.ts", rename_all = "camelCase")]
+pub struct ResumeFromParams {
+    pub step: u32,
+}
+
+/// `commitTempStatus`, naming the step the branch becomes in the history.
+/// Every field may be empty; the author then defaults to the steps' common
+/// author.
+#[derive(Debug, Clone, TS)]
+#[ts(
+    file_name = "rpc_commit_temp_status_with_params.ts",
+    rename_all = "camelCase"
+)]
+pub struct CommitTempStatusWithParams {
+    pub meta: crate::StepMeta,
+}
+
 /// Resolve a `BLOCKREF(refName, key, field)` triple to the cell it names,
 /// the same way the formula does at evaluation time. Errors on an unknown
 /// ref name, key or field.
@@ -1020,9 +1076,9 @@ pub struct Transaction {
     /// (discard). A non-temp transaction is REFUSED while a branch is open —
     /// it does not apply, and the branch is left alone.
     pub temp: bool,
-    /// Who made this step, its name and what it was for, for the temp-mode
-    /// review list. Ignored unless `temp`. Absent reads as an unnamed step by
-    /// the user.
+    /// Who made this step, its name and what it was for, for the history
+    /// and the temp-mode review list. Absent reads as an unnamed step by the
+    /// user.
     pub meta: Option<crate::StepMeta>,
     /// Join the most recent undo step instead of recording one (of the temp
     /// branch's history when `temp`); `undoable` is then ignored. Undo reverts
@@ -1294,6 +1350,18 @@ pub struct WorkbookMethods {
         fn(params: ViewTempStepParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
     // The live steps of the open temp branch, oldest first; empty without one.
     pub get_temp_steps: fn(book_id: Option<usize>) -> Result<Vec<TempStepInfo>, ErrorMessage>,
+    pub commit_temp_status_with:
+        fn(params: CommitTempStatusWithParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
+    // The whole history: main entries, then the temp branch's steps.
+    pub get_history: fn(book_id: Option<usize>) -> Result<crate::HistoryInfo, ErrorMessage>,
+    pub get_history_changes: fn(
+        params: GetHistoryChangesParams,
+        book_id: Option<usize>,
+    ) -> Result<TempStatusDiff, ErrorMessage>,
+    pub view_version:
+        fn(params: ViewVersionParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
+    pub resume_from:
+        fn(params: ResumeFromParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
 
     // Workbook operations
     pub load_workbook:

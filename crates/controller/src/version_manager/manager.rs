@@ -42,6 +42,13 @@ impl<S: Clone, D, const SIZE: usize> VersionManagerHelper<S, D, SIZE> {
         self.current_diffs = HashMap::new();
     }
 
+    /// Drop what could be redone: a write that is no undo step of its own
+    /// still replaces the future undo had kept.
+    pub fn clear_redo(&mut self) {
+        self.redo_stack.clear();
+        self.diff_redo_stack.clear();
+    }
+
     pub fn add_status(&mut self, current: S, sheet_diff: HashMap<SheetId, D>) {
         self.redo_stack.clear();
         self.diff_redo_stack.clear();

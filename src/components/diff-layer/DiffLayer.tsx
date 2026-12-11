@@ -78,7 +78,10 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     const headersCanvasRef = useRef<HTMLCanvasElement>(null)
     const [size, setSize] = useState({w: 0, h: 0})
 
-    const show = globalStore.isTempMode && globalStore.showTempChanges
+    // Marks while reviewing, and while an earlier version is on show.
+    const show =
+        (globalStore.isTempMode || globalStore.historyViewing !== null) &&
+        globalStore.showTempChanges
     const all = globalStore.tempChanges
     const allLines = globalStore.tempLineMarks
     const allBlocks = globalStore.tempBlocks

@@ -16,6 +16,7 @@ import UpIcon from '@mui/icons-material/KeyboardArrowUp'
 import DownIcon from '@mui/icons-material/KeyboardArrowDown'
 import EyeIcon from '@mui/icons-material/VisibilityOutlined'
 import EyeOffIcon from '@mui/icons-material/VisibilityOffOutlined'
+import HistoryIcon from '@mui/icons-material/History'
 import {globalStore} from '@/store'
 import styles from './temp-mode.module.scss'
 
@@ -41,12 +42,56 @@ export const TempModeBar = observer(function TempModeBar({
     onViewLatest,
 }: TempModeBarProps) {
     const {t} = useTranslation()
-    if (!globalStore.isTempMode) return null
+    const viewingId = globalStore.historyViewing
+    const latestBtn = (
+        <button
+            type="button"
+            className={`${styles.btn} ${styles.discard}`}
+            onClick={onViewLatest}
+            title={String(t('ui.tempMode.latestTip'))}
+            data-testid="temp-view-latest"
+        >
+            {t('ui.tempMode.latest')}
+        </button>
+    )
+    if (!globalStore.isTempMode) {
+        // An earlier version on show outside temp mode: say so, and offer
+        // the way back. Editing it asks first (see `ResumeDialog`).
+        if (viewingId === null) return null
+        return (
+            <div
+                className={`${styles.wrap} ${floating ? styles.floating : ''}`}
+                data-testid="history-view-bar"
+            >
+                <div className={`${styles.bar} ${styles.viewBar}`}>
+                    <HistoryIcon fontSize="small" className={styles.icon} />
+                    <span
+                        className={styles.label}
+                        title={String(t('ui.history.viewingTip'))}
+                    >
+                        {t('ui.history.viewingShort')}
+                    </span>
+                    <button
+                        type="button"
+                        className={`${styles.btn} ${styles.back}`}
+                        onClick={onViewLatest}
+                        title={String(t('ui.tempMode.latestTip'))}
+                        data-testid="temp-view-latest"
+                    >
+                        {t('ui.tempMode.latest')}
+                    </button>
+                </div>
+            </div>
+        )
+    }
     const steps = globalStore.tempSteps.length
     const changes = globalStore.tempPlaces.length
     const panelOpen = globalStore.tempReviewPanelOpen
     const marks = globalStore.showTempChanges
-    const viewed = globalStore.tempViewedStep
+    // A pending step's version: say which; an earlier one: say that.
+    const viewed =
+        globalStore.spanKey === 'pending' ? globalStore.tempViewedStep : null
+    const viewingEarlier = viewingId !== null && viewed === null
 
     return (
         <div
@@ -62,7 +107,15 @@ export const TempModeBar = observer(function TempModeBar({
                     title={String(t('ui.tempMode.body'))}
                 >
                     <b>{t('ui.tempMode.label')}</b>
-                    {viewed !== null ? (
+                    {viewingEarlier ? (
+                        <span
+                            className={styles.viewing}
+                            data-testid="temp-viewing"
+                        >
+                            {' · '}
+                            {t('ui.history.viewingShort')}
+                        </span>
+                    ) : viewed !== null ? (
                         // An earlier version on show: say so first, it is
                         // what the grid is showing.
                         <span
@@ -83,17 +136,7 @@ export const TempModeBar = observer(function TempModeBar({
                         ? ` · ${t('ui.tempMode.changed', {count: changes})}`
                         : null}
                 </span>
-                {viewed !== null && (
-                    <button
-                        type="button"
-                        className={`${styles.btn} ${styles.discard}`}
-                        onClick={onViewLatest}
-                        title={String(t('ui.tempMode.latestTip'))}
-                        data-testid="temp-view-latest"
-                    >
-                        {t('ui.tempMode.latest')}
-                    </button>
-                )}
+                {viewingId !== null && latestBtn}
                 {changes > 0 && (
                     <span className={styles.nav}>
                         <button
