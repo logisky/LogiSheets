@@ -484,6 +484,25 @@ fn test_lex_and_fmt_absolute_ref_in_formula() {
     assert_eq!(refs, vec![(4, 6), (8, 12)]);
 }
 
+/// A whole column has no rows and a whole row no columns: the grid
+/// highlights them across the view from these `None`s.
+#[test]
+fn test_lex_and_fmt_whole_column_and_row_refs() {
+    let refs = |s: &str| {
+        lex_and_fmt(s)
+            .map(|r| {
+                r.cell_refs
+                    .iter()
+                    .map(|c| (c.row1, c.col1, c.row2, c.col2))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(refs("SUM(E:E)"), vec![(None, Some(4), None, Some(4))]);
+    assert_eq!(refs("SUM($B:D)"), vec![(None, Some(1), None, Some(3))]);
+    assert_eq!(refs("SUM(3:5)"), vec![(Some(2), None, Some(4), None)]);
+}
+
 /// Row 0 is not a row: the reference still tokenizes, without a row index.
 #[test]
 fn test_lex_and_fmt_row_zero_does_not_panic() {

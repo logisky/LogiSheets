@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import type {Grid} from '$types/index'
 import {
+    getReferenceHighlightRects,
     hiddenLineBoundaries,
     xForColStart,
     xForColStartUnclamped,
@@ -129,5 +130,44 @@ describe('hiddenLineBoundaries', () => {
     it('is empty with no hidden lines', () => {
         expect(hiddenLineBoundaries(lines(0, 1, 2), 0, 0)).toEqual([])
         expect(hiddenLineBoundaries([], 0, 0)).toEqual([])
+    })
+})
+
+describe('getReferenceHighlightRects', () => {
+    // Window: rows 10..14, columns 5..8 (F..I), 20px x 100px each.
+    const view = {rows: [10, 14], cols: [5, 8]}
+    const rects = (refs: object[]) =>
+        getReferenceHighlightRects(refs, grid(), 'Sheet1')
+    const height = (view.rows[1] - view.rows[0] + 1) * 20
+    const width = (view.cols[1] - view.cols[0] + 1) * 100
+
+    it('runs a whole column down the view', () => {
+        // E:E is left of the window; G:G (col 6) is in it.
+        expect(rects([{col1: 4, col2: 4}])).toEqual([])
+        const [r] = rects([{col1: 6, col2: 6}])
+        expect(r.width).toBe(100)
+        expect(r.height).toBe(height)
+    })
+
+    it('runs a whole row across the view', () => {
+        const [r] = rects([{row1: 11, row2: 12}])
+        expect(r.height).toBe(40)
+        expect(r.width).toBe(width)
+    })
+
+    it('draws nothing for a ref wholly out of view, but keeps its colour', () => {
+        // A1 is above and left of the window: no rect, rather than one on
+        // the edge cell it would be clamped to. G12 is still the second ref.
+        const out = rects([
+            {row1: 0, col1: 0},
+            {row1: 11, col1: 6},
+        ])
+        expect(out).toHaveLength(1)
+        expect(out[0].colorIndex).toBe(1)
+    })
+
+    it('cuts a range partly in view to the window', () => {
+        const [r] = rects([{row1: 0, col1: 6, row2: 11, col2: 6}])
+        expect(r.height).toBe(40)
     })
 })
