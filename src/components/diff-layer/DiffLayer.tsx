@@ -57,6 +57,7 @@ import {
     SeamTags,
     SettingsTags,
     tagTargets,
+    HiddenTags,
 } from './tags'
 import {useHoverCard} from './hover'
 import {ChangeCard} from './cards'
@@ -149,8 +150,8 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     }, [grid, changes, lines, blocks, props, focus, size, hostWin])
 
     const tags = useMemo(
-        () => tagTargets(lines, blocks, settings),
-        [lines, blocks, settings]
+        () => tagTargets(lines, blocks, settings, props),
+        [lines, blocks, settings, props]
     )
     const card = useHoverCard(
         rootRef,
@@ -198,6 +199,14 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
             </div>
             {grid && (
                 <SeamTags grid={grid} lines={lines} focus={focus} host={size} />
+            )}
+            {grid && (
+                <HiddenTags
+                    grid={grid}
+                    changes={props}
+                    focus={focus}
+                    host={size}
+                />
             )}
             {grid && <BlockTags grid={grid} blocks={blocks} focus={focus} />}
             {grid && (

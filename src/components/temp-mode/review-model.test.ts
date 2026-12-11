@@ -16,7 +16,10 @@ import {
     placeInView,
     stepOutOfView,
     stepWhere,
+    placeOfProp,
 } from './review-model'
+import type {TFunction} from 'i18next'
+import {propAddr, propSummary} from './prop-text'
 
 /** Writes by `steps`, step k leaving the number 10 + k. */
 function writes(...steps: number[]): TempCellChange['writes'] {
@@ -389,5 +392,105 @@ describe('stepWhere', () => {
             place: {sheetIdx: 0, row: 4, col: 1},
             prop: merge,
         })
+    })
+})
+
+describe('hidden and shown lines', () => {
+    const vis = (more: Partial<TempPropChange>) =>
+        ({
+            kind: 'rowsHidden',
+            sheetIdx: 0,
+            steps: [0],
+            row: 0,
+            col: 0,
+            rowCount: 0,
+            colCount: 0,
+            fromFields: [],
+            toFields: [],
+            ...more,
+        }) as TempPropChange
+
+    it('visits a hidden run at the line after it, a shown one where it is', () => {
+        expect(placeOfProp(vis({row: 2, rowCount: 3}))).toEqual({
+            sheetIdx: 0,
+            row: 5,
+            col: 0,
+        })
+        expect(
+            placeOfProp(vis({kind: 'colsHidden', col: 1, colCount: 2}))
+        ).toEqual({sheetIdx: 0, row: 0, col: 3})
+        expect(
+            placeOfProp(vis({kind: 'rowsShown', row: 7, rowCount: 1}))
+        ).toEqual({sheetIdx: 0, row: 7, col: 0})
+    })
+
+    it('names a run the way the headers do', () => {
+        expect(propAddr(vis({row: 2, rowCount: 3}))).toBe('3:5')
+        expect(propAddr(vis({row: 2, rowCount: 1}))).toBe('3')
+        expect(propAddr(vis({kind: 'colsShown', col: 1, colCount: 3}))).toBe(
+            'B:D'
+        )
+    })
+})
+
+describe('defined names', () => {
+    // The key and its values, so the test reads without a locale.
+    const t = ((k: string, o?: Record<string, unknown>) =>
+        o ? `${k}(${Object.values(o).join(',')})` : k) as unknown as TFunction
+    const name = (more: Partial<TempPropChange>) =>
+        ({
+            kind: 'nameChanged',
+            sheetIdx: 0,
+            steps: [0],
+            row: 1,
+            col: 1,
+            rowCount: 1,
+            colCount: 1,
+            fromFields: [],
+            toFields: [],
+            ...more,
+        }) as TempPropChange
+
+    it('says what changed: the spelling, the definition, or both', () => {
+        const both = name({
+            fromText: 'Sales',
+            toText: 'Revenue',
+            fromFormula: 'Sheet1!B2:B9',
+            toFormula: 'Sheet1!B2:B20',
+        })
+        expect(propAddr(both)).toBe('Revenue')
+        expect(propSummary(both, t)).toBe(
+            'ui.tempMode.prop.nameRenamed(Sales) · Sheet1!B2:B9 → Sheet1!B2:B20'
+        )
+        const moved = name({
+            fromText: 'Sales',
+            toText: 'Sales',
+            fromFormula: 'Sheet1!B2:B9',
+            toFormula: 'Sheet1!B2:B20',
+        })
+        expect(propSummary(moved, t)).toBe('Sheet1!B2:B9 → Sheet1!B2:B20')
+    })
+
+    it('names a deleted one by what it was', () => {
+        const gone = name({
+            kind: 'nameDeleted',
+            fromText: 'Old',
+            fromFormula: 'Sheet1!C1',
+        })
+        expect(propAddr(gone)).toBe('Old')
+        expect(propSummary(gone, t)).toBe(
+            'ui.tempMode.prop.nameDeletedWas(Sheet1!C1)'
+        )
+    })
+
+    it('lists a name with no place first, unclickable', () => {
+        const constant = name({
+            kind: 'nameCreated',
+            sheetIdx: undefined,
+            toText: 'TaxRate',
+            toFormula: '0.08',
+        })
+        const {items} = stepWhere([], 0, 4, [constant])
+        expect(items.map((i) => i.kind)).toEqual(['gone'])
     })
 })

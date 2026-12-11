@@ -83,6 +83,12 @@
     transform: translateX(-50%);
 }
 
+// Hidden, not gone: amber like the other "still here, changed" marks.
+.seam-tag-hidden {
+    border-color: #f1d49a;
+    color: #8a5a00;
+}
+
 // The app's soft card: rounded, hairline border, soft shadow.
 .diff-card {
     position: absolute;

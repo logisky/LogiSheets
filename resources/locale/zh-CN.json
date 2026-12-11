@@ -1964,7 +1964,11 @@
                 "sizes_one": "{{count}} 处行高列宽",
                 "sizes_other": "{{count}} 处行高列宽",
                 "blockSettings_one": "{{count}} 个块的设置",
-                "blockSettings_other": "{{count}} 个块的设置"
+                "blockSettings_other": "{{count}} 个块的设置",
+                "visibility_one": "{{count}} 处行列显隐",
+                "visibility_other": "{{count}} 处行列显隐",
+                "names_one": "{{count}} 个名称",
+                "names_other": "{{count}} 个名称"
             },
             "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
             "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
@@ -2065,7 +2069,10 @@
                 "more_one": "还有 {{count}} 处",
                 "more_other": "还有 {{count}} 处",
                 "cells_one": "写了 {{count}} 格",
-                "cells_other": "写了 {{count}} 格"
+                "cells_other": "写了 {{count}} 格",
+                "moreTip_one": "再显示 {{count}} 项",
+                "moreTip_other": "再显示 {{count}} 项",
+                "less": "收起"
             },
             "prop": {
                 "sheetCreated": "新建工作表",
@@ -2117,7 +2124,23 @@
                     "blockDescription": "说明",
                     "blockPermissions": "权限",
                     "sep": "、"
-                }
+                },
+                "rowsHidden": "隐藏了行",
+                "rowsShown": "重新显示行",
+                "colsHidden": "隐藏了列",
+                "colsShown": "重新显示列",
+                "hiddenTag": {
+                    "rowsHidden_one": "隐藏了 {{count}} 行",
+                    "rowsHidden_other": "隐藏了 {{count}} 行",
+                    "colsHidden_one": "隐藏了 {{count}} 列",
+                    "colsHidden_other": "隐藏了 {{count}} 列"
+                },
+                "nameCreated": "新名称",
+                "nameDeleted": "删除了名称",
+                "nameChanged": "名称有改动",
+                "nameRenamed": "由 {{from}} 改名",
+                "nameCreatedAs": "新名称：{{formula}}",
+                "nameDeletedWas": "删除了名称（原为 {{formula}}）"
             },
             "leave": {
                 "title": "有未审阅的改动，仍要离开吗？",

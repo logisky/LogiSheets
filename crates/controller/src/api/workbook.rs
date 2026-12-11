@@ -25,7 +25,7 @@ use crate::{
     errors::{Error, Result},
 };
 use logisheets_base::{
-    BlockCellId, BlockId, CellId, ColId, FuncId, NormalCellId, RowId, SheetId, TextId,
+    BlockCellId, BlockId, CellId, ColId, FuncId, NameId, NormalCellId, RowId, SheetId, TextId,
     async_func::{AsyncCalcResult, Task},
     errors::BasicError,
 };
@@ -523,7 +523,7 @@ impl Workbook {
                     .map(|(sheet_id, _)| sheet_id)
                     .copied()
                     .chain(step.blocks.iter().map(|e| e.sheet_id))
-                    .chain(step.props.iter().map(|k| k.sheet_id()))
+                    .chain(step.props.iter().filter_map(|k| k.sheet_id()))
                     .filter_map(|sheet_id| sheets.get_sheet_idx(&sheet_id))
                     .collect::<std::collections::BTreeSet<_>>()
                     .into_iter()
@@ -573,6 +573,10 @@ impl Workbook {
                     sizes_changed: props(|k| {
                         matches!(k, PropKey::RowHeight(..) | PropKey::ColWidth(..)).then_some(*k)
                     }),
+                    visibility_changed: props(|k| {
+                        matches!(k, PropKey::RowHidden(..) | PropKey::ColHidden(..)).then_some(*k)
+                    }),
+                    names_changed: props(|k| matches!(k, PropKey::Name(_)).then_some(*k)),
                     block_settings_changed: props(|k| match k {
                         PropKey::BlockFields(s, b)
                         | PropKey::BlockDescription(s, b)
@@ -1725,8 +1729,17 @@ fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
     }
     let fork = &temp.fork_status;
     let mut out = vec![];
+    // Lines hidden or shown, one at a time here, joined into runs below.
+    let mut lines: Vec<HiddenLine> = vec![];
     for key in order {
-        let sheet_id = key.sheet_id();
+        if let PropKey::Name(id) = key {
+            let steps = steps_of.remove(&key).unwrap_or_default();
+            out.extend(name_change(fork, now, id, steps));
+            continue;
+        }
+        let Some(sheet_id) = key.sheet_id() else {
+            continue;
+        };
         let sheet_idx = now.sheet_info_manager.get_sheet_idx(&sheet_id);
         let base = TempPropChange {
             sheet_idx,
@@ -1836,6 +1849,44 @@ fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
                     ..base
                 }
             }
+            // Handled above, before a sheet is looked for.
+            PropKey::Name(_) => continue,
+            PropKey::RowHidden(_, row_id) => {
+                let hidden = sp::row_hidden(now, sheet_id, row_id);
+                let (Some(sheet_idx), Ok(row)) =
+                    (sheet_idx, now.navigator.fetch_row_idx(&sheet_id, &row_id))
+                else {
+                    continue;
+                };
+                if sp::row_hidden(fork, sheet_id, row_id) != hidden {
+                    lines.push(HiddenLine {
+                        sheet_idx,
+                        is_row: true,
+                        hidden,
+                        idx: row,
+                        steps: base.steps,
+                    });
+                }
+                continue;
+            }
+            PropKey::ColHidden(_, col_id) => {
+                let hidden = sp::col_hidden(now, sheet_id, col_id);
+                let (Some(sheet_idx), Ok(col)) =
+                    (sheet_idx, now.navigator.fetch_col_idx(&sheet_id, &col_id))
+                else {
+                    continue;
+                };
+                if sp::col_hidden(fork, sheet_id, col_id) != hidden {
+                    lines.push(HiddenLine {
+                        sheet_idx,
+                        is_row: false,
+                        hidden,
+                        idx: col,
+                        steps: base.steps,
+                    });
+                }
+                continue;
+            }
             PropKey::BlockFields(_, block_id) => {
                 let from = sp::block_fields(fork, sheet_id, block_id);
                 let to = sp::block_fields(now, sheet_id, block_id);
@@ -1884,6 +1935,109 @@ fn temp_prop_changes(temp: &TempStatus, now: &Status) -> Vec<TempPropChange> {
             }
         };
         out.push(change);
+    }
+    out.extend(hidden_runs(lines));
+    out
+}
+
+/// A defined name in the fork against now; `None` when it reads the same.
+/// Placed where it points now, or where it pointed if it is gone.
+fn name_change(
+    fork: &Status,
+    now: &Status,
+    id: NameId,
+    steps: Vec<usize>,
+) -> Option<TempPropChange> {
+    use crate::controller::step_props as sp;
+    let from = sp::name_def(fork, id);
+    let to = sp::name_def(now, id);
+    let kind = match (&from, &to) {
+        (None, Some(_)) => TempPropKind::NameCreated,
+        (Some(_), None) => TempPropKind::NameDeleted,
+        (Some(a), Some(b)) if a != b => TempPropKind::NameChanged,
+        _ => return None,
+    };
+    let place = match &to {
+        Some(_) => sp::name_place(now, id),
+        None => sp::name_place(fork, id),
+    }
+    .and_then(|(sheet, row, col)| Some((now.sheet_info_manager.get_sheet_idx(&sheet)?, row, col)));
+    let (from_text, from_formula) = from.unzip();
+    let (to_text, to_formula) = to.unzip();
+    let (sheet_idx, row, col) = match place {
+        Some((s, r, c)) => (Some(s), r, c),
+        None => (None, 0, 0),
+    };
+    Some(TempPropChange {
+        kind,
+        sheet_idx,
+        steps,
+        row,
+        col,
+        row_count: 1,
+        col_count: 1,
+        from_text,
+        to_text,
+        from_formula,
+        to_formula,
+        ..Default::default()
+    })
+}
+
+/// One row or column whose visibility the branch changed.
+struct HiddenLine {
+    sheet_idx: usize,
+    is_row: bool,
+    hidden: bool,
+    idx: usize,
+    steps: Vec<usize>,
+}
+
+/// Adjacent lines hidden (or shown) on the same sheet, as one change each:
+/// "rows 3–5 hidden" reads as one thing, the way it was done. A run's steps
+/// are every step that touched any of its lines.
+fn hidden_runs(mut lines: Vec<HiddenLine>) -> Vec<TempPropChange> {
+    // By place: a line is here once, so neighbours in this order are
+    // neighbours on the sheet.
+    lines.sort_by_key(|l| (l.sheet_idx, l.is_row, l.idx));
+    let mut out: Vec<TempPropChange> = vec![];
+    let mut last: Option<(usize, bool, bool, usize)> = None;
+    for l in lines {
+        let joins = last.is_some_and(|(s, r, h, end)| {
+            s == l.sheet_idx && r == l.is_row && h == l.hidden && end + 1 == l.idx
+        });
+        last = Some((l.sheet_idx, l.is_row, l.hidden, l.idx));
+        if joins {
+            let run = out.last_mut().expect("a run to join");
+            if l.is_row {
+                run.row_count += 1;
+            } else {
+                run.col_count += 1;
+            }
+            for s in l.steps {
+                if !run.steps.contains(&s) {
+                    run.steps.push(s);
+                }
+            }
+            run.steps.sort_unstable();
+            continue;
+        }
+        let kind = match (l.is_row, l.hidden) {
+            (true, true) => TempPropKind::RowsHidden,
+            (true, false) => TempPropKind::RowsShown,
+            (false, true) => TempPropKind::ColsHidden,
+            (false, false) => TempPropKind::ColsShown,
+        };
+        out.push(TempPropChange {
+            kind,
+            sheet_idx: Some(l.sheet_idx),
+            steps: l.steps,
+            row: if l.is_row { l.idx } else { 0 },
+            col: if l.is_row { 0 } else { l.idx },
+            row_count: if l.is_row { 1 } else { 0 },
+            col_count: if l.is_row { 0 } else { 1 },
+            ..Default::default()
+        });
     }
     out
 }
@@ -3086,6 +3240,143 @@ mod temp_change_tests {
         );
         // The cells went with the block; they are not listed one by one.
         assert!(d.cells.is_empty());
+    }
+
+    #[test]
+    fn defined_names_created_changed_and_deleted_are_changes() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::{DefineName, RemoveName, RenameName};
+        let define = |name: &str, formula: &str| {
+            EditPayload::DefineName(DefineName {
+                name: name.into(),
+                formula: formula.into(),
+                sheet_idx: 0,
+            })
+        };
+        let mut wb = Workbook::default();
+        committed(
+            &mut wb,
+            vec![
+                define("Sales", "B2:B9"),
+                define("Old", "C1"),
+                define("Keep", "D1"),
+            ],
+        );
+        // Renamed in one step and pointed elsewhere in the next: one change.
+        step(
+            &mut wb,
+            vec![EditPayload::RenameName(RenameName {
+                old_name: "Sales".into(),
+                new_name: "Revenue".into(),
+            })],
+        );
+        step(&mut wb, vec![define("Revenue", "B2:B20")]);
+        step(
+            &mut wb,
+            vec![EditPayload::RemoveName(RemoveName { name: "Old".into() })],
+        );
+        // A constant: a change with no place.
+        step(&mut wb, vec![define("TaxRate", "0.08")]);
+        // Defined and deleted inside the branch: nothing.
+        step(&mut wb, vec![define("Tmp", "E1")]);
+        step(
+            &mut wb,
+            vec![EditPayload::RemoveName(RemoveName { name: "Tmp".into() })],
+        );
+        // Redefined to what it was: nothing.
+        step(&mut wb, vec![define("Keep", "E5"), define("Keep", "D1")]);
+
+        let got: Vec<_> = props(&wb)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.kind,
+                    p.sheet_idx.map(|s| (s, p.row, p.col)),
+                    p.from_text,
+                    p.to_text,
+                    p.from_formula,
+                    p.to_formula,
+                    p.steps,
+                )
+            })
+            .collect();
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(
+            got,
+            vec![
+                (
+                    K::NameChanged,
+                    Some((0, 1, 1)),
+                    s("Sales"),
+                    s("Revenue"),
+                    s("Sheet1!B2:B9"),
+                    s("Sheet1!B2:B20"),
+                    vec![0, 1],
+                ),
+                // Placed where it pointed: it points nowhere now.
+                (
+                    K::NameDeleted,
+                    Some((0, 0, 2)),
+                    s("Old"),
+                    None,
+                    s("Sheet1!C1"),
+                    None,
+                    vec![2],
+                ),
+                // A constant has no place.
+                (
+                    K::NameCreated,
+                    None,
+                    None,
+                    s("TaxRate"),
+                    None,
+                    s("0.08"),
+                    vec![3]
+                ),
+            ]
+        );
+        assert_eq!(wb.get_temp_steps()[1].names_changed, 1);
+    }
+
+    #[test]
+    fn hidden_and_shown_lines_are_changes_in_runs() {
+        use crate::controller::display::TempPropKind as K;
+        use crate::edit_action::SetVisible;
+        let vis = |is_row, start, visible| {
+            EditPayload::SetVisible(SetVisible {
+                is_row,
+                sheet_idx: 0,
+                start,
+                visible,
+            })
+        };
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![vis(false, 6, false)]);
+        // Rows 3 and 4 in one step, 5 in the next: one run, both steps.
+        step(&mut wb, vec![vis(true, 2, false), vis(true, 3, false)]);
+        step(&mut wb, vec![vis(true, 4, false), vis(false, 6, true)]);
+        // Hidden and shown again in the branch: nothing to review.
+        step(&mut wb, vec![vis(true, 9, false)]);
+        step(&mut wb, vec![vis(true, 9, true)]);
+        // A gap splits runs.
+        step(&mut wb, vec![vis(false, 1, false), vis(false, 3, false)]);
+
+        let got: Vec<_> = props(&wb)
+            .into_iter()
+            .map(|p| (p.kind, (p.row, p.col, p.row_count, p.col_count), p.steps))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (K::ColsHidden, (0, 1, 0, 1), vec![4]),
+                (K::ColsHidden, (0, 3, 0, 1), vec![4]),
+                (K::ColsShown, (0, 6, 0, 1), vec![1]),
+                (K::RowsHidden, (2, 0, 3, 0), vec![0, 1]),
+            ]
+        );
+        let steps = wb.get_temp_steps();
+        assert_eq!(steps[0].visibility_changed, 2);
+        assert_eq!(steps[1].visibility_changed, 2);
     }
 
     fn props(wb: &Workbook) -> Vec<crate::controller::display::TempPropChange> {

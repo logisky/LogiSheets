@@ -25,6 +25,7 @@ import {
     visible,
     type Rect,
     type Sides,
+    visibilityLine,
 } from './geometry'
 import {valueToString} from './types'
 
@@ -111,6 +112,65 @@ export function paintLines(
         // 2px, centred on the boundary between the lines either side.
         if (l.isRow) ctx.fillRect(r.x, Math.round(r.y) - 1, r.w, 2)
         else ctx.fillRect(Math.round(r.x) - 1, r.y, 2, r.h)
+    }
+    ctx.globalAlpha = 1
+}
+
+/**
+ * Rows and columns hidden: an amber dashed seam across the layer where they
+ * went, on the cells canvas. A deleted run's seam is solid red; these are
+ * still there, only out of sight.
+ */
+export function paintHidden(
+    ctx: CanvasRenderingContext2D,
+    grid: Grid,
+    props: readonly TempPropChange[],
+    focus: number | null,
+    host: {w: number; h: number}
+) {
+    ctx.strokeStyle = EDGE
+    ctx.lineWidth = 2
+    ctx.setLineDash([6, 3])
+    for (const p of props) {
+        if (p.kind !== 'rowsHidden' && p.kind !== 'colsHidden') continue
+        const l = visibilityLine(p)
+        const r = lineRect(grid, l, host)
+        if (!r) continue
+        ctx.globalAlpha = focus === null || p.steps.includes(focus) ? 1 : FADED
+        ctx.beginPath()
+        if (l.isRow) {
+            const y = Math.round(r.y)
+            ctx.moveTo(r.x, y)
+            ctx.lineTo(r.x + r.w, y)
+        } else {
+            const x = Math.round(r.x)
+            ctx.moveTo(x, r.y)
+            ctx.lineTo(x, r.y + r.h)
+        }
+        ctx.stroke()
+    }
+    ctx.setLineDash([])
+    ctx.globalAlpha = 1
+}
+
+/**
+ * Rows and columns shown again: their header cells filled, as inserted
+ * lines' are, on the headers canvas.
+ */
+export function paintShown(
+    ctx: CanvasRenderingContext2D,
+    grid: Grid,
+    props: readonly TempPropChange[],
+    focus: number | null,
+    host: {w: number; h: number}
+) {
+    ctx.fillStyle = HEADER_FILL
+    for (const p of props) {
+        if (p.kind !== 'rowsShown' && p.kind !== 'colsShown') continue
+        const r = lineRect(grid, visibilityLine(p), host)
+        if (!r) continue
+        ctx.globalAlpha = focus === null || p.steps.includes(focus) ? 1 : FADED
+        ctx.fillRect(r.x, r.y, r.w, r.h)
     }
     ctx.globalAlpha = 1
 }
@@ -312,6 +372,7 @@ export function paintAll(
     paintMerges(cells, grid, marks.props, focus)
     paint(cells, grid, inView, focus)
     paintLines(cells, grid, marks.lines, focus, size)
+    paintHidden(cells, grid, marks.props, focus, size)
     cells.restore()
     headers.save()
     headers.beginPath()
@@ -320,5 +381,6 @@ export function paintAll(
     headers.clip()
     paintLines(headers, grid, marks.lines, focus, size)
     paintSizes(headers, grid, marks.props, focus, size)
+    paintShown(headers, grid, marks.props, focus, size)
     headers.restore()
 }

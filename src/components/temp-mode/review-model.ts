@@ -115,10 +115,16 @@ export type ReviewPlace = CellPlace &
 /**
  * Where a sheet, merge, size or block-setting change is visited: a sheet at
  * its first cell, a row's height at its first cell, a column's width at its
- * top, a merge or block at its top-left. A deleted sheet has no place.
+ * top, a merge or block at its top-left. Hidden lines cannot be stood on, so
+ * a hidden run is visited at the line after it, where its seam is. A deleted
+ * sheet has no place.
  */
 export function placeOfProp(p: TempPropChange): CellPlace | null {
     if (p.sheetIdx === undefined || p.sheetIdx === null) return null
+    if (p.kind === 'rowsHidden')
+        return {sheetIdx: p.sheetIdx, row: p.row + p.rowCount, col: 0}
+    if (p.kind === 'colsHidden')
+        return {sheetIdx: p.sheetIdx, row: 0, col: p.col + p.colCount}
     return {sheetIdx: p.sheetIdx, row: p.row, col: p.col}
 }
 
@@ -334,7 +340,8 @@ export function stepWhere(
 ): {items: WhereItem[]; more: number} {
     const written: ReviewPlace[] = []
     const items: WhereItem[] = []
-    // Deleted sheets lead: they have no place to sort by.
+    // Changes with no place lead — a deleted sheet, a name that is a
+    // constant: there is nothing to sort them by.
     const lead: WhereItem[] = gone
         .filter((p) => p.steps.includes(step))
         .map((prop) => ({kind: 'gone', prop}))

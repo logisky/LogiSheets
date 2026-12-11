@@ -1,6 +1,7 @@
 //! What a temp step changed besides cell content and line/block shape: the
-//! sheets themselves, merges, row heights and column widths, and a block's
-//! fields, description and permissions.
+//! sheets themselves, merges, row heights and column widths, hidden rows and
+//! columns, a block's fields, description and permissions, and the
+//! workbook's defined names.
 //!
 //! A step records only WHICH of these it touched ([`PropKey`]), from its own
 //! payloads as they run. What each was before and after is read from the
@@ -8,7 +9,13 @@
 //! `status_after`), so the record stays tiny and reading costs the keys, not
 //! the sheet.
 
-use logisheets_base::{BlockId, CellId, ColId, NormalCellId, RowId, SheetId};
+use logisheets_base::{
+    BlockId, CellId, ColId, NameId, NormalCellId, NormalRange, Range, RowId, SheetId,
+};
+use logisheets_parser::ast::{CellReference, PureNode};
+use logisheets_parser::unparse;
+
+use crate::connectors::NameFetcher;
 
 use crate::block_manager::schema_manager::schema::Schema;
 use crate::controller::display::TempFieldFacets;
@@ -23,22 +30,31 @@ pub enum PropKey {
     Merge(SheetId, NormalCellId),
     RowHeight(SheetId, RowId),
     ColWidth(SheetId, ColId),
+    /// Hidden or shown.
+    RowHidden(SheetId, RowId),
+    ColHidden(SheetId, ColId),
     BlockFields(SheetId, BlockId),
     BlockDescription(SheetId, BlockId),
     BlockPermissions(SheetId, BlockId),
+    /// A defined name, by the id formulas hold: stable across a rename.
+    Name(NameId),
 }
 
 impl PropKey {
-    pub fn sheet_id(&self) -> SheetId {
-        match self {
+    /// The sheet it is on; `None` for a workbook's own (a defined name).
+    pub fn sheet_id(&self) -> Option<SheetId> {
+        Some(match self {
             PropKey::Sheet(s)
             | PropKey::Merge(s, _)
             | PropKey::RowHeight(s, _)
             | PropKey::ColWidth(s, _)
+            | PropKey::RowHidden(s, _)
+            | PropKey::ColHidden(s, _)
             | PropKey::BlockFields(s, _)
             | PropKey::BlockDescription(s, _)
             | PropKey::BlockPermissions(s, _) => *s,
-        }
+            PropKey::Name(_) => return None,
+        })
     }
 }
 
@@ -77,6 +93,19 @@ pub fn touched_before(status: &Status, payload: &EditPayload) -> Vec<PropKey> {
                 .ok()
                 .map(|c| PropKey::ColWidth(s, c))
         }),
+        EditPayload::SetVisible(p) => sheet(p.sheet_idx).and_then(|s| {
+            if p.is_row {
+                nav.fetch_row_id(&s, p.start)
+                    .ok()
+                    .map(|r| PropKey::RowHidden(s, r))
+            } else {
+                nav.fetch_col_id(&s, p.start)
+                    .ok()
+                    .map(|c| PropKey::ColHidden(s, c))
+            }
+        }),
+        EditPayload::RenameName(p) => name_id(status, &p.old_name).map(PropKey::Name),
+        EditPayload::RemoveName(p) => name_id(status, &p.name).map(PropKey::Name),
         EditPayload::BindFormSchema(p) => {
             sheet(p.sheet_idx).map(|s| PropKey::BlockFields(s, p.block_id))
         }
@@ -97,9 +126,14 @@ pub fn touched_before(status: &Status, payload: &EditPayload) -> Vec<PropKey> {
     key.into_iter().collect()
 }
 
-/// The keys only known once `payload` has run: the id of a created sheet.
+/// The keys only known once `payload` has run: the id of a created sheet,
+/// or of a name defined for the first time.
 pub fn touched_after(status: &Status, payload: &EditPayload) -> Vec<PropKey> {
     match payload {
+        EditPayload::DefineName(p) => name_id(status, &p.name)
+            .map(PropKey::Name)
+            .into_iter()
+            .collect(),
         EditPayload::CreateSheet(p) => status
             .sheet_info_manager
             .get_sheet_id(p.idx)
@@ -137,6 +171,20 @@ pub fn col_width(status: &Status, sheet_id: SheetId, col: ColId) -> Option<f64> 
         .container
         .get_col_info(sheet_id, col)
         .and_then(|i| i.width)
+}
+
+pub fn row_hidden(status: &Status, sheet_id: SheetId, row: RowId) -> bool {
+    status
+        .container
+        .get_row_info(sheet_id, row)
+        .is_some_and(|i| i.hidden)
+}
+
+pub fn col_hidden(status: &Status, sheet_id: SheetId, col: ColId) -> bool {
+    status
+        .container
+        .get_col_info(sheet_id, col)
+        .is_some_and(|i| i.hidden)
 }
 
 pub fn block_description(status: &Status, sheet_id: SheetId, block_id: BlockId) -> Option<String> {
@@ -215,4 +263,58 @@ pub fn cell_place(
         .navigator
         .fetch_cell_idx(&sheet_id, &CellId::NormalCell(*cell))
         .ok()
+}
+
+/// Local names only: the book id a workbook's own names are under.
+const LOCAL_BOOK: logisheets_base::ExtBookId = 0;
+
+fn name_id(status: &Status, name: &str) -> Option<NameId> {
+    status.name_id_manager.find_id(LOCAL_BOOK, name.trim())
+}
+
+/// A defined name as it stands in `status`: its spelling and definition
+/// (`Sheet1!$B$2:$B$9`, every reference sheet-qualified). `None` when it is
+/// not defined there.
+pub fn name_def(status: &Status, id: NameId) -> Option<(String, String)> {
+    let ast = status.formula_manager.names.get(&id)?;
+    let (_, name) = status.name_id_manager.get_string(&id)?;
+    let mut fetcher = NameFetcher {
+        func_manager: &status.func_id_manager,
+        sheet_id_manager: &status.sheet_id_manager,
+        external_links_manager: &status.external_links_manager,
+        text_id_manager: &status.text_id_manager,
+        name_id_manager: &status.name_id_manager,
+        navigator: &status.navigator,
+        range_manager: &status.range_manager,
+        cube_manager: &status.cube_manager,
+        ext_ref_manager: &status.ext_ref_manager,
+        block_schema_manager: &status.block_schema_manager,
+    };
+    // No sheet is `SheetId::MAX`, so every reference gets a prefix.
+    let formula =
+        unparse::unparse(ast, &mut fetcher, SheetId::MAX).unwrap_or_else(|_| String::from("#REF!"));
+    Some((name, formula))
+}
+
+/// Where a name that is one plain reference points, in `status`: its sheet
+/// and first cell. A constant, a formula, or a reference to a block cell has
+/// no single place.
+pub fn name_place(status: &Status, id: NameId) -> Option<(SheetId, usize, usize)> {
+    let ast = status.formula_manager.names.get(&id)?;
+    let PureNode::Reference(CellReference::Mut(r)) = &ast.pure else {
+        return None;
+    };
+    let range = status.range_manager.get_range(&r.sheet_id, &r.range_id)?;
+    let Range::Normal(normal) = range else {
+        return None;
+    };
+    let nav = &status.navigator;
+    let (row, col) = match normal {
+        NormalRange::Single(c) | NormalRange::AddrRange(c, _) => {
+            cell_place(status, r.sheet_id, &c)?
+        }
+        NormalRange::RowRange(row, _) => (nav.fetch_row_idx(&r.sheet_id, &row).ok()?, 0),
+        NormalRange::ColRange(col, _) => (0, nav.fetch_col_idx(&r.sheet_id, &col).ok()?),
+    };
+    Some((r.sheet_id, row, col))
 }

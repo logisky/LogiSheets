@@ -386,9 +386,25 @@ $ink: #92620a;
 }
 
 .whereMore {
+    display: flex;
+    gap: 10px;
     padding-left: 0;
     color: #98a2b3;
     font-size: 11px;
+}
+
+.whereMoreButton {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+        color: #475467;
+        text-decoration: underline;
+    }
 }
 
 // "↗ Jump to" after a step whose changes are all out of view.

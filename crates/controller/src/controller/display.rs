@@ -940,6 +940,9 @@ pub struct TempPropChange {
     pub to_policy: Option<crate::edit_action::ModifyPolicy>,
     pub from_permissions: Option<crate::edit_action::BlockPermissions>,
     pub to_permissions: Option<crate::edit_action::BlockPermissions>,
+    /// A defined name's definition before and after (see `NameChanged`).
+    pub from_formula: Option<String>,
+    pub to_formula: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, TS)]
@@ -953,9 +956,22 @@ pub enum TempPropKind {
     Unmerged,
     RowHeight,
     ColWidth,
+    /// A run of rows (`row`, `row_count`) hidden, or shown again.
+    RowsHidden,
+    RowsShown,
+    /// A run of columns (`col`, `col_count`) hidden, or shown again.
+    ColsHidden,
+    ColsShown,
     BlockFields,
     BlockDescription,
     BlockPermissions,
+    /// A defined name. `from_text`/`to_text` are its spelling, and
+    /// `from_formula`/`to_formula` what it refers to; `sheet_idx`, `row`,
+    /// `col` are where it points when that is one plain reference.
+    NameCreated,
+    NameDeleted,
+    /// Renamed, redefined, or both.
+    NameChanged,
 }
 
 /// One field of a block as a reviewer compares it.
@@ -1016,6 +1032,10 @@ pub struct TempStepInfo {
     pub merges_changed: usize,
     /// Row heights and column widths it set.
     pub sizes_changed: usize,
+    /// Rows and columns it hid or showed.
+    pub visibility_changed: usize,
+    /// Defined names it created, changed or deleted.
+    pub names_changed: usize,
     /// Blocks whose fields, description or permissions it changed.
     pub block_settings_changed: usize,
     /// Tab positions of the sheets this step changed cells on, ascending.

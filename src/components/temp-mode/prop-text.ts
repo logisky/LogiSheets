@@ -28,6 +28,35 @@ export function isBlockProp(p: TempPropChange): boolean {
     )
 }
 
+/** A defined name created, changed or deleted. */
+export function isNameProp(p: TempPropChange): boolean {
+    return (
+        p.kind === 'nameCreated' ||
+        p.kind === 'nameDeleted' ||
+        p.kind === 'nameChanged'
+    )
+}
+
+/** Rows or columns hidden, or shown again. */
+export function isVisibilityProp(p: TempPropChange): boolean {
+    return (
+        p.kind === 'rowsHidden' ||
+        p.kind === 'rowsShown' ||
+        p.kind === 'colsHidden' ||
+        p.kind === 'colsShown'
+    )
+}
+
+/** Whether a visibility change is about rows (else columns). */
+export function isRowVisibility(p: TempPropChange): boolean {
+    return p.kind === 'rowsHidden' || p.kind === 'rowsShown'
+}
+
+/** A run of lines the way the headers name it: `3`, `3:5`, `B`, `B:D`. */
+function linesName(first: string, last: string): string {
+    return first === last ? first : `${first}:${last}`
+}
+
 /** Where it is: a sheet's name, a row number, a column letter, an area. */
 export function propAddr(p: TempPropChange): string {
     switch (p.kind) {
@@ -36,10 +65,24 @@ export function propAddr(p: TempPropChange): string {
             return p.toText ?? ''
         case 'sheetDeleted':
             return p.fromText ?? ''
+        case 'nameCreated':
+        case 'nameChanged':
+            return p.toText ?? ''
+        case 'nameDeleted':
+            return p.fromText ?? ''
         case 'rowHeight':
             return String(p.row + 1)
         case 'colWidth':
             return toA1notation(p.col)
+        case 'rowsHidden':
+        case 'rowsShown':
+            return linesName(String(p.row + 1), String(p.row + p.rowCount))
+        case 'colsHidden':
+        case 'colsShown':
+            return linesName(
+                toA1notation(p.col),
+                toA1notation(p.col + p.colCount - 1)
+            )
         default:
             return areaName(p)
     }
@@ -98,6 +141,33 @@ export function propSummary(p: TempPropChange, t: TFunction): string {
             const shown = diffs.slice(0, 3).map(fieldShort).join(', ')
             const more = diffs.length > 3 ? ', …' : ''
             return shown ? `${String(t(key))}: ${shown}${more}` : String(t(key))
+        }
+        case 'nameCreated':
+            return String(
+                t('ui.tempMode.prop.nameCreatedAs', {
+                    formula: p.toFormula ?? '',
+                })
+            )
+        case 'nameDeleted':
+            return String(
+                t('ui.tempMode.prop.nameDeletedWas', {
+                    formula: p.fromFormula ?? '',
+                })
+            )
+        case 'nameChanged': {
+            // Renamed, redefined, or both: say each that happened.
+            const parts: string[] = []
+            if (p.fromText !== p.toText)
+                parts.push(
+                    String(
+                        t('ui.tempMode.prop.nameRenamed', {
+                            from: p.fromText ?? '',
+                        })
+                    )
+                )
+            if (p.fromFormula !== p.toFormula)
+                parts.push(`${p.fromFormula ?? ''} → ${p.toFormula ?? ''}`)
+            return parts.join(' · ')
         }
         default:
             return String(t(key))
