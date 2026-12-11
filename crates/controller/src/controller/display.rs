@@ -784,10 +784,22 @@ pub struct TempCellChange {
     /// The last step that changed this cell (its value, or its style for a
     /// `styleOnly` change) — the one to name when asked "who did this".
     pub step: usize,
-    /// Every step that changed this cell's INPUT, ascending. Empty for a
-    /// `recalculated` or `styleOnly` cell. Lets a review UI light up
-    /// exactly the cells a step wrote.
-    pub written_by: Vec<usize>,
+    /// Every step that changed this cell's INPUT, ascending, with what it
+    /// left there. Empty for a `recalculated` or `styleOnly` cell. Lets a
+    /// review UI light up exactly the cells a step wrote, and say what each
+    /// step wrote: a step's before is the previous write's after (or
+    /// `old_value` for the first).
+    pub writes: Vec<TempCellWrite>,
+}
+
+/// One step's write to a cell: what the cell held right after that step.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_cell_write.ts", rename_all = "camelCase")]
+pub struct TempCellWrite {
+    pub step: usize,
+    pub value: Value,
+    /// Its formula then, without the leading `=`; absent when none.
+    pub formula: Option<String>,
 }
 
 /// What happened to a cell on the temp branch.

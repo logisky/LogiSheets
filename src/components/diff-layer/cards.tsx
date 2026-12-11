@@ -17,7 +17,7 @@ import {
     authorText,
     stepLabel,
 } from '@/components/temp-mode/step-text'
-import {fromArea, LeftTop, lineAxis} from './geometry'
+import {areaName, fromArea, LeftTop, lineAxis} from './geometry'
 import type {CardState} from './hover'
 import {valueToString} from './types'
 import styles from './diff-layer.module.scss'
@@ -112,17 +112,6 @@ function CellCardBody({change}: {change: TempCellChange}) {
             )}
         </>
     )
-}
-
-/** A block-sized area in A1 notation: `B2:D9`. */
-function areaName(a: {
-    row: number
-    col: number
-    rowCount: number
-    colCount: number
-}): string {
-    const end = `${toA1notation(a.col + a.colCount - 1)}${a.row + a.rowCount}`
-    return `${toA1notation(a.col)}${a.row + 1}:${end}`
 }
 
 function BlockCardBody({block}: {block: TempBlockChange}) {

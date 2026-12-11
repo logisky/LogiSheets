@@ -6,6 +6,7 @@
 
 import type {Grid} from 'logisheets-engine'
 import {
+    toA1notation,
     xForColEnd,
     xForColStart,
     yForRowEnd,
@@ -287,4 +288,15 @@ export function hitTest(
         if (r) return {block: b, rect: r}
     }
     return null
+}
+
+/** A block-sized area in A1 notation: `B2:D9`. */
+export function areaName(a: {
+    row: number
+    col: number
+    rowCount: number
+    colCount: number
+}): string {
+    const end = `${toA1notation(a.col + a.colCount - 1)}${a.row + a.rowCount}`
+    return `${toA1notation(a.col)}${a.row + 1}:${end}`
 }

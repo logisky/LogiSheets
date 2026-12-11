@@ -2051,6 +2051,13 @@
                 "held_other": "删掉了 {{count}} 个有值的格子：{{sample}}",
                 "heldTag_one": "{{count}} 个值",
                 "heldTag_other": "{{count}} 个值"
+            },
+            "where": {
+                "goTip": "跳到这处改动",
+                "more_one": "还有 {{count}} 处",
+                "more_other": "还有 {{count}} 处",
+                "cells_one": "写了 {{count}} 格",
+                "cells_other": "写了 {{count}} 格"
             }
         },
         "nameManager": {

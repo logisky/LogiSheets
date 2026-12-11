@@ -35,7 +35,7 @@ const cell = (row: number, col: number): TempCellChange =>
         col,
         kind: 'written',
         step: 0,
-        writtenBy: [0],
+        writes: [{step: 0, value: 'empty'}],
     }) as unknown as TempCellChange
 
 const block = (o: Partial<TempBlockChange> = {}): TempBlockChange => ({

@@ -9,8 +9,8 @@ use crate::{
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
             ShadowCellInfo, SheetInfo, TempBlockChange, TempBlockChangeKind, TempCellChange,
-            TempChangeKind, TempLineChange, TempLineChangeKind, TempStatusDiff, TempStepInfo,
-            Value as DisplayValue,
+            TempCellWrite, TempChangeKind, TempLineChange, TempLineChangeKind, TempStatusDiff,
+            TempStepInfo, Value as DisplayValue,
         },
         positions_of,
         status::Status,
@@ -1408,15 +1408,22 @@ impl Workbook {
         // Which steps wrote (changed the input of) each cell, and the last
         // step to touch it at all. A step's own before/after snapshots tell
         // the two apart, so this stays right after undo and rollback.
-        let mut written_by: HashMap<(SheetId, CellId), Vec<usize>> = HashMap::new();
+        let mut writes: HashMap<(SheetId, CellId), Vec<TempCellWrite>> = HashMap::new();
         let mut last_value_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
         let mut last_style_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
         for (idx, step) in temp.shown_steps().iter().enumerate() {
             for key in &step.updated_cells {
                 last_value_step.insert(*key, idx);
             }
-            for key in &step.cells.written {
-                written_by.entry(*key).or_default().push(idx);
+            // What each write left, read from the step's own snapshot: costs
+            // the writes, not the branch.
+            for key @ (sheet_id, cell_id) in &step.cells.written {
+                let after = &step.status_after;
+                writes.entry(*key).or_default().push(TempCellWrite {
+                    step: idx,
+                    value: read_display_value(after, *sheet_id, cell_id),
+                    formula: cell_input(after, *sheet_id, cell_id).formula(),
+                });
             }
             for key in &step.style_updated {
                 last_style_step.insert(*key, idx);
@@ -1481,7 +1488,7 @@ impl Workbook {
                 old_formula: old_input.formula(),
                 new_formula: new_input.formula(),
                 step,
-                written_by: written_by.remove(&(sheet_id, cell_id)).unwrap_or_default(),
+                writes: writes.remove(&(sheet_id, cell_id)).unwrap_or_default(),
             });
         }
         cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
@@ -2042,6 +2049,10 @@ mod temp_change_tests {
         CellClear, CellInput, CellStyleUpdate, EditPayload, PayloadsAction, StyleUpdateType,
     };
 
+    fn written_by(c: &crate::controller::display::TempCellChange) -> Vec<usize> {
+        c.writes.iter().map(|w| w.step).collect()
+    }
+
     fn step(wb: &mut Workbook, payloads: Vec<EditPayload>) {
         wb.handle_action_in_temp_status_with(
             PayloadsAction {
@@ -2119,7 +2130,7 @@ mod temp_change_tests {
         assert_eq!(a1.kind, TempChangeKind::Written);
         assert_eq!(a1.old_value, Value::Number(1.0));
         assert_eq!(a1.new_value, Value::Number(10.0));
-        assert_eq!(a1.written_by, vec![0]);
+        assert_eq!(written_by(a1), vec![0]);
         assert_eq!(a1.step, 0);
 
         let a3 = at(2, 0);
@@ -2127,7 +2138,7 @@ mod temp_change_tests {
         assert_eq!(a3.old_formula.as_deref(), Some("SUM(A1:A2)"));
         assert_eq!(a3.new_formula, a3.old_formula);
         assert_eq!(a3.new_value, Value::Number(12.0));
-        assert!(a3.written_by.is_empty());
+        assert!(a3.writes.is_empty());
         assert_eq!(a3.step, 0);
 
         let b1 = at(0, 1);
@@ -2163,7 +2174,11 @@ mod temp_change_tests {
 
         let cells = wb.get_temp_status_changes().unwrap().cells;
         let a1 = cells.iter().find(|c| c.row == 0 && c.col == 0).unwrap();
-        assert_eq!(a1.written_by, vec![0, 2]);
+        assert_eq!(written_by(a1), vec![0, 2]);
+        // Each write says what it left.
+        let left: Vec<_> = a1.writes.iter().map(|w| w.value.clone()).collect();
+        assert_eq!(left, vec![Value::Number(2.0), Value::Number(3.0)]);
+        assert!(a1.writes.iter().all(|w| w.formula.is_none()));
         assert_eq!(a1.step, 2);
 
         let steps = wb.get_temp_steps();
@@ -2354,7 +2369,7 @@ mod temp_change_tests {
             .unwrap_or_else(|| panic!("{cells:?}"));
         assert_eq!(sum.kind, TempChangeKind::Recalculated);
         assert_eq!(sum.new_value, Value::Number(4.0));
-        assert!(sum.written_by.is_empty());
+        assert!(sum.writes.is_empty());
         let steps = wb.get_temp_steps();
         assert_eq!(steps[0].cell_count, 0);
         assert_eq!(steps[0].recalculated_count, 1);
@@ -2601,7 +2616,7 @@ mod temp_change_tests {
         let cells: Vec<(usize, usize, Vec<usize>)> = diff
             .cells
             .iter()
-            .map(|c| (c.row, c.col, c.written_by.clone()))
+            .map(|c| (c.row, c.col, written_by(c)))
             .collect();
         assert_eq!(cells, vec![(0, 0, vec![0])]);
         assert!(diff.lines.is_empty(), "the row goes only in step 2");

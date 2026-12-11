@@ -12,14 +12,18 @@
  * middle is not offered.
  */
 
+import {useEffect, useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import {when} from 'mobx'
+import {isErrorMessage} from 'logisheets-web'
+import {useEngine} from '@/core/engine/provider'
 import {useTranslation} from 'react-i18next'
 import CloseIcon from '@mui/icons-material/Close'
 import {globalStore} from '@/store'
 import {SETTINGS} from '@/core/settings'
 import {stepMadePlace, stepOutOfView, type CellPlace} from './review-model'
 import {authorKind, authorText, stepLabel, stepSummary} from './step-text'
+import {StepWhere} from './StepWhere'
 import styles from './temp-mode.module.scss'
 
 /** Fixed width of the panel (px); the workbook is pushed left by it. */
@@ -40,6 +44,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
     onView,
 }: TempReviewPanelProps) {
     const {t} = useTranslation()
+    const sheetNames = useSheetNames()
     if (!globalStore.isTempMode || !globalStore.tempReviewPanelOpen) return null
     const steps = globalStore.tempSteps
     const viewed = globalStore.tempViewedStep
@@ -156,6 +161,11 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                                         </button>
                                     )}
                                 </div>
+                                <StepWhere
+                                    step={step.idx}
+                                    goTo={goTo}
+                                    sheetNames={sheetNames}
+                                />
                             </div>
                             {step.idx < steps.length - 1 && (
                                 <button
@@ -179,3 +189,27 @@ export const TempReviewPanel = observer(function TempReviewPanel({
         </aside>
     )
 })
+
+/** The sheets' names by tab position, kept current as sheets change. */
+function useSheetNames(): readonly string[] {
+    const engine = useEngine()
+    const [names, setNames] = useState<readonly string[]>([])
+    useEffect(() => {
+        let alive = true
+        const load = () =>
+            engine
+                .getWorkbook()
+                .getAllSheetInfo()
+                .then((v) => {
+                    if (alive && !isErrorMessage(v))
+                        setNames(v.map((s) => s.name))
+                })
+        void load()
+        engine.on('sheetChange', load)
+        return () => {
+            alive = false
+            engine.off('sheetChange', load)
+        }
+    }, [engine])
+    return names
+}

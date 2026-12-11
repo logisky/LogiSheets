@@ -14,7 +14,16 @@ import {
     stepMadePlace,
     placeInView,
     stepOutOfView,
+    stepWhere,
 } from './review-model'
+
+/** Writes by `steps`, step k leaving the number 10 + k. */
+function writes(...steps: number[]): TempCellChange['writes'] {
+    return steps.map((step) => ({
+        step,
+        value: {type: 'number' as const, value: 10 + step},
+    }))
+}
 
 function change(
     sheetIdx: number,
@@ -30,7 +39,7 @@ function change(
         oldValue: 'empty',
         newValue: {type: 'number', value: 1},
         step: 0,
-        writtenBy: [0],
+        writes: [{step: 0, value: {type: 'number', value: 1}}],
         ...over,
     }
 }
@@ -64,7 +73,7 @@ describe('adjacentChange', () => {
 
 describe('stepMadeChange', () => {
     it('credits a written cell to every step that wrote it', () => {
-        const c = change(0, 0, 0, {writtenBy: [0, 2], step: 2})
+        const c = change(0, 0, 0, {writes: writes(0, 2), step: 2})
         expect(stepMadeChange(c, 0)).toBe(true)
         expect(stepMadeChange(c, 1)).toBe(false)
         expect(stepMadeChange(c, 2)).toBe(true)
@@ -73,7 +82,7 @@ describe('stepMadeChange', () => {
     it('credits a recalculated cell to the step that moved it', () => {
         const c = change(0, 0, 0, {
             kind: 'recalculated',
-            writtenBy: [],
+            writes: [],
             step: 1,
         })
         expect(stepMadeChange(c, 0)).toBe(false)
@@ -245,7 +254,7 @@ describe('placeInView / stepOutOfView', () => {
 
     it('flags a step only when it changed something and none is in view', () => {
         const ps = reviewPlaces(
-            [change(0, 50, 0), change(0, 2, 2, {step: 1, writtenBy: [1]})],
+            [change(0, 50, 0), change(0, 2, 2, {step: 1, writes: writes(1)})],
             []
         )
         expect(stepOutOfView(ps, 0, w)).toBe(true)
@@ -285,5 +294,71 @@ describe('block changes', () => {
         expect(placeInView(p, w)).toBe(true)
         expect(placeInView(p, {...w, r0: 13})).toBe(false)
         expect(placeInView(p, {...w, c0: 4})).toBe(false)
+    })
+})
+
+describe('stepWhere', () => {
+    const w = (row: number, col: number, step = 0, by = [step]) =>
+        ({
+            ...change(0, row, col),
+            kind: 'written',
+            step,
+            writes: writes(...by),
+        }) as TempCellChange
+
+    it('lists a few written cells one by one, with what this step wrote', () => {
+        const a = w(1, 1)
+        const b = w(3, 0, 1, [0, 1])
+        const {items, more} = stepWhere(reviewPlaces([a, b], []), 1)
+        expect(more).toBe(0)
+        // Step 1 wrote b over step 0's write: its before is step 0's value.
+        expect(
+            items.map((i) => i.kind === 'cell' && [i.change, i.before, i.after])
+        ).toEqual([
+            [
+                b,
+                {value: {type: 'number', value: 10}},
+                {value: {type: 'number', value: 11}},
+            ],
+        ])
+    })
+
+    it('merges many written cells into groups of touching cells', () => {
+        const cells = [w(0, 0), w(0, 1), w(1, 1), w(5, 5)]
+        const {items} = stepWhere(reviewPlaces(cells, []), 0)
+        expect(items[0]).toMatchObject({
+            kind: 'range',
+            rows: [0, 1],
+            cols: [0, 1],
+            count: 3,
+        })
+        // A cell on its own still shows what it was set to.
+        expect(items[1]).toMatchObject({kind: 'cell', change: cells[3]})
+    })
+
+    it('includes lines and blocks, skips recalculated cells, and caps the list', () => {
+        const rows: TempLineChange = {
+            sheetIdx: 0,
+            crossStart: 0,
+            crossCount: 0,
+            isRow: true,
+            kind: 'removed',
+            start: 5,
+            count: 1,
+            originalStart: 5,
+            step: 0,
+        }
+        const recalc = {...change(0, 9, 9), kind: 'recalculated', step: 0}
+        const cells = [w(0, 0), w(2, 2), w(4, 4)]
+        const {items, more} = stepWhere(
+            reviewPlaces(
+                [...cells, recalc as TempCellChange],
+                lineMarks([rows])
+            ),
+            0,
+            3
+        )
+        expect(items.map((i) => i.kind)).toEqual(['cell', 'cell', 'cell'])
+        expect(more).toBe(1)
     })
 })

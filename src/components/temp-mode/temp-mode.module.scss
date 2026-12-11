@@ -281,6 +281,86 @@ $ink: #92620a;
     background: #e9b44c;
 }
 
+// What a step changed, where: one line per change, each going to it.
+.where {
+    margin: 3px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.whereItem {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 1px 4px;
+    margin-left: -4px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    font: inherit;
+    font-size: 11px;
+    color: #475467;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+        background: rgba(233, 180, 76, 0.16);
+    }
+}
+
+// The cell or range, like the name box shows it.
+.whereAddr {
+    flex: 0 0 auto;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: #fdf3df;
+    color: #8a5a00;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+}
+
+.whereAddrRemoved {
+    background: #fdecea;
+    color: #b42318;
+    text-decoration: line-through;
+}
+
+.whereText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.whereOld {
+    color: #98a2b3;
+    text-decoration: line-through;
+}
+
+.whereArrow {
+    margin: 0 4px;
+    color: #b7791f;
+}
+
+.whereNew {
+    color: #1d2939;
+    font-weight: 500;
+}
+
+.whereRemoved {
+    color: #b42318;
+}
+
+.whereMore {
+    padding-left: 0;
+    color: #98a2b3;
+    font-size: 11px;
+}
+
 // "↗ Jump to" after a step whose changes are all out of view.
 .jump {
     margin-left: 6px;

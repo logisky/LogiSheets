@@ -2051,6 +2051,13 @@
                 "held_other": "Held {{count}} values: {{sample}}",
                 "heldTag_one": "{{count}} value",
                 "heldTag_other": "{{count}} values"
+            },
+            "where": {
+                "goTip": "Go to this change",
+                "more_one": "+{{count}} more",
+                "more_other": "+{{count}} more",
+                "cells_one": "{{count}} cell written",
+                "cells_other": "{{count}} cells written"
             }
         },
         "nameManager": {

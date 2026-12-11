@@ -29,7 +29,7 @@ export function comparePlaces(a: CellPlace, b: CellPlace): number {
  */
 export function stepMadeChange(change: TempCellChange, step: number): boolean {
     if (change.kind === 'written' || change.kind === 'cleared')
-        return change.writtenBy.includes(step)
+        return change.writes.some((w) => w.step === step)
     return change.step === step
 }
 
@@ -266,4 +266,160 @@ export function stepOutOfView(
         any = true
     }
     return any
+}
+
+/**
+ * One line of a step's "where" list in the review panel: a cell it wrote, a
+ * group of touching cells it wrote, a run of lines, or a block. `place` is
+ * where clicking it goes.
+ */
+export type WhereItem =
+    | {
+          kind: 'cell'
+          place: CellPlace
+          change: TempCellChange
+          /** What the cell held before this step wrote it, and after. */
+          before: CellText
+          after: CellText
+      }
+    | {
+          kind: 'range'
+          place: CellPlace
+          /** Inclusive bounds of the group. */
+          rows: [number, number]
+          cols: [number, number]
+          count: number
+      }
+    | {kind: 'line'; place: CellPlace; line: LineMark}
+    | {kind: 'block'; place: CellPlace; block: TempBlockChange}
+
+/** Cells a step wrote at or below which they are listed one by one. */
+const LIST_CELLS = 3
+
+/**
+ * What `step` changed, where, in reading order: up to `limit` items and how
+ * many more there are. Cells it only recalculated or restyled are left to
+ * the summary line; a few written cells are listed one by one, more are
+ * merged into groups of touching cells (each with its bounds). Costs what
+ * the step changed.
+ */
+export function stepWhere(
+    places: readonly ReviewPlace[],
+    step: number,
+    limit = 4
+): {items: WhereItem[]; more: number} {
+    const written: ReviewPlace[] = []
+    const items: WhereItem[] = []
+    for (const p of places) {
+        if (!stepMadePlace(p, step)) continue
+        const at = {sheetIdx: p.sheetIdx, row: p.row, col: p.col}
+        if (p.line) items.push({kind: 'line', place: at, line: p.line})
+        else if (p.block) items.push({kind: 'block', place: at, block: p.block})
+        else if (p.cell.kind === 'written' || p.cell.kind === 'cleared')
+            written.push(p)
+    }
+    const cellItem = (p: ReviewPlace): WhereItem => ({
+        kind: 'cell',
+        place: {sheetIdx: p.sheetIdx, row: p.row, col: p.col},
+        change: p.cell!,
+        ...stepWrite(p.cell!, step),
+    })
+    if (written.length <= LIST_CELLS) {
+        items.push(...written.map(cellItem))
+    } else {
+        // A group of one is just a cell: show what it was set to.
+        const at = new Map(
+            written.map((p) => [`${p.sheetIdx}:${p.row}:${p.col}`, p])
+        )
+        for (const g of cellGroups(written)) {
+            const one =
+                g.kind === 'range' && g.count === 1
+                    ? at.get(
+                          `${g.place.sheetIdx}:${g.place.row}:${g.place.col}`
+                      )
+                    : undefined
+            items.push(one ? cellItem(one) : g)
+        }
+    }
+    items.sort((a, b) => comparePlaces(a.place, b.place))
+    return {
+        items: items.slice(0, limit),
+        more: Math.max(0, items.length - limit),
+    }
+}
+
+/** Touching cells (sharing a side), per sheet, as groups with bounds. */
+function cellGroups(cells: readonly CellPlace[]): WhereItem[] {
+    const id = (p: CellPlace) => `${p.sheetIdx}:${p.row}:${p.col}`
+    const left = new Map(cells.map((p) => [id(p), p]))
+    const out: WhereItem[] = []
+    for (const start of cells) {
+        if (!left.delete(id(start))) continue
+        let r0 = start.row
+        let r1 = start.row
+        let c0 = start.col
+        let c1 = start.col
+        let count = 0
+        const todo = [start]
+        while (todo.length) {
+            const p = todo.pop()!
+            count += 1
+            r0 = Math.min(r0, p.row)
+            r1 = Math.max(r1, p.row)
+            c0 = Math.min(c0, p.col)
+            c1 = Math.max(c1, p.col)
+            for (const [dr, dc] of [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+            ]) {
+                const n = {
+                    sheetIdx: p.sheetIdx,
+                    row: p.row + dr,
+                    col: p.col + dc,
+                }
+                const next = left.get(id(n))
+                if (next) {
+                    left.delete(id(n))
+                    todo.push(next)
+                }
+            }
+        }
+        out.push({
+            kind: 'range',
+            place: {sheetIdx: start.sheetIdx, row: r0, col: c0},
+            rows: [r0, r1],
+            cols: [c0, c1],
+            count,
+        })
+    }
+    return out
+}
+
+/** A cell's content as the review shows it: its formula, else its value. */
+export interface CellText {
+    value: TempCellChange['oldValue']
+    formula?: string
+}
+
+/**
+ * What `step` changed a cell from and to: the write before it (or what the
+ * cell held before the branch) and its own write.
+ */
+export function stepWrite(
+    c: TempCellChange,
+    step: number
+): {before: CellText; after: CellText} {
+    const i = c.writes.findIndex((w) => w.step === step)
+    const prev = i > 0 ? c.writes[i - 1] : undefined
+    const own = i >= 0 ? c.writes[i] : undefined
+    return {
+        before: prev
+            ? {value: prev.value, formula: prev.formula}
+            : {value: c.oldValue, formula: c.oldFormula},
+        after: own
+            ? {value: own.value, formula: own.formula}
+            : {value: c.newValue, formula: c.newFormula},
+    }
 }
