@@ -518,6 +518,10 @@ export class WorkbookClient implements Client {
         >
     }
 
+    viewTempStep(params: {step?: number}): Resp<boolean> {
+        return this._call(MethodName.ViewTempStep, params) as Resp<boolean>
+    }
+
     rollbackTempStatus(params: {keep: number}): Resp<boolean> {
         return this._call(
             MethodName.RollbackTempStatus,

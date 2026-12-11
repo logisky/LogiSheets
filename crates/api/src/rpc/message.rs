@@ -87,6 +87,7 @@ pub enum Message {
     IsInTempMode,
     GetTempSteps,
     RollbackTempStatus(RollbackTempStatusParams),
+    ViewTempStep(ViewTempStepParams),
     GetBlockDisplayWindow(GetBlockDisplayWindowParams),
     GetBlockRowId(GetBlockRowIdParams),
     GetBlockColId(GetBlockColIdParams),
@@ -551,6 +552,18 @@ pub struct CalcConditionParams {
 )]
 pub struct RollbackTempStatusParams {
     pub keep: usize,
+}
+
+/// Show the workbook as it was right after temp step `step`, read-only, with
+/// `getTempStatusChanges` reporting what changed from the fork up to that
+/// step. Omit `step` (or name the last step) to return to the latest
+/// version. Every write is refused while an earlier version is on show;
+/// committing, rolling back or discarding ends the view first. Returns
+/// whether the state on show changed.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_view_temp_step_params.ts", rename_all = "camelCase")]
+pub struct ViewTempStepParams {
+    pub step: Option<usize>,
 }
 
 /// Resolve a `BLOCKREF(refName, key, field)` triple to the cell it names,
@@ -1280,6 +1293,8 @@ pub struct WorkbookMethods {
     pub commit_temp_status: fn(book_id: Option<usize>) -> Result<(), ErrorMessage>,
     pub rollback_temp_status:
         fn(params: RollbackTempStatusParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
+    pub view_temp_step:
+        fn(params: ViewTempStepParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
     // The live steps of the open temp branch, oldest first; empty without one.
     pub get_temp_steps: fn(book_id: Option<usize>) -> Result<Vec<TempStepInfo>, ErrorMessage>,
 

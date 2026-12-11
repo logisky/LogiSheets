@@ -105,6 +105,7 @@ export const ContentComponent = observer(function ContentComponent({
             onStep={stepChange}
             onCommit={() => void tempControls.commit()}
             onDiscard={() => void tempControls.discard()}
+            onViewLatest={() => void tempControls.view(null)}
         />
     )
 

@@ -541,6 +541,9 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
         Message::RollbackTempStatus(params) => {
             res_to_js(controller::rollback_temp_status(&mut mgr, id, params.keep))
         }
+        Message::ViewTempStep(params) => {
+            res_to_js(controller::view_temp_step(&mut mgr, id, params.step))
+        }
         Message::CheckBindBlock(params) => res_to_js(controller::check_bind_block(
             &mut mgr,
             id,

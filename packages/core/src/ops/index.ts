@@ -2164,6 +2164,19 @@ export class WorkbookOps {
     }
 
     /**
+     * Show the workbook as it was right after temp step `step`, read-only;
+     * `null` returns to the latest version. Returns whether the state on show
+     * changed.
+     */
+    async viewTempStep(step: number | null): Promise<boolean> {
+        const res = await this.client.viewTempStep(step === null ? {} : {step})
+        if (isErrorMessage(res)) {
+            throw new Error('Failed to view temp step: ' + res.msg)
+        }
+        return res
+    }
+
+    /**
      * Keep the first `keep` steps of the temp branch and drop the rest (`0`
      * discards it). Only a prefix can be kept. Returns whether anything
      * changed.

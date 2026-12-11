@@ -566,6 +566,9 @@ impl AppState {
                         Message::RollbackTempStatus(params) => {
                             res_to_json(controller::rollback_temp_status(&mut mgr, id, params.keep))
                         }
+                        Message::ViewTempStep(params) => {
+                            res_to_json(controller::view_temp_step(&mut mgr, id, params.step))
+                        }
                         Message::IsInTempMode => res_to_json(controller::is_in_temp_mode(&mgr, id)),
                         Message::GetTempSteps => res_to_json(controller::get_temp_steps(&mgr, id)),
                         Message::CheckBindBlock(params) => {

@@ -655,6 +655,15 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return this.workbook.getTempSteps()
     }
 
+    public viewTempStep(params: {step?: number}): Result<boolean> {
+        const result = this.workbook.viewTempStep(params.step)
+        // Another version under the canvas: repaint everything.
+        if (result === true) {
+            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        }
+        return result
+    }
+
     public rollbackTempStatus(params: {keep: number}): Result<boolean> {
         const result = this.workbook.rollbackTempStatus(params.keep)
         // Like a discard, a rollback rewinds values under the canvas.
@@ -1029,6 +1038,9 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.RollbackTempStatus:
                     result = this.rollbackTempStatus(args)
+                    break
+                case MethodName.ViewTempStep:
+                    result = this.viewTempStep(args)
                     break
                 case MethodName.GetSheetNameByIdx:
                     result = this.getSheetNameByIdx(args)

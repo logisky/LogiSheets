@@ -493,6 +493,18 @@ impl Workbook {
         changed
     }
 
+    /// Show the workbook as it was right after temp step `step`, read-only;
+    /// `None` returns to the latest version. See
+    /// `Controller::view_temp_step`. Returns whether the state on show
+    /// changed.
+    pub fn view_temp_step(&mut self, step: Option<usize>) -> bool {
+        let changed = self.controller.view_temp_step(step);
+        if changed {
+            self.invalidate_positioners();
+        }
+        changed
+    }
+
     /// The live steps of the open temp branch, oldest first; empty without one.
     pub fn get_temp_steps(&self) -> Vec<TempStepInfo> {
         let sheets = &self.controller.status.sheet_info_manager;
@@ -1409,7 +1421,7 @@ impl Workbook {
         let mut written_by: HashMap<(SheetId, CellId), Vec<usize>> = HashMap::new();
         let mut last_value_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
         let mut last_style_step: HashMap<(SheetId, CellId), usize> = HashMap::new();
-        for (idx, step) in temp.steps.iter().enumerate() {
+        for (idx, step) in temp.shown_steps().iter().enumerate() {
             let before = if idx == 0 {
                 &temp.fork_status
             } else {
@@ -1489,7 +1501,11 @@ impl Workbook {
         }
         cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
         let lines = temp_line_changes(temp, now);
-        Ok(TempStatusDiff { cells, lines })
+        Ok(TempStatusDiff {
+            cells,
+            lines,
+            viewed_step: self.controller.viewed_temp_step(),
+        })
     }
 
     /// Evaluate a formula (with its leading `=`) as a condition on this sheet
@@ -1574,7 +1590,7 @@ fn cell_positions(
 ) -> HashMap<(SheetId, CellId), (usize, usize)> {
     // (sheet, block, is_row) -> ids the branch removed.
     let mut gone: HashSet<(SheetId, Option<BlockId>, bool, u32)> = HashSet::new();
-    for step in &temp.steps {
+    for step in temp.shown_steps() {
         for e in &step.lines {
             if let LineEventKind::Removed { .. } = e.kind {
                 for id in &e.ids {
@@ -1675,7 +1691,7 @@ fn temp_line_changes(temp: &TempStatus, now: &Status) -> Vec<TempLineChange> {
     let mut anchor_of: HashMap<(Key, u32), Option<u32>> = HashMap::new();
     // Lines that were there before the branch and are gone: (id, step).
     let mut removed: Vec<(Key, u32, usize)> = Vec::new();
-    for (idx, step) in temp.steps.iter().enumerate() {
+    for (idx, step) in temp.shown_steps().iter().enumerate() {
         for e in &step.lines {
             let key = (e.sheet_id, e.block_id, e.is_row);
             match e.kind {
@@ -2527,5 +2543,108 @@ mod temp_change_tests {
             })],
         );
         assert!(block_summary(&wb).is_empty());
+    }
+
+    fn shown(wb: &Workbook, row: usize, col: usize) -> String {
+        format!(
+            "{:?}",
+            wb.get_sheet_by_idx(0).unwrap().get_value(row, col).unwrap()
+        )
+    }
+
+    #[test]
+    fn viewing_a_step_shows_its_state_and_the_changes_up_to_it() {
+        use TempLineChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "0"), input(5, 0, "keep")]);
+        step(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2"), input(0, 1, "b")]);
+        step(&mut wb, vec![rows(false, 2, 1)]);
+        let latest = shown(&wb, 0, 0);
+
+        assert!(wb.view_temp_step(Some(0)));
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(1.0)));
+        let diff = wb.get_temp_status_changes().unwrap();
+        assert_eq!(diff.viewed_step, Some(0));
+        let cells: Vec<(usize, usize, Vec<usize>)> = diff
+            .cells
+            .iter()
+            .map(|c| (c.row, c.col, c.written_by.clone()))
+            .collect();
+        assert_eq!(cells, vec![(0, 0, vec![0])]);
+        assert!(diff.lines.is_empty(), "the row goes only in step 2");
+        // Every step is still listed, for picking another.
+        assert_eq!(wb.get_temp_steps().len(), 3);
+
+        // Step 1: both writes, nothing removed yet; "keep" still at row 5.
+        assert!(wb.view_temp_step(Some(1)));
+        let diff = wb.get_temp_status_changes().unwrap();
+        assert_eq!(diff.cells.len(), 2);
+        assert_eq!(
+            shown(&wb, 5, 0),
+            format!("{:?}", crate::Value::Str("keep".into()))
+        );
+
+        // Back to the latest: the full diff again.
+        assert!(wb.view_temp_step(None));
+        let diff = wb.get_temp_status_changes().unwrap();
+        assert_eq!(diff.viewed_step, None);
+        assert_eq!(
+            diff.lines.iter().map(|l| l.kind).collect::<Vec<_>>(),
+            vec![Removed]
+        );
+        assert_eq!(shown(&wb, 0, 0), latest);
+        // The last step IS the latest version: no view to enter.
+        assert!(!wb.view_temp_step(Some(2)));
+        assert_eq!(wb.get_temp_status_changes().unwrap().viewed_step, None);
+    }
+
+    #[test]
+    fn a_viewed_version_is_read_only() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        wb.view_temp_step(Some(0));
+        let effect = wb.handle_action_in_temp_status_with(
+            PayloadsAction {
+                payloads: vec![input(0, 0, "3")],
+                undoable: true,
+                init: false,
+            },
+            StepMeta::default(),
+        );
+        assert!(matches!(
+            effect.status,
+            crate::edit_action::StatusCode::Err(_)
+        ));
+        assert!(!wb.undo());
+        assert!(!wb.redo());
+        assert_eq!(wb.get_temp_steps().len(), 2);
+        wb.view_temp_step(None);
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+    }
+
+    #[test]
+    fn commit_and_rollback_end_a_view_on_the_branch_head() {
+        let mut wb = Workbook::default();
+        step(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, vec![input(0, 0, "3")]);
+
+        wb.view_temp_step(Some(0));
+        // Keep two: the view ends and the state is step 1's.
+        assert!(wb.rollback_temp_status(2));
+        assert_eq!(wb.get_temp_status_changes().unwrap().viewed_step, None);
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+
+        wb.view_temp_step(Some(0));
+        // Keeping everything changes nothing but the view.
+        assert!(wb.rollback_temp_status(5));
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+
+        wb.view_temp_step(Some(0));
+        wb.commit_temp_status();
+        assert!(!wb.is_in_temp_mode());
+        assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
     }
 }

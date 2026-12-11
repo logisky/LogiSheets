@@ -71,7 +71,7 @@ export class GlobalStore {
             tempViewWindow: observableRef,
             setTempViewWindow: action,
             hoveredTempStep: observable,
-            selectedTempStep: observable,
+            tempViewedStep: observable,
             focusedTempStep: computed,
             pointedTempStep: observable,
             setPointedTempStep: action,
@@ -82,7 +82,6 @@ export class GlobalStore {
             setTempReviewPanelOpen: action,
             setTempReviewData: action,
             setHoveredTempStep: action,
-            setSelectedTempStep: action,
             setShowTempChanges: action,
             llmSetupRequests: observable,
             alwaysShowBlockInfo: observable,
@@ -152,7 +151,7 @@ export class GlobalStore {
             this.tempChanges = []
             this.tempLines = []
             this.hoveredTempStep = null
-            this.selectedTempStep = null
+            this.tempViewedStep = null
             this.pointedTempStep = null
         }
         this.isTempMode = v
@@ -186,10 +185,7 @@ export class GlobalStore {
 
     setTempReviewPanelOpen(v: boolean) {
         this.tempReviewPanelOpen = v
-        if (!v) {
-            this.hoveredTempStep = null
-            this.selectedTempStep = null
-        }
+        if (!v) this.hoveredTempStep = null
     }
 
     /**
@@ -238,41 +234,41 @@ export class GlobalStore {
     setTempReviewData(
         steps: readonly TempStepInfo[],
         changes: readonly TempCellChange[],
-        lines: readonly TempLineChange[] = []
+        lines: readonly TempLineChange[] = [],
+        viewedStep: number | null = null
     ) {
         this.tempSteps = steps
         this.tempChanges = changes
         this.tempLines = lines
+        this.tempViewedStep = viewedStep
         // A step rolled away cannot stay focused.
         if (
             this.hoveredTempStep !== null &&
             this.hoveredTempStep >= steps.length
         )
             this.hoveredTempStep = null
-        if (
-            this.selectedTempStep !== null &&
-            this.selectedTempStep >= steps.length
-        )
-            this.selectedTempStep = null
     }
 
     /**
      * The step the grid singles out: the one under the pointer in the review
-     * panel, else the one clicked there. Its cells stay marked, the rest fade.
+     * panel. Its cells stay marked, the rest fade.
      */
     hoveredTempStep: number | null = null
-    selectedTempStep: number | null = null
 
     get focusedTempStep(): number | null {
-        return this.hoveredTempStep ?? this.selectedTempStep
+        return this.hoveredTempStep
     }
+
+    /**
+     * The step whose version is on show, read-only, when an earlier one is
+     * being viewed; `null` on the latest. The engine's word, re-read with the
+     * changes (which are then those up to this step), so it cannot drift from
+     * what the grid shows.
+     */
+    tempViewedStep: number | null = null
 
     setHoveredTempStep(idx: number | null) {
         this.hoveredTempStep = idx
-    }
-
-    setSelectedTempStep(idx: number | null) {
-        this.selectedTempStep = idx
     }
 
     /**

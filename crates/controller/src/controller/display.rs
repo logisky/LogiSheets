@@ -890,6 +890,10 @@ pub struct TempStatusDiff {
     /// Rows and columns inserted or removed, by sheet, rows before columns,
     /// then by `start`. The cells of a removed line are not in `cells`.
     pub lines: Vec<TempLineChange>,
+    /// The step whose version is on show, when an earlier one is being
+    /// viewed (read-only). `cells` and `lines` are then the changes from the
+    /// fork up to and including that step: what that version changed in all.
+    pub viewed_step: Option<usize>,
 }
 
 #[derive(Debug, Clone, TS)]

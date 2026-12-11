@@ -54,6 +54,9 @@ use crate::async_func_manager::AsyncFuncManager;
 
 /// The rejection a non-temp write gets while a temp branch is open. Hosts may
 /// match on it to route the write into the branch or ask the user.
+pub const TEMP_VIEW_REFUSAL: &str = "an earlier version of the temp-mode changes is being viewed, \
+     read-only: this write was not applied. Return to the latest version first.";
+
 pub const TEMP_MODE_OPEN_REFUSAL: &str = "temp mode is open: this write was not applied. \
      Write with `temp: true` to add it to the branch under review, or commit or \
      discard the temp-mode changes first.";
@@ -259,9 +262,29 @@ pub struct TempStatus {
     /// `undone`; redo moves it back; a new step clears `undone`.
     pub steps: Vec<TempStep>,
     pub undone: Vec<TempStep>,
+    /// Set while an earlier step's state is being looked at: the live state
+    /// is then that step's `status_after`, read-only, and the branch head
+    /// waits here. See `Controller::view_temp_step`.
+    pub viewing: Option<TempView>,
+}
+
+/// An earlier version of the branch on show: which step, and the head it
+/// stands in for.
+pub struct TempView {
+    pub step: usize,
+    head: Status,
 }
 
 impl TempStatus {
+    /// The steps that make up the state on show: all of them, or those up to
+    /// and including the one being viewed.
+    pub fn shown_steps(&self) -> &[TempStep] {
+        match &self.viewing {
+            Some(v) => &self.steps[..=v.step],
+            None => &self.steps,
+        }
+    }
+
     /// Every payload of the live steps, in order — what a commit records.
     pub fn payloads(&self) -> Vec<crate::edit_action::EditPayload> {
         self.steps
@@ -396,6 +419,7 @@ impl Controller {
     /// Discard the temp branch and restore the state it forked from. No-op
     /// without one.
     pub fn clean_temp_status(&mut self) {
+        self.leave_temp_view();
         if let Some(temp) = self.temp_status.take() {
             self.status = temp.fork_status;
         }
@@ -409,6 +433,7 @@ impl Controller {
     /// to stay in the merged payload list, so anything replaying the committed
     /// log (the sequencer) re-applied edits the user had taken back.
     pub fn commit_temp_status(&mut self) {
+        self.leave_temp_view();
         if let Some(temp) = self.temp_status.take() {
             if temp.steps.is_empty() {
                 return;
@@ -433,11 +458,14 @@ impl Controller {
     /// prefix is the only selection that is always valid. The dropped steps
     /// are gone — they do not land on the redo stack.
     pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
+        let viewed = self.viewed_temp_step().is_some();
+        self.leave_temp_view();
         let Some(temp) = self.temp_status.as_mut() else {
             return false;
         };
         if keep >= temp.steps.len() {
-            return false;
+            // Nothing dropped, but a view that ended did change the state.
+            return viewed;
         }
         if keep == 0 {
             self.clean_temp_status();
@@ -455,6 +483,49 @@ impl Controller {
         }
         self.status = temp.steps[keep - 1].status_after.clone();
         true
+    }
+
+    /// Show the workbook as it was right after step `step` of the temp
+    /// branch, read-only; `None` (or the last step, which IS the latest
+    /// version) goes back to the branch head. Nothing is dropped: the steps
+    /// after it stay, and every write is refused until the view ends
+    /// ([`TEMP_VIEW_REFUSAL`]). Committing, rolling back or discarding ends
+    /// the view first. Returns whether the state on show changed.
+    pub fn view_temp_step(&mut self, step: Option<usize>) -> bool {
+        let Some(temp) = self.temp_status.as_mut() else {
+            return false;
+        };
+        let step = step.filter(|s| *s + 1 < temp.steps.len());
+        let current = temp.viewing.as_ref().map(|v| v.step);
+        if step == current {
+            return false;
+        }
+        match step {
+            None => {
+                let view = temp.viewing.take().expect("viewing, since current differs");
+                self.status = view.head;
+            }
+            Some(s) => {
+                let head = match temp.viewing.take() {
+                    Some(v) => v.head,
+                    None => self.status.clone(),
+                };
+                self.status = temp.steps[s].status_after.clone();
+                temp.viewing = Some(TempView { step: s, head });
+            }
+        }
+        true
+    }
+
+    /// The temp step whose state is on show, if an earlier version is being
+    /// viewed.
+    pub fn viewed_temp_step(&self) -> Option<usize> {
+        self.temp_status.as_ref()?.viewing.as_ref().map(|v| v.step)
+    }
+
+    /// End a view, putting the branch head back. No-op when not viewing.
+    fn leave_temp_view(&mut self) {
+        let _ = self.view_temp_step(None);
     }
 
     /// The live steps of the open temp branch, oldest first; empty without
@@ -624,6 +695,11 @@ impl Controller {
     }
 
     fn run_in_temp_status(&mut self, action: PayloadsAction, record: TempRecord) -> ActionEffect {
+        if self.viewed_temp_step().is_some() {
+            let msg = TEMP_VIEW_REFUSAL.to_string();
+            record_last_error(&msg);
+            return ActionEffect::rejected(msg);
+        }
         // Initialize temp branch on first temp transaction
         if self.temp_status.is_none() {
             // The branch's history must start at the fork point, or its first
@@ -635,6 +711,7 @@ impl Controller {
                 version_manager,
                 steps: vec![],
                 undone: vec![],
+                viewing: None,
             });
         }
 
@@ -856,6 +933,19 @@ impl Controller {
             let msg = TEMP_MODE_OPEN_REFUSAL.to_string();
             record_last_error(&msg);
             return ActionEffect::rejected(msg);
+        }
+        // A recalculation (an async result arriving) belongs to the branch
+        // head, not to the earlier version on show: run it there.
+        if matches!(action, EditAction::Recalc(_)) {
+            if let Some(mut view) = self.temp_status.as_mut().and_then(|t| t.viewing.take()) {
+                std::mem::swap(&mut self.status, &mut view.head);
+                let effect = self.handle_action(action);
+                std::mem::swap(&mut self.status, &mut view.head);
+                if let Some(t) = self.temp_status.as_mut() {
+                    t.viewing = Some(view);
+                }
+                return effect;
+            }
         }
         match action {
             EditAction::Undo => {
@@ -1083,6 +1173,10 @@ impl Controller {
     /// Undo one step (of the temp branch's history while one is open).
     /// Returns whether anything changed.
     pub fn undo(&mut self) -> bool {
+        // Read-only while an earlier version is on show.
+        if self.viewed_temp_step().is_some() {
+            return false;
+        }
         let changed = if let Some(temp) = &mut self.temp_status {
             // Undo within temp branch; stop at fork point (never crosses into main history)
             match temp.version_manager.undo() {
@@ -1114,6 +1208,9 @@ impl Controller {
     }
 
     pub fn redo(&mut self) -> bool {
+        if self.viewed_temp_step().is_some() {
+            return false;
+        }
         let changed = if let Some(temp) = &mut self.temp_status {
             match temp.version_manager.redo() {
                 Some(status) => {

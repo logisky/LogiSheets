@@ -1955,7 +1955,7 @@
             "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
             "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
             "panelTitle": "Review",
-            "panelHint": "Point at a step to single out its cells; click to keep it singled out and jump to it.",
+            "panelHint": "Point at a step to single out its changes; click it to see the workbook as it was right after it (read-only), with everything changed up to then.",
             "prevTip": "Previous change (Alt+↑)",
             "nextTip": "Next change (Alt+↓)",
             "outOfView_one": "{{count}} out of view",
@@ -2028,7 +2028,11 @@
                 }
             },
             "jumpTo": "↗ Jump to",
-            "jumpToTip": "This step's changes are all out of view — jump to the first"
+            "jumpToTip": "This step's changes are all out of view — jump to the first",
+            "viewing": "Viewing step {{step}} of {{count}} · read-only",
+            "latest": "Back to latest",
+            "latestTip": "Leave this earlier version and show the latest one again",
+            "viewReadOnly": "You are viewing an earlier version, which is read-only. Choose \"Back to latest\" to edit."
         },
         "nameManager": {
             "title": "Defined names",

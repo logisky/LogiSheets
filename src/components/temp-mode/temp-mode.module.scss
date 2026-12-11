@@ -295,3 +295,14 @@ $ink: #92620a;
         text-decoration: underline;
     }
 }
+
+// A step after the one whose version is on show: not made yet, there.
+.stepLater {
+    opacity: 0.45;
+}
+
+// "Viewing step k" in the bar, and its way back.
+.viewing {
+    color: #8a5a00;
+    font-weight: 600;
+}

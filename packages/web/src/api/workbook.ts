@@ -462,6 +462,22 @@ export class Workbook {
     }
 
     /**
+     * Show the workbook as it was right after temp step `step`, read-only;
+     * omit it to return to the latest version. While an earlier version is on
+     * show, `getTempStatusChanges` reports what changed from the fork up to
+     * that step, and every write is refused. Returns whether the state on
+     * show changed.
+     */
+    public viewTempStep(step?: number): Result<boolean> {
+        const res = rpc('viewTempStep', {step}, this._id) as Result<boolean>
+        if (res === true) {
+            this._onCellUpdate()
+            this._onSheetUpdate()
+        }
+        return res
+    }
+
+    /**
      * Keep the first `keep` steps of the temp branch and drop the rest; the
      * branch stays open on what is kept. `keep: 0` discards it. Only a prefix
      * can be kept — a later step may build on an earlier one. Returns whether

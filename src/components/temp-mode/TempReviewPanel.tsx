@@ -4,13 +4,16 @@
  * Beside the grid rather than over it, so the cells under review stay in
  * sight while the list is open. Steps are listed oldest first with who made
  * each and what it touched. Pointing at a step singles out its cells on the
- * grid (the rest fade); clicking holds that and jumps to its first cell;
- * pointing at a changed cell lights its step here. "Keep up to here" keeps a
+ * grid (the rest fade); clicking one shows the workbook as it was right
+ * after it — read-only, with the changes made up to it — and jumps to its
+ * first change; clicking it again (or the last step) returns to the latest.
+ * Pointing at a changed cell lights its step here. "Keep up to here" keeps a
  * prefix: a later step may build on an earlier one, so skipping one in the
  * middle is not offered.
  */
 
 import {observer} from 'mobx-react-lite'
+import {when} from 'mobx'
 import {useTranslation} from 'react-i18next'
 import CloseIcon from '@mui/icons-material/Close'
 import {globalStore} from '@/store'
@@ -27,32 +30,48 @@ export interface TempReviewPanelProps {
     onRollback: (keep: number) => void
     /** Select a changed cell, switching sheets if need be. */
     goTo: (place: CellPlace) => void
+    /** Show step `step`'s version, read-only; `null` for the latest. */
+    onView: (step: number | null) => Promise<void>
 }
 
 export const TempReviewPanel = observer(function TempReviewPanel({
     onRollback,
     goTo,
+    onView,
 }: TempReviewPanelProps) {
     const {t} = useTranslation()
     if (!globalStore.isTempMode || !globalStore.tempReviewPanelOpen) return null
     const steps = globalStore.tempSteps
-    const selected = globalStore.selectedTempStep
+    const viewed = globalStore.tempViewedStep
     const pointed = globalStore.pointedTempStep
 
     const places = globalStore.tempPlaces
     const view = globalStore.tempViewWindow
     const jump = (idx: number) => {
-        const first = places.find((p) => stepMadePlace(p, idx))
+        // Read now, not from this render: after a version switch the places
+        // (and where cells sit) are the new version's.
+        const first = globalStore.tempPlaces.find((p) => stepMadePlace(p, idx))
         if (first) goTo(first)
     }
 
-    const onPick = (idx: number) => {
-        if (selected === idx) {
-            globalStore.setSelectedTempStep(null)
+    const onPick = async (idx: number) => {
+        // The viewed step again: back to the latest, staying where we are.
+        if (viewed === idx) {
+            await onView(null)
             return
         }
-        globalStore.setSelectedTempStep(idx)
-        jump(idx)
+        // The last step's version IS the latest.
+        const target = idx === steps.length - 1 ? null : idx
+        await onView(target)
+        // Jump once the changes of the version now on show have arrived:
+        // where a cell sits can differ between versions.
+        when(
+            () => globalStore.tempViewedStep === target,
+            () => jump(idx),
+            {
+                timeout: 3000,
+            }
+        )
     }
 
     return (
@@ -86,8 +105,11 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 )}
                 {steps.map((step) => {
                     const cls = [styles.step]
-                    if (selected === step.idx) cls.push(styles.stepSelected)
+                    if (viewed === step.idx) cls.push(styles.stepSelected)
                     else if (pointed === step.idx) cls.push(styles.stepPointed)
+                    // Not yet made, in the version on show.
+                    if (viewed !== null && step.idx > viewed)
+                        cls.push(styles.stepLater)
                     return (
                         <li
                             key={step.idx}
@@ -95,8 +117,9 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                             onMouseEnter={() =>
                                 globalStore.setHoveredTempStep(step.idx)
                             }
-                            onClick={() => onPick(step.idx)}
-                            aria-selected={selected === step.idx}
+                            onClick={() => void onPick(step.idx)}
+                            aria-selected={viewed === step.idx}
+                            data-testid="temp-step"
                         >
                             <span className={styles.stepNo}>
                                 {step.idx + 1}

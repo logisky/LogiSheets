@@ -70,7 +70,7 @@ export const RootContainer = observer(function RootContainer() {
     const dockOpen = isWatsonVisible || isCraftPanelVisible
     // The review panel docks right, beside the cells it is about.
     const reviewOpen = globalStore.isTempMode && globalStore.tempReviewPanelOpen
-    const {rollback} = useTempModeControls()
+    const {rollback, view} = useTempModeControls()
 
     return (
         <div className={styles.container}>
@@ -129,6 +129,7 @@ export const RootContainer = observer(function RootContainer() {
             />
             <TempReviewPanel
                 onRollback={(keep) => void rollback(keep)}
+                onView={view}
                 goTo={(place) =>
                     goToChange(
                         place,

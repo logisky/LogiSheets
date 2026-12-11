@@ -26,6 +26,8 @@ export interface TempModeBarProps {
     onStep: (dir: 1 | -1) => void
     onCommit: () => void
     onDiscard: () => void
+    /** Leave an earlier version for the latest. */
+    onViewLatest: () => void
 }
 
 export const TempModeBar = observer(function TempModeBar({
@@ -33,6 +35,7 @@ export const TempModeBar = observer(function TempModeBar({
     onStep,
     onCommit,
     onDiscard,
+    onViewLatest,
 }: TempModeBarProps) {
     const {t} = useTranslation()
     if (!globalStore.isTempMode) return null
@@ -40,20 +43,49 @@ export const TempModeBar = observer(function TempModeBar({
     const changes = globalStore.tempPlaces.length
     const panelOpen = globalStore.tempReviewPanelOpen
     const marks = globalStore.showTempChanges
+    const viewed = globalStore.tempViewedStep
 
     return (
         <div className={styles.wrap} data-testid="temp-mode-bar">
             <div className={styles.bar}>
                 <ScienceIcon fontSize="small" className={styles.icon} />
                 <span className={styles.label}>
-                    <b>{t('ui.tempMode.label')}</b> — {t('ui.tempMode.body')}
-                    {steps > 0
-                        ? ` · ${t('ui.tempMode.steps', {count: steps})}`
-                        : null}
+                    <b>{t('ui.tempMode.label')}</b> —{' '}
+                    {viewed !== null ? (
+                        // An earlier version on show: say so first, it is
+                        // what the grid is showing.
+                        <span
+                            className={styles.viewing}
+                            data-testid="temp-viewing"
+                        >
+                            {t('ui.tempMode.viewing', {
+                                step: viewed + 1,
+                                count: steps,
+                            })}
+                        </span>
+                    ) : (
+                        <>
+                            {t('ui.tempMode.body')}
+                            {steps > 0
+                                ? ` · ${t('ui.tempMode.steps', {count: steps})}`
+                                : null}
+                        </>
+                    )}
                     {changes > 0
                         ? ` · ${t('ui.tempMode.changed', {count: changes})}`
                         : null}
                 </span>
+                {viewed !== null && (
+                    <button
+                        type="button"
+                        className={`${styles.btn} ${styles.discard}`}
+                        onClick={onViewLatest}
+                        title={String(t('ui.tempMode.latestTip'))}
+                        data-testid="temp-view-latest"
+                    >
+                        {t('ui.tempMode.latest')}
+                    </button>
+                )}
                 {changes > 0 && (
                     <span className={styles.nav}>
                         <button

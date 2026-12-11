@@ -85,6 +85,7 @@ export enum MethodName {
     IsInTempMode = 'isInTempMode',
     GetTempSteps = 'getTempSteps',
     RollbackTempStatus = 'rollbackTempStatus',
+    ViewTempStep = 'viewTempStep',
     ToggleStatus = 'toggleStatus',
     CommitTempStatus = 'commitTempStatus',
     BatchGetCellInfoById = 'batchGetCellInfoById',

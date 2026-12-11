@@ -102,6 +102,14 @@ pub fn rollback_temp_status(
     Ok(mgr.workbook_mut(id)?.rollback_temp_status(keep))
 }
 
+pub fn view_temp_step(
+    mgr: &mut Manager,
+    id: usize,
+    step: Option<usize>,
+) -> Result<bool, ErrorMessage> {
+    Ok(mgr.workbook_mut(id)?.view_temp_step(step))
+}
+
 pub fn get_temp_steps(mgr: &Manager, id: usize) -> Result<Vec<TempStepInfo>, ErrorMessage> {
     Ok(mgr.workbook(id)?.get_temp_steps())
 }

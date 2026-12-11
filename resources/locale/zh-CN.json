@@ -1955,7 +1955,7 @@
             "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
             "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
             "panelTitle": "审阅",
-            "panelHint": "指向某一步，单独突出它改的格子；点击保持突出并跳到它。",
+            "panelHint": "指向某一步，单独突出它的改动；点击可查看这一步刚做完时的表（只读），以及到这一步为止的全部改动。",
             "prevTip": "上一处改动（Alt+↑）",
             "nextTip": "下一处改动（Alt+↓）",
             "outOfView_one": "视野外 {{count}} 处",
@@ -2028,7 +2028,11 @@
                 }
             },
             "jumpTo": "↗ 跳到",
-            "jumpToTip": "这一步的改动都在视野外，跳到第一处"
+            "jumpToTip": "这一步的改动都在视野外，跳到第一处",
+            "viewing": "正在查看第 {{step}} / {{count}} 步 · 只读",
+            "latest": "回到最新",
+            "latestTip": "离开这个早先的版本，回到最新版本",
+            "viewReadOnly": "正在查看早先的版本，只读。点\"回到最新\"后再编辑。"
         },
         "nameManager": {
             "title": "已定义名称",

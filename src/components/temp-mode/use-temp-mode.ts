@@ -32,6 +32,11 @@ export interface TempModeControls {
     rollback: (keep: number) => Promise<void>
     /** Throw every step away and leave temp mode. */
     discard: () => Promise<void>
+    /**
+     * Show the workbook as it was right after step `step`, read-only; `null`
+     * (or the last step) returns to the latest version. Nothing is dropped.
+     */
+    view: (step: number | null) => Promise<void>
 }
 
 export function useTempModeControls(): TempModeControls {
@@ -87,7 +92,14 @@ export function useTempModeControls(): TempModeControls {
         })
     }, [ops, stepsNow, repaint])
 
-    return {commit, rollback, discard}
+    const view = useCallback(
+        async (step: number | null) => {
+            if (await ops.viewTempStep(step)) await repaint()
+        },
+        [ops, repaint]
+    )
+
+    return {commit, rollback, discard, view}
 }
 
 /**
@@ -125,7 +137,8 @@ export function useTempReviewSync(): void {
                         globalStore.setTempReviewData(
                             steps,
                             diff.cells,
-                            diff.lines
+                            diff.lines,
+                            diff.viewedStep ?? null
                         )
                 })
                 .catch(() => undefined)
