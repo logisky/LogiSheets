@@ -17,6 +17,7 @@ import {
     lineAxis,
     lineRect,
     tagPlace,
+    visibilityLine,
 } from './geometry'
 import {FADED} from './paint'
 import styles from './diff-layer.module.scss'
@@ -36,6 +37,11 @@ const seamKey = (l: LineMark) =>
     `line:${l.blockId ?? '-'}:${l.isRow}:${l.start}`
 const blockKey = (b: TempBlockChange) => `block:${b.kind}:${b.blockId}`
 const settingsKey = (blockId: number) => `settings:${blockId}`
+const hiddenKey = (p: TempPropChange) => `hidden:${p.kind}:${p.row}:${p.col}`
+
+/** Rows or columns hidden, the changes that get a seam tag. */
+const isHidden = (p: TempPropChange) =>
+    p.kind === 'rowsHidden' || p.kind === 'colsHidden'
 
 /** A block's settings changes together, one tag per block, in order. */
 export function blockSettings(
@@ -54,9 +60,11 @@ export function blockSettings(
 export function tagTargets(
     lines: readonly LineMark[],
     blocks: readonly TempBlockChange[],
-    settings: readonly (readonly TempPropChange[])[] = []
+    settings: readonly (readonly TempPropChange[])[] = [],
+    props: readonly TempPropChange[] = []
 ): TagTargets {
     const out = new Map<string, TagTarget>()
+    for (const p of props) if (isHidden(p)) out.set(hiddenKey(p), {props: [p]})
     for (const l of lines)
         if (l.kind === 'removed') out.set(seamKey(l), {line: l})
     for (const b of blocks) out.set(blockKey(b), {block: b})
@@ -108,6 +116,60 @@ export function SettingsTags({
                     >
                         {settingsText(s, t)}
                         {s[0].refName ? ` · ${s[0].refName}` : ''}
+                    </span>
+                )
+            })}
+        </>
+    )
+}
+
+/**
+ * The words on each hidden run's seam in view: "3 rows hidden". Hidden lines
+ * are the easiest change to miss — they are out of sight by definition — so
+ * the seam says so in words, like a deleted run's.
+ */
+export function HiddenTags({
+    grid,
+    changes,
+    focus,
+    host,
+}: {
+    grid: Grid
+    changes: readonly TempPropChange[]
+    focus: number | null
+    host: {w: number; h: number}
+}) {
+    const {t} = useTranslation()
+    return (
+        <>
+            {changes.filter(isHidden).map((p) => {
+                const l = visibilityLine(p)
+                const r = lineRect(grid, l, host)
+                if (!r) return null
+                const at = tagPlace(l, r)
+                const faded = focus !== null && !p.steps.includes(focus)
+                const key = hiddenKey(p)
+                return (
+                    <span
+                        key={key}
+                        {...{[TAG_ATTR]: key}}
+                        className={`${styles['seam-tag']} ${
+                            styles['seam-tag-hidden']
+                        } ${
+                            l.isRow
+                                ? styles['seam-tag-row']
+                                : styles['seam-tag-col']
+                        }`}
+                        style={{
+                            left: at.x,
+                            top: at.y,
+                            opacity: faded ? FADED : 1,
+                        }}
+                        data-testid="temp-hidden-tag"
+                    >
+                        {t(`ui.tempMode.prop.hiddenTag.${p.kind}`, {
+                            count: l.count,
+                        })}
                     </span>
                 )
             })}

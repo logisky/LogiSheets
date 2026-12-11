@@ -166,8 +166,9 @@ export interface HighlightRect extends CellRect {
  * appearance; this is the formula editor's `refColorIndices` rule, so a
  * ref's text and its grid range get the same color — keep the two in step.
  * Cross-workbook / cross-sheet / other-sheet refs are skipped; ranges and
- * merged single cells are expanded; indices are clamped to the visible
- * window.
+ * merged single cells are expanded; whole columns and rows span the visible
+ * window; a ref wholly out of view gets no rect, and one partly in view is
+ * cut to the window.
  */
 export const getReferenceHighlightRects = (
     cellRefs: readonly FormulaCellRef[],
@@ -203,8 +204,8 @@ export const getReferenceHighlightRects = (
             continue
         if (cellRef.sheet1 && cellRef.sheet1 !== sheetName) continue
 
-        // Every local ref takes part in coloring, drawn or not (a whole
-        // column `A:A` has no rect yet still has a color in the editor).
+        // Every local ref takes part in coloring, drawn or not (one out of
+        // view has no rect yet still has a color in the editor).
         const key = `${span(cellRef.row1, cellRef.row2)}/${span(
             cellRef.col1,
             cellRef.col2
@@ -214,41 +215,46 @@ export const getReferenceHighlightRects = (
             idx = colorOf.size
             colorOf.set(key, idx)
         }
-        if (cellRef.row1 === undefined || cellRef.col1 === undefined) continue
-        const r1 = clampRow(cellRef.row1)
-        const c1 = clampCol(cellRef.col1)
-        let endRow: number
-        let endCol: number
-        let startRow: number
-        let startCol: number
-
-        if (cellRef.row2 !== undefined && cellRef.col2 !== undefined) {
-            const r2 = clampRow(cellRef.row2)
-            const c2 = clampCol(cellRef.col2)
-            startRow = Math.min(r1, r2)
-            endRow = Math.max(r1, r2)
-            startCol = Math.min(c1, c2)
-            endCol = Math.max(c1, c2)
-        } else {
-            startRow = r1
-            startCol = c1
-            endRow = r1
-            endCol = c1
+        // A whole column (`E:E`) has no rows and a whole row (`3:3`) no
+        // columns: they run across the whole view on that axis.
+        const {row1, col1} = cellRef
+        if (row1 === undefined && col1 === undefined) continue
+        const wholeCol = row1 === undefined
+        const wholeRow = col1 === undefined
+        const lo = (a: number, b?: number) => Math.min(a, b ?? a)
+        const hi = (a: number, b?: number) => Math.max(a, b ?? a)
+        let startRow = wholeCol ? firstRow : lo(row1!, cellRef.row2)
+        let endRow = wholeCol ? lastRow : hi(row1!, cellRef.row2)
+        let startCol = wholeRow ? firstCol : lo(col1!, cellRef.col2)
+        let endCol = wholeRow ? lastCol : hi(col1!, cellRef.col2)
+        // Wholly out of view: nothing to draw. Clamping it would paint the
+        // edge row or column, which the formula does not refer to.
+        if (
+            endRow < firstRow ||
+            startRow > lastRow ||
+            endCol < firstCol ||
+            startCol > lastCol
+        )
+            continue
+        const single = !wholeCol && !wholeRow && cellRef.row2 === undefined
+        if (single && cellRef.col2 === undefined && grid.mergeCells) {
             // A single ref over a merged cell covers the whole merge.
-            if (grid.mergeCells) {
-                for (const m of grid.mergeCells) {
-                    if (
-                        m.startCol <= c1 &&
-                        c1 <= m.endCol &&
-                        m.startRow <= r1 &&
-                        r1 <= m.endRow
-                    ) {
-                        endRow = Math.max(endRow, m.endRow)
-                        endCol = Math.max(endCol, m.endCol)
-                    }
+            for (const m of grid.mergeCells) {
+                if (
+                    m.startCol <= startCol &&
+                    startCol <= m.endCol &&
+                    m.startRow <= startRow &&
+                    startRow <= m.endRow
+                ) {
+                    endRow = Math.max(endRow, m.endRow)
+                    endCol = Math.max(endCol, m.endCol)
                 }
             }
         }
+        startRow = clampRow(startRow)
+        endRow = clampRow(endRow)
+        startCol = clampCol(startCol)
+        endCol = clampCol(endCol)
 
         const sx = originX + xForColStart(startCol, grid)
         const ex = originX + xForColEnd(endCol, grid)

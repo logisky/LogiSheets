@@ -63,17 +63,7 @@ pub const TEMP_MODE_OPEN_REFUSAL: &str = "temp mode is open: this write was not 
      Write with `temp: true` to add it to the branch under review, or commit or \
      discard the temp-mode changes first.";
 
-/// Who made a temp step and what it was, as the host describes it. The engine
-/// stores both verbatim and never interprets them: they exist so the person
-/// reviewing the branch can tell "my edit" from "Watson filled Q3".
-#[derive(Debug, Clone, Default)]
-pub struct StepMeta {
-    /// By convention `"user"`, `"ai"` or `"craft:<id>"`. `None` reads as the
-    /// user.
-    pub author: Option<String>,
-    /// One line for the review list, e.g. `"Fill Q3 sales"`.
-    pub label: Option<String>,
-}
+pub use display::StepMeta;
 
 /// One transaction on the temp branch — the unit a reviewer sees, and the
 /// unit `rollback_temp_status` keeps or drops.
@@ -2017,6 +2007,7 @@ mod tests {
         StepMeta {
             author: Some(author.to_string()),
             label: Some(label.to_string()),
+            description: None,
         }
     }
 

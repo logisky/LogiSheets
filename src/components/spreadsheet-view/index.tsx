@@ -16,6 +16,7 @@ import {
 } from '@/components/engine-canvas/canvas-context-menu'
 import {ViewOverlayLayer} from './view-overlay-layer'
 import {DiffLayer} from '@/components/diff-layer'
+import {goToChange} from '@/components/temp-mode/go-to-change'
 import {InlineCellEditor} from './inline-cell-editor'
 import {ActiveViewBadge} from './active-view-badge'
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
@@ -100,6 +101,17 @@ export const SpreadsheetView = observer(function SpreadsheetView({
         setActiveSheet(idx)
         sessionRef.current?.setCurrentSheetIndex(idx)
     }, [])
+    // Select a cell on any sheet: a trace's tag leads to another sheet.
+    const goToCell = useCallback(
+        (sheetIdx: number, row: number, col: number) =>
+            goToChange(
+                {sheetIdx, row, col},
+                activeSheet,
+                setViewSheet,
+                setSelection
+            ),
+        [activeSheet, setViewSheet, setSelection]
+    )
     // Ctrl/⌘+click on a link cell in this view.
     const followLink = useFollowHyperlink({
         dataSvc,
@@ -248,6 +260,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
                     canvasStartX={canvasPos.x}
                     canvasStartY={canvasPos.y}
                     navigateToCell={navigateToCell}
+                    goToCell={goToCell}
                     selectedData={selectedData}
                 />
                 <ActiveViewBadge active={isActive} />

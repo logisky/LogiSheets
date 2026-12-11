@@ -156,6 +156,28 @@ export function sizeRect(
     )
 }
 
+/**
+ * A run of lines hidden or shown, as the line mark it is drawn like: a hidden
+ * run takes no space, so it is a seam where it was, as deleted lines are; a
+ * shown run is there again, filled on the header as inserted lines are.
+ */
+export function visibilityLine(p: TempPropChange): LineMark {
+    const isRow = p.kind === 'rowsHidden' || p.kind === 'rowsShown'
+    return {
+        sheetIdx: p.sheetIdx ?? 0,
+        crossStart: 0,
+        crossCount: 0,
+        isRow,
+        kind:
+            p.kind === 'rowsHidden' || p.kind === 'colsHidden'
+                ? 'removed'
+                : 'inserted',
+        start: isRow ? p.row : p.col,
+        count: isRow ? p.rowCount : p.colCount,
+        parts: [],
+    }
+}
+
 /** Whether (x, y) is on a block change's outline, where it is or was. */
 export function hitsBlock(
     grid: Grid,
@@ -327,6 +349,13 @@ export function hitTest(
     for (const p of props) {
         if (p.kind !== 'rowHeight' && p.kind !== 'colWidth') continue
         const r = sizeRect(grid, p, host)
+        if (r && within(r)) return {props: [p], rect: r}
+    }
+    // Lines shown again: their header cells. (A hidden run is found by its
+    // tag, as a deleted run is.)
+    for (const p of props) {
+        if (p.kind !== 'rowsShown' && p.kind !== 'colsShown') continue
+        const r = lineRect(grid, visibilityLine(p), host)
         if (r && within(r)) return {props: [p], rect: r}
     }
     const inCells = x >= LeftTop.width && y >= LeftTop.height

@@ -680,8 +680,8 @@ async function craftMayEndTempMode(
     if (globalStore.tempModeOpenedBy !== author) return false
     const steps = await workbook.getTempSteps()
     if (isErrorMessage(steps) || !Array.isArray(steps)) return false
-    return (steps as readonly {author?: string}[]).every(
-        (s) => s.author === author
+    return (steps as readonly {meta?: {author?: string}}[]).every(
+        (s) => s.meta?.author === author
     )
 }
 
@@ -729,10 +729,15 @@ function wrapWorkbookForCraft<T extends object>(
             ) {
                 return async (params: Record<string, unknown>) => {
                     // The host, not the craft, names who made a temp step:
-                    // the review list must not be spoofable.
+                    // the review list must not be spoofable. Its name and
+                    // description are the craft's own, kept as given.
                     const tx = params?.transaction as
-                        {temp?: boolean} | undefined
-                    const transaction = tx?.temp === true ? {...tx, author} : tx
+                        | {temp?: boolean; meta?: Record<string, unknown>}
+                        | undefined
+                    const transaction =
+                        tx?.temp === true
+                            ? {...tx, meta: {...tx.meta, author}}
+                            : tx
                     const out = await (
                         original as (p: unknown) => unknown
                     ).call(target, {

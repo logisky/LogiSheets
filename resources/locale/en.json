@@ -1181,13 +1181,12 @@
             "blockOverlays": "Block overlays always visible",
             "showGridlines": "Show gridlines",
             "showFormulas": "Show formulas",
+            "showValues": "Show cell values",
             "showComments": "Show comments",
             "zoomOut": "Zoom out",
             "zoomIn": "Zoom in",
             "resetZoom": "Reset",
-            "resetZoomTip": "Reset zoom to 100%",
-            "values": "Values",
-            "valuesTip": "Show or hide cell contents"
+            "resetZoomTip": "Reset zoom to 100%"
         },
         "insert": {
             "chart": "Chart",
@@ -1964,7 +1963,11 @@
                 "sizes_one": "{{count}} size",
                 "sizes_other": "{{count}} sizes",
                 "blockSettings_one": "{{count}} block's settings",
-                "blockSettings_other": "{{count}} blocks' settings"
+                "blockSettings_other": "{{count}} blocks' settings",
+                "visibility_one": "{{count}} line hidden or shown",
+                "visibility_other": "{{count}} lines hidden or shown",
+                "names_one": "{{count}} name",
+                "names_other": "{{count}} names"
             },
             "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
             "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
@@ -2065,7 +2068,10 @@
                 "more_one": "+{{count}} more",
                 "more_other": "+{{count}} more",
                 "cells_one": "{{count}} cell written",
-                "cells_other": "{{count}} cells written"
+                "cells_other": "{{count}} cells written",
+                "moreTip_one": "Show {{count}} more",
+                "moreTip_other": "Show {{count}} more",
+                "less": "Show less"
             },
             "prop": {
                 "sheetCreated": "New sheet",
@@ -2117,7 +2123,23 @@
                     "blockDescription": "description",
                     "blockPermissions": "permissions",
                     "sep": ", "
-                }
+                },
+                "rowsHidden": "Rows hidden",
+                "rowsShown": "Rows shown again",
+                "colsHidden": "Columns hidden",
+                "colsShown": "Columns shown again",
+                "hiddenTag": {
+                    "rowsHidden_one": "{{count}} row hidden",
+                    "rowsHidden_other": "{{count}} rows hidden",
+                    "colsHidden_one": "{{count}} column hidden",
+                    "colsHidden_other": "{{count}} columns hidden"
+                },
+                "nameCreated": "New name",
+                "nameDeleted": "Name deleted",
+                "nameChanged": "Name changed",
+                "nameRenamed": "renamed from {{from}}",
+                "nameCreatedAs": "New name: {{formula}}",
+                "nameDeletedWas": "Name deleted (was {{formula}})"
             },
             "leave": {
                 "title": "Leave with unreviewed changes?",
@@ -2193,6 +2215,11 @@
             "refused": "“{{value}}” isn't allowed here.",
             "warned": "“{{value}}” breaks this cell's validation rule.",
             "pick": "Choose a value"
+        },
+        "trace": {
+            "goToTip": "Go to {{ref}}",
+            "otherSheetsTip_one": "{{count}} range on another sheet; click to pick it",
+            "otherSheetsTip_other": "{{count}} ranges on other sheets; click to pick one"
         }
     }
 }

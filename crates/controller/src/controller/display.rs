@@ -940,6 +940,9 @@ pub struct TempPropChange {
     pub to_policy: Option<crate::edit_action::ModifyPolicy>,
     pub from_permissions: Option<crate::edit_action::BlockPermissions>,
     pub to_permissions: Option<crate::edit_action::BlockPermissions>,
+    /// A defined name's definition before and after (see `NameChanged`).
+    pub from_formula: Option<String>,
+    pub to_formula: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, TS)]
@@ -953,9 +956,22 @@ pub enum TempPropKind {
     Unmerged,
     RowHeight,
     ColWidth,
+    /// A run of rows (`row`, `row_count`) hidden, or shown again.
+    RowsHidden,
+    RowsShown,
+    /// A run of columns (`col`, `col_count`) hidden, or shown again.
+    ColsHidden,
+    ColsShown,
     BlockFields,
     BlockDescription,
     BlockPermissions,
+    /// A defined name. `from_text`/`to_text` are its spelling, and
+    /// `from_formula`/`to_formula` what it refers to; `sheet_idx`, `row`,
+    /// `col` are where it points when that is one plain reference.
+    NameCreated,
+    NameDeleted,
+    /// Renamed, redefined, or both.
+    NameChanged,
 }
 
 /// One field of a block as a reviewer compares it.
@@ -977,6 +993,28 @@ pub struct TempFieldFacets {
     pub write_policy: String,
 }
 
+/// Who made a temp step, what to call it and what it was for, as the writer
+/// describes it. The engine stores it verbatim and never interprets it: it
+/// exists so the person reviewing the branch can tell "my edit" from
+/// "Watson filled Q3".
+///
+/// Each field is the writer's to fill. A host in between (Watson's agent
+/// loop, the craft panel) fills only what is missing — except `author`,
+/// which the craft panel always sets, so a craft cannot pass as someone else.
+#[derive(Debug, Clone, Default, PartialEq, TS)]
+#[ts(file_name = "step_meta.ts", rename_all = "camelCase")]
+pub struct StepMeta {
+    /// By convention `"user"`, `"ai"` or `"craft:<id>"`. `None` reads as the
+    /// user.
+    pub author: Option<String>,
+    /// A short name for the review list, e.g. `"Fill Q3 sales"`.
+    pub label: Option<String>,
+    /// What this step did, or why, in a sentence or two, in the reader's
+    /// language: "Filled each store's Q3 sales into column B and totalled
+    /// them in B20". Shown under the label.
+    pub description: Option<String>,
+}
+
 /// One live step of the open temp branch, as the review list shows it. Steps
 /// are numbered from 0 in the order they were made; rolling back to keep `n`
 /// steps keeps indices `0..n`.
@@ -984,11 +1022,8 @@ pub struct TempFieldFacets {
 #[ts(file_name = "temp_step_info.ts", rename_all = "camelCase")]
 pub struct TempStepInfo {
     pub idx: usize,
-    /// Free text the writer gave: `"user"`, `"ai"` or `"craft:<id>"` by
-    /// convention. Absent means the user.
-    pub author: Option<String>,
-    /// One line describing the step, when the writer gave one.
-    pub label: Option<String>,
+    /// Who made it, its name and what it was for, as the writer gave them.
+    pub meta: StepMeta,
     /// Cells this step wrote: their formula or literal changed.
     pub cell_count: usize,
     /// Cells whose value moved because of this step without being written
@@ -1016,6 +1051,10 @@ pub struct TempStepInfo {
     pub merges_changed: usize,
     /// Row heights and column widths it set.
     pub sizes_changed: usize,
+    /// Rows and columns it hid or showed.
+    pub visibility_changed: usize,
+    /// Defined names it created, changed or deleted.
+    pub names_changed: usize,
     /// Blocks whose fields, description or permissions it changed.
     pub block_settings_changed: usize,
     /// Tab positions of the sheets this step changed cells on, ascending.

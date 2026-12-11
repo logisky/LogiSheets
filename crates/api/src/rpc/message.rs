@@ -1020,13 +1020,10 @@ pub struct Transaction {
     /// (discard). A non-temp transaction is REFUSED while a branch is open —
     /// it does not apply, and the branch is left alone.
     pub temp: bool,
-    /// Who made this step, for the temp-mode review list: `"user"`, `"ai"` or
-    /// `"craft:<id>"` by convention. Ignored unless `temp`. Absent reads as
+    /// Who made this step, its name and what it was for, for the temp-mode
+    /// review list. Ignored unless `temp`. Absent reads as an unnamed step by
     /// the user.
-    pub author: Option<String>,
-    /// One line describing the step for the review list. Ignored unless
-    /// `temp`.
-    pub label: Option<String>,
+    pub meta: Option<crate::StepMeta>,
     /// Join the most recent undo step instead of recording one (of the temp
     /// branch's history when `temp`); `undoable` is then ignored. Undo reverts
     /// both together and redo restores both. For layout measured after an

@@ -70,6 +70,8 @@ export function stepSummary(step: TempStepInfo, t: TFunction): string {
     add('sheets', step.sheetsChanged)
     add('merges', step.mergesChanged)
     add('sizes', step.sizesChanged)
+    add('visibility', step.visibilityChanged)
+    add('names', step.namesChanged)
     add('blockSettings', step.blockSettingsChanged)
     return parts.join(' · ')
 }

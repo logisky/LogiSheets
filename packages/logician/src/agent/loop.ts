@@ -34,7 +34,7 @@ import {
     type BlobResolver,
 } from '../projection.js'
 import type {ConversationStore} from '../storage.js'
-import {toLlmTool, ToolRegistry} from '../tool.js'
+import {takeIntent, toLlmTool, ToolRegistry} from '../tool.js'
 import type {Tool, ToolContext, WorkbookClient} from '../tool.js'
 import type {CraftInteractionsApi} from '../craft-interactions-api.js'
 import type {Client} from 'logisheets-web/pure'
@@ -335,6 +335,9 @@ export class Agent {
             return
         }
 
+        // The model's `intent` is for the reviewer, not the tool.
+        const {input, intent} = takeIntent(call.input)
+
         // Confirmation gate.
         const policy = tool.confirmation ?? (tool.mutates ? 'always' : 'never')
         // A write that lands in temp mode is reviewed there, step by step,
@@ -343,7 +346,7 @@ export class Agent {
         if (policy !== 'never' && !(await this.writesAreReviewed())) {
             const decision = await this.confirm(
                 call.name,
-                call.input,
+                input,
                 policy as 'once' | 'always' | 'destructive'
             )
             const ev: UserConfirmEvent = {
@@ -379,6 +382,7 @@ export class Agent {
             workbook: reviewingClient(this.workbook as Client, {
                 review: this.reviewEdits,
                 label: call.name,
+                description: intent,
             }),
             signal: signal ?? new AbortController().signal,
             confirm: async (msg, detail) => {
@@ -393,7 +397,7 @@ export class Agent {
             craftInteractions: this.craftInteractions,
         }
         try {
-            const result = await tool.handler(call.input, ctx)
+            const result = await tool.handler(input, ctx)
             const e: ToolResultEvent = {
                 kind: 'tool_result',
                 id: newEventId(),
