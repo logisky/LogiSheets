@@ -115,6 +115,41 @@ fn open_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("could not open {url:?}: {e}"))
 }
 
+/// Set while the page has something a close would lose (temp-mode steps not
+/// yet accepted). The webview shows no "leave?" prompt of its own, so the
+/// shell holds the close and asks the page to ask instead.
+#[derive(Default)]
+struct CloseGuard(std::sync::atomic::AtomicBool);
+
+impl CloseGuard {
+    fn on(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The page says whether a close should be held.
+#[tauri::command]
+fn set_close_guard(on: bool, guard: tauri::State<'_, CloseGuard>) {
+    guard.0.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The person chose to leave anyway: drop the guard and close.
+#[tauri::command]
+fn leave_now(app: tauri::AppHandle, guard: tauri::State<'_, CloseGuard>) {
+    guard.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.close();
+    }
+}
+
+/// Hand the question to the page (`LeaveGuard` in the web app).
+fn ask_page_to_confirm_leave(app: &tauri::AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_focus();
+        let _ = main.eval("window.__logisheetsLeaveRequested?.()");
+    }
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         // Device-scoped craft storage (backs the web app's window.craftStorage).
@@ -130,9 +165,20 @@ pub fn run() {
         })
         // A pop-out renders from the main window's JS realm, so it is dead
         // UI once that is gone.
+        .manage(CloseGuard::default())
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                close_popouts(window.app_handle().clone());
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                tauri::WindowEvent::Destroyed => close_popouts(window.app_handle().clone()),
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if window.state::<CloseGuard>().on() =>
+                {
+                    api.prevent_close();
+                    ask_page_to_confirm_leave(window.app_handle());
+                }
+                _ => {}
             }
         });
 
@@ -160,6 +206,8 @@ pub fn run() {
             db::db_conn_test,
             db::db_query,
             close_popouts,
+            set_close_guard,
+            leave_now,
             commands::handle,
         ]);
 
@@ -182,9 +230,21 @@ pub fn run() {
         db::db_conn_test,
         db::db_query,
         close_popouts,
+        set_close_guard,
+        leave_now,
     ]);
 
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running LogiSheets desktop app");
+        .build(tauri::generate_context!())
+        .expect("error while building LogiSheets desktop app")
+        .run(|app, event| {
+            // Quitting the app (⌘Q, the menu) is held the same way as closing
+            // its window.
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+                if app.state::<CloseGuard>().on() {
+                    api.prevent_exit();
+                    ask_page_to_confirm_leave(app);
+                }
+            }
+        });
 }

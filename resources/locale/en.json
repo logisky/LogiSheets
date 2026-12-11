@@ -2118,6 +2118,13 @@
                     "blockPermissions": "permissions",
                     "sep": ", "
                 }
+            },
+            "leave": {
+                "title": "Leave with unreviewed changes?",
+                "body_one": "{{count}} step in temp mode has not been accepted. If you leave now, it is lost.",
+                "body_other": "{{count}} steps in temp mode have not been accepted. If you leave now, they are lost.",
+                "leave": "Leave anyway",
+                "stay": "Stay"
             }
         },
         "nameManager": {

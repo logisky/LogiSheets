@@ -15,6 +15,7 @@ import {NO_SELECTION, nextSelection} from './selection-suppression'
 import {observer} from 'mobx-react-lite'
 import {
     TempReviewPanel,
+    LeaveGuard,
     TEMP_REVIEW_PANEL_WIDTH,
     goToChange,
     useTempModeControls,
@@ -127,6 +128,7 @@ export const RootContainer = observer(function RootContainer() {
                     />
                 }
             />
+            <LeaveGuard />
             <TempReviewPanel
                 onRollback={(keep) => void rollback(keep)}
                 onView={view}

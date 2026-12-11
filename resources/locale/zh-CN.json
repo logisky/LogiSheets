@@ -2118,6 +2118,13 @@
                     "blockPermissions": "权限",
                     "sep": "、"
                 }
+            },
+            "leave": {
+                "title": "有未审阅的改动，仍要离开吗？",
+                "body_one": "暂存模式里还有 {{count}} 步没有接受，现在离开就会丢失。",
+                "body_other": "暂存模式里还有 {{count}} 步没有接受，现在离开就会丢失。",
+                "leave": "仍然离开",
+                "stay": "留下"
             }
         },
         "nameManager": {

@@ -1,4 +1,5 @@
 export {TempModeBar} from './TempModeBar'
+export {LeaveGuard} from './LeaveGuard'
 export type {TempModeBarProps} from './TempModeBar'
 export {TempReviewPanel, TEMP_REVIEW_PANEL_WIDTH} from './TempReviewPanel'
 export type {TempReviewPanelProps} from './TempReviewPanel'
