@@ -3,6 +3,7 @@ import {createContext} from 'react'
 import {SelectedData} from 'logisheets-engine'
 import type {
     CellLayout,
+    TempBlockChange,
     TempCellChange,
     TempLineChange,
     TempStepInfo,
@@ -66,6 +67,7 @@ export class GlobalStore {
             tempSteps: observableRef,
             tempChanges: observableRef,
             tempLines: observableRef,
+            tempBlocks: observableRef,
             tempLineMarks: computed,
             tempPlaces: computed,
             tempViewWindow: observableRef,
@@ -150,6 +152,7 @@ export class GlobalStore {
             this.tempSteps = []
             this.tempChanges = []
             this.tempLines = []
+            this.tempBlocks = []
             this.hoveredTempStep = null
             this.tempViewedStep = null
             this.pointedTempStep = null
@@ -199,6 +202,9 @@ export class GlobalStore {
     /** Rows and columns the review inserted or removed. */
     tempLines: readonly TempLineChange[] = []
 
+    /** Blocks the branch created, removed or moved. */
+    tempBlocks: readonly TempBlockChange[] = []
+
     /** The line runs as the grid marks them: removals at one gap merged. */
     get tempLineMarks(): readonly LineMark[] {
         return lineMarks(this.tempLines)
@@ -228,18 +234,24 @@ export class GlobalStore {
 
     /** Every stop of the review — cells and line marks — in reading order. */
     get tempPlaces(): readonly ReviewPlace[] {
-        return reviewPlaces(this.tempChanges, this.tempLineMarks)
+        return reviewPlaces(
+            this.tempChanges,
+            this.tempLineMarks,
+            this.tempBlocks
+        )
     }
 
     setTempReviewData(
         steps: readonly TempStepInfo[],
         changes: readonly TempCellChange[],
         lines: readonly TempLineChange[] = [],
-        viewedStep: number | null = null
+        viewedStep: number | null = null,
+        blocks: readonly TempBlockChange[] = []
     ) {
         this.tempSteps = steps
         this.tempChanges = changes
         this.tempLines = lines
+        this.tempBlocks = blocks
         this.tempViewedStep = viewedStep
         // A step rolled away cannot stay focused.
         if (

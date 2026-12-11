@@ -1950,7 +1950,13 @@
                 "blockColsInserted_one": "块内 +{{count}} 列",
                 "blockColsInserted_other": "块内 +{{count}} 列",
                 "blockColsRemoved_one": "块内 −{{count}} 列",
-                "blockColsRemoved_other": "块内 −{{count}} 列"
+                "blockColsRemoved_other": "块内 −{{count}} 列",
+                "blocksCreated_one": "+{{count}} 个块",
+                "blocksCreated_other": "+{{count}} 个块",
+                "blocksRemoved_one": "−{{count}} 个块",
+                "blocksRemoved_other": "−{{count}} 个块",
+                "blocksMoved_one": "移动 {{count}} 个块",
+                "blocksMoved_other": "移动 {{count}} 个块"
             },
             "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
             "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
@@ -2032,7 +2038,16 @@
             "viewing": "正在查看第 {{step}} / {{count}} 步 · 只读",
             "latest": "回到最新",
             "latestTip": "离开这个早先的版本，回到最新版本",
-            "viewReadOnly": "正在查看早先的版本，只读。点\"回到最新\"后再编辑。"
+            "viewReadOnly": "正在查看早先的版本，只读。点\"回到最新\"后再编辑。",
+            "block": {
+                "created": "新建块",
+                "removed": "已删除块",
+                "moved": "块已移动",
+                "at": "位于 {{range}}",
+                "was": "原位于 {{range}}",
+                "from": "从 {{from}} 移到 {{to}}",
+                "fromGone": "从已删除的位置移到 {{to}}"
+            }
         },
         "nameManager": {
             "title": "已定义名称",

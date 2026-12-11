@@ -43,6 +43,28 @@
     white-space: nowrap;
 }
 
+// A changed block's words, on its top edge: amber for a new or moved
+// block, red for a deleted one.
+.block-tag {
+    position: absolute;
+    pointer-events: none;
+    z-index: 2;
+    transform: translateY(-50%);
+    padding: 0 5px;
+    border: 1px solid #f1d39a;
+    border-radius: 4px;
+    background: #fff;
+    color: #93590b;
+    font-size: 10px;
+    line-height: 14px;
+    white-space: nowrap;
+}
+
+.block-tag-removed {
+    border-color: #f4c7c3;
+    color: #b42318;
+}
+
 .seam-tag-row {
     transform: translateY(-50%);
 }

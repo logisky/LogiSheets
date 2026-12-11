@@ -90,6 +90,9 @@ pub struct TempStep {
     /// ran and never changed after. The review reads the branch's line
     /// changes from these records alone (see [`LineEvent`]).
     pub lines: Vec<LineEvent>,
+    /// The blocks this step created, removed or moved, written when it ran
+    /// and never changed after.
+    pub blocks: Vec<crate::navigator::BlockEvent>,
     /// The branch head right after this step. `Status` is persistent, so
     /// keeping one per step is cheap, and it is what lets a rollback land on
     /// any step even after the branch's own undo history (capped at 50) has
@@ -747,6 +750,7 @@ impl Controller {
             col_inserted: vec![],
             col_removed: vec![],
             block_lines: vec![],
+            block_events: vec![],
             header_updated: HashSet::new(),
         };
         let result = executor.execute_and_calc(exec_action);
@@ -799,6 +803,7 @@ impl Controller {
                 );
                 // Block lines come per payload, already anchored to the
                 // block as each payload found it; reading follows the chain.
+                let step_blocks = result.block_events.clone();
                 step_lines.extend(result.block_lines.iter().map(|c| LineEvent {
                     sheet_id: c.sheet_id,
                     block_id: Some(c.block_id),
@@ -878,6 +883,7 @@ impl Controller {
                     cols_inserted: step_shape.2,
                     cols_removed: step_shape.3,
                     lines: step_lines.clone(),
+                    blocks: step_blocks.clone(),
                     status_after: status_after.clone(),
                 };
                 match record {
@@ -895,6 +901,7 @@ impl Controller {
                             last.cols_inserted += step_shape.2;
                             last.cols_removed += step_shape.3;
                             last.lines.extend(step_lines.iter().cloned());
+                            last.blocks.extend(step_blocks.iter().cloned());
                             last.status_after = status_after.clone();
                         }
                         // Nothing to join: it is a step of its own.
@@ -986,6 +993,7 @@ impl Controller {
                     col_inserted: vec![],
                     col_removed: vec![],
                     block_lines: vec![],
+                    block_events: vec![],
                     header_updated: HashSet::new(),
                 };
 
@@ -1109,6 +1117,7 @@ impl Controller {
                     col_inserted: vec![],
                     col_removed: vec![],
                     block_lines: vec![],
+                    block_events: vec![],
                     header_updated: HashSet::new(),
                 };
                 match executor.calc() {

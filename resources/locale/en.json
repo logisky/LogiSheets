@@ -1950,7 +1950,13 @@
                 "blockColsInserted_one": "+{{count}} block column",
                 "blockColsInserted_other": "+{{count}} block columns",
                 "blockColsRemoved_one": "−{{count}} block column",
-                "blockColsRemoved_other": "−{{count}} block columns"
+                "blockColsRemoved_other": "−{{count}} block columns",
+                "blocksCreated_one": "+{{count}} block",
+                "blocksCreated_other": "+{{count}} blocks",
+                "blocksRemoved_one": "−{{count}} block",
+                "blocksRemoved_other": "−{{count}} blocks",
+                "blocksMoved_one": "{{count}} block moved",
+                "blocksMoved_other": "{{count}} blocks moved"
             },
             "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
             "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
@@ -2032,7 +2038,16 @@
             "viewing": "Viewing step {{step}} of {{count}} · read-only",
             "latest": "Back to latest",
             "latestTip": "Leave this earlier version and show the latest one again",
-            "viewReadOnly": "You are viewing an earlier version, which is read-only. Choose \"Back to latest\" to edit."
+            "viewReadOnly": "You are viewing an earlier version, which is read-only. Choose \"Back to latest\" to edit.",
+            "block": {
+                "created": "New block",
+                "removed": "Block deleted",
+                "moved": "Block moved",
+                "at": "At {{range}}",
+                "was": "Was at {{range}}",
+                "from": "From {{from}} to {{to}}",
+                "fromGone": "From a place since deleted, to {{to}}"
+            }
         },
         "nameManager": {
             "title": "Defined names",

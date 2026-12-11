@@ -22,6 +22,14 @@
  *                   exists, so it does not drift as lines shift; removals
  *                   that meet at one gap are one seam (see `LineMark`).
  *
+ * Blocks the branch created, removed or moved get an outline of their own,
+ * with a tag on its top edge naming what happened:
+ *
+ *   - created:      a dashed amber outline round the block.
+ *   - moved:        the same where it is now, and a grey dashed outline
+ *                   where it was.
+ *   - removed:      a dashed red outline, faintly tinted, where it was.
+ *
  * While a step is singled out in the review panel, every other step's marks
  * fade. Hovering a mark opens a card with before/after, the formula and the
  * step that made it. The layer never takes a pointer event: hover is a
@@ -39,7 +47,11 @@ import {
     yForRowEnd,
     yForRowStart,
 } from 'logisheets-engine'
-import type {TempCellChange, TempLineChange} from 'logisheets-web'
+import type {
+    TempBlockChange,
+    TempCellChange,
+    TempLineChange,
+} from 'logisheets-web'
 import {globalStore} from '@/store'
 import {useHostWindow} from '@/ui/popout-window'
 import {
@@ -106,6 +118,152 @@ function visible(grid: Grid, c: {row: number; col: number}): boolean {
     const c1 = grid.columns[grid.columns.length - 1]?.idx
     if (r0 === undefined || c0 === undefined) return false
     return c.row >= r0 && c.row <= r1! && c.col >= c0 && c.col <= c1!
+}
+
+/** How close (px) the pointer must come to a block's outline to hover it. */
+const BLOCK_REACH = 4
+/** A removed block's tint, under its red outline. */
+const REMOVED_FILL = '#fdecea'
+/** The block tag's rough size, for hovering it. */
+const BLOCK_TAG = {w: 140, h: 16}
+
+type Sides = {top: boolean; right: boolean; bottom: boolean; left: boolean}
+
+/**
+ * Where a block-sized area sits on screen, clipped to the view, and which of
+ * its sides are in view (a side scrolled away is not drawn). `null` when
+ * none of it shows.
+ */
+function areaBox(
+    grid: Grid,
+    a: {row: number; col: number; rowCount: number; colCount: number}
+): {r: Rect; sides: Sides} | null {
+    const r0 = grid.rows[0]?.idx
+    const r1 = grid.rows[grid.rows.length - 1]?.idx
+    const c0 = grid.columns[0]?.idx
+    const c1 = grid.columns[grid.columns.length - 1]?.idx
+    if (r0 === undefined || r1 === undefined) return null
+    if (c0 === undefined || c1 === undefined) return null
+    const lastRow = a.row + a.rowCount - 1
+    const lastCol = a.col + a.colCount - 1
+    const rlo = Math.max(a.row, r0)
+    const rhi = Math.min(lastRow, r1)
+    const clo = Math.max(a.col, c0)
+    const chi = Math.min(lastCol, c1)
+    if (rlo > rhi || clo > chi) return null
+    const x = LeftTop.width + xForColStart(clo, grid)
+    const y = LeftTop.height + yForRowStart(rlo, grid)
+    return {
+        r: {
+            x,
+            y,
+            w: LeftTop.width + xForColEnd(chi, grid) - x,
+            h: LeftTop.height + yForRowEnd(rhi, grid) - y,
+        },
+        sides: {
+            top: a.row >= r0,
+            right: lastCol <= c1,
+            bottom: lastRow <= r1,
+            left: a.col >= c0,
+        },
+    }
+}
+
+/** Where a moved block used to be, as an area. */
+function fromArea(b: TempBlockChange) {
+    if (b.kind !== 'moved' || b.fromRow === undefined) return null
+    if (b.fromCol === undefined) return null
+    return {
+        row: b.fromRow,
+        col: b.fromCol,
+        rowCount: b.rowCount,
+        colCount: b.colCount,
+    }
+}
+
+function strokeSides(
+    ctx: CanvasRenderingContext2D,
+    {r, sides}: {r: Rect; sides: Sides}
+) {
+    // Just inside the box, so the line is not cut by the cells' clip.
+    const x0 = Math.round(r.x) + 1
+    const y0 = Math.round(r.y) + 1
+    const x1 = Math.round(r.x + r.w) - 1
+    const y1 = Math.round(r.y + r.h) - 1
+    ctx.beginPath()
+    if (sides.top) line(ctx, x0, y0, x1, y0)
+    if (sides.right) line(ctx, x1, y0, x1, y1)
+    if (sides.bottom) line(ctx, x0, y1, x1, y1)
+    if (sides.left) line(ctx, x0, y0, x0, y1)
+    ctx.stroke()
+}
+
+function paintBlocks(
+    ctx: CanvasRenderingContext2D,
+    grid: Grid,
+    blocks: readonly TempBlockChange[],
+    focus: number | null
+) {
+    for (const b of blocks) {
+        ctx.globalAlpha = focus === null || b.step === focus ? 1 : FADED
+        const from = fromArea(b)
+        const was = from && areaBox(grid, from)
+        if (was) {
+            ctx.strokeStyle = GHOST
+            ctx.lineWidth = 1
+            ctx.setLineDash([3, 3])
+            strokeSides(ctx, was)
+        }
+        const box = areaBox(grid, b)
+        if (!box) continue
+        if (b.kind === 'removed') {
+            ctx.fillStyle = REMOVED_FILL
+            ctx.fillRect(box.r.x, box.r.y, box.r.w, box.r.h)
+        }
+        ctx.strokeStyle = b.kind === 'removed' ? SEAM : EDGE
+        ctx.lineWidth = 2
+        ctx.setLineDash([6, 3])
+        strokeSides(ctx, box)
+    }
+    ctx.setLineDash([])
+    ctx.globalAlpha = 1
+}
+
+/** Where a block's tag sits: on its top edge, a little in from the left. */
+function blockTagPlace(r: Rect): {x: number; y: number} {
+    return {x: r.x + TAG_INSET, y: r.y}
+}
+
+/** Whether (x, y) is on a block change's outline (either place) or tag. */
+function hitsBlock(grid: Grid, b: TempBlockChange, x: number, y: number) {
+    const near = (box: {r: Rect; sides: Sides}) => {
+        const {r, sides} = box
+        const inX = x >= r.x - BLOCK_REACH && x <= r.x + r.w + BLOCK_REACH
+        const inY = y >= r.y - BLOCK_REACH && y <= r.y + r.h + BLOCK_REACH
+        return (
+            (sides.top && inX && Math.abs(y - r.y) <= BLOCK_REACH) ||
+            (sides.bottom && inX && Math.abs(y - (r.y + r.h)) <= BLOCK_REACH) ||
+            (sides.left && inY && Math.abs(x - r.x) <= BLOCK_REACH) ||
+            (sides.right && inY && Math.abs(x - (r.x + r.w)) <= BLOCK_REACH)
+        )
+    }
+    const box = areaBox(grid, b)
+    if (box) {
+        if (near(box)) return box.r
+        if (box.sides.top) {
+            const tag = blockTagPlace(box.r)
+            if (
+                x >= tag.x &&
+                x < tag.x + BLOCK_TAG.w &&
+                Math.abs(y - tag.y) <= BLOCK_TAG.h / 2
+            )
+                return box.r
+        }
+    }
+    const from = fromArea(b)
+    const was = from && areaBox(grid, from)
+    if (was && near(was)) return was.r
+    return null
 }
 
 /** Width of the bar on a block's edge that marks its inserted lines. */
@@ -328,6 +486,7 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     const show = globalStore.isTempMode && globalStore.showTempChanges
     const all = globalStore.tempChanges
     const allLines = globalStore.tempLineMarks
+    const allBlocks = globalStore.tempBlocks
     const changes = useMemo(
         () => (show ? all.filter((c) => c.sheetIdx === sheetIdx) : []),
         [show, all, sheetIdx]
@@ -335,6 +494,10 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
     const lines = useMemo(
         () => (show ? allLines.filter((l) => l.sheetIdx === sheetIdx) : []),
         [show, allLines, sheetIdx]
+    )
+    const blocks = useMemo(
+        () => (show ? allBlocks.filter((b) => b.sheetIdx === sheetIdx) : []),
+        [show, allBlocks, sheetIdx]
     )
     const focus = globalStore.focusedTempStep
 
@@ -357,13 +520,18 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
         const cells = prepare(cellsCanvasRef.current, size, hostWin)
         const headers = prepare(headersCanvasRef.current, size, hostWin)
         if (!cells || !headers) return
-        if (!grid || (changes.length === 0 && lines.length === 0)) return
+        if (
+            !grid ||
+            (changes.length === 0 && lines.length === 0 && blocks.length === 0)
+        )
+            return
         const inView = changes.filter((c) => visible(grid, c))
         // Cell marks and the grid part of a seam: never over the headers.
         cells.save()
         cells.beginPath()
         cells.rect(LeftTop.width, LeftTop.height, size.w, size.h)
         cells.clip()
+        paintBlocks(cells, grid, blocks, focus)
         paint(cells, grid, inView, focus)
         paintLines(cells, grid, lines, focus, size)
         cells.restore()
@@ -376,9 +544,9 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
         headers.clip()
         paintLines(headers, grid, lines, focus, size)
         headers.restore()
-    }, [grid, changes, lines, focus, size, hostWin])
+    }, [grid, changes, lines, blocks, focus, size, hostWin])
 
-    const card = useHoverCard(rootRef, grid, changes, lines, hostWin)
+    const card = useHoverCard(rootRef, grid, changes, lines, blocks, hostWin)
 
     // The card is a sibling, not a child: the root multiplies onto the grid,
     // and a card inside it would let the cells show through. The headers are
@@ -403,6 +571,7 @@ export const DiffLayer: FC<DiffLayerProps> = observer(function DiffLayer({
             {grid && (
                 <SeamTags grid={grid} lines={lines} focus={focus} host={size} />
             )}
+            {grid && <BlockTags grid={grid} blocks={blocks} focus={focus} />}
             {card && <ChangeCard {...card} />}
         </>
     )
@@ -471,9 +640,52 @@ function SeamTags({
     )
 }
 
+/** The words on each changed block in view, on its top edge. */
+function BlockTags({
+    grid,
+    blocks,
+    focus,
+}: {
+    grid: Grid
+    blocks: readonly TempBlockChange[]
+    focus: number | null
+}) {
+    const {t} = useTranslation()
+    return (
+        <>
+            {blocks.map((b) => {
+                const box = areaBox(grid, b)
+                if (!box || !box.sides.top) return null
+                const at = blockTagPlace(box.r)
+                const faded = focus !== null && b.step !== focus
+                return (
+                    <span
+                        key={`${b.kind}:${b.blockId}`}
+                        className={`${styles['block-tag']} ${
+                            b.kind === 'removed'
+                                ? styles['block-tag-removed']
+                                : ''
+                        }`}
+                        style={{
+                            left: at.x,
+                            top: at.y,
+                            opacity: faded ? FADED : 1,
+                        }}
+                        data-testid="temp-block-tag"
+                    >
+                        {t(`ui.tempMode.block.${b.kind}`)}
+                        {b.refName ? ` · ${b.refName}` : ''}
+                    </span>
+                )
+            })}
+        </>
+    )
+}
+
 interface CardState {
     change?: TempCellChange
     line?: LineMark
+    block?: TempBlockChange
     rect: Rect
     /** Width of the layer, to flip the card left near the right edge. */
     hostWidth: number
@@ -488,6 +700,7 @@ function useHoverCard(
     grid: Grid | null,
     changes: readonly TempCellChange[],
     lines: readonly LineMark[],
+    blocks: readonly TempBlockChange[],
     hostWin: Window
 ): CardState | null {
     const [card, setCard] = useState<CardState | null>(null)
@@ -497,9 +710,13 @@ function useHoverCard(
         // or elsewhere. The next mouse move opens it again. (The pointed step
         // this layer set was released by the previous run's cleanup.)
         setCard(null)
-        if (!grid || (changes.length === 0 && lines.length === 0)) return
+        if (
+            !grid ||
+            (changes.length === 0 && lines.length === 0 && blocks.length === 0)
+        )
+            return
         let timer: ReturnType<typeof setTimeout> | undefined
-        let pending: TempCellChange | LineMark | null = null
+        let pending: TempCellChange | LineMark | TempBlockChange | null = null
         // Whether this layer set the pointed step. Each view has a layer of
         // its own, all listening to the same window: one the pointer is not
         // over must not clear what another one is showing.
@@ -593,11 +810,22 @@ function useHoverCard(
                         hostWidth: box.width,
                     }
             }
+            // A block's outline last: a cell on its edge is the closer
+            // change.
+            if (!hit && inCells) {
+                for (const b of blocks) {
+                    const r = hitsBlock(grid, b, x, y)
+                    if (r) {
+                        hit = {block: b, rect: r, hostWidth: box.width}
+                        break
+                    }
+                }
+            }
             if (!hit) {
                 release()
                 return
             }
-            const target = (hit.change ?? hit.line)!
+            const target = (hit.change ?? hit.line ?? hit.block)!
             if (target === pending) return
             clear()
             pending = target
@@ -610,7 +838,9 @@ function useHoverCard(
             }
             const step = found.change
                 ? found.change.step
-                : found.line!.parts[0].step
+                : found.line
+                  ? found.line.parts[0].step
+                  : found.block!.step
             timer = setTimeout(() => {
                 setCard(found)
                 globalStore.setPointedTempStep(step)
@@ -624,7 +854,7 @@ function useHoverCard(
             if (owned) globalStore.setPointedTempStep(null)
             doc.removeEventListener('mousemove', onMove)
         }
-    }, [rootRef, grid, changes, lines, hostWin])
+    }, [rootRef, grid, changes, lines, blocks, hostWin])
 
     return card
 }
@@ -634,6 +864,7 @@ const CARD_WIDTH = 240
 const ChangeCard = observer(function ChangeCard({
     change,
     line,
+    block,
     rect,
     hostWidth,
 }: CardState) {
@@ -659,6 +890,12 @@ const ChangeCard = observer(function ChangeCard({
                 </>
             )}
             {line && <LineCardBody line={line} />}
+            {block && (
+                <>
+                    <BlockCardBody block={block} />
+                    <StepLine idx={block.step} caused={false} />
+                </>
+            )}
         </div>
     )
 })
@@ -710,6 +947,40 @@ function CellCardBody({change}: {change: TempCellChange}) {
                     </div>
                 )
             )}
+        </>
+    )
+}
+
+/** A block-sized area in A1 notation: `B2:D9`. */
+function areaName(a: {
+    row: number
+    col: number
+    rowCount: number
+    colCount: number
+}): string {
+    const end = `${toA1notation(a.col + a.colCount - 1)}${a.row + a.rowCount}`
+    return `${toA1notation(a.col)}${a.row + 1}:${end}`
+}
+
+function BlockCardBody({block}: {block: TempBlockChange}) {
+    const {t} = useTranslation()
+    const here = areaName(block)
+    const from = fromArea(block)
+    let where: string
+    if (block.kind === 'removed')
+        where = t('ui.tempMode.block.was', {range: here})
+    else if (block.kind === 'moved')
+        where = from
+            ? t('ui.tempMode.block.from', {from: areaName(from), to: here})
+            : t('ui.tempMode.block.fromGone', {to: here})
+    else where = t('ui.tempMode.block.at', {range: here})
+    return (
+        <>
+            <div className={styles['card-head']}>
+                <b>{t(`ui.tempMode.block.${block.kind}`)}</b>
+                {block.refName ? ` · ${block.refName}` : ''}
+            </div>
+            <div className={styles['card-label']}>{where}</div>
         </>
     )
 }

@@ -8,21 +8,23 @@ use crate::{
         FormulaFormat, LineEventKind, StepMeta, TempStatus,
         display::{
             BlockDataRow, BlockField, BlockInfo, CellCoordinateWithSheet, CellPosition,
-            ShadowCellInfo, SheetInfo, TempCellChange, TempChangeKind, TempLineChange,
-            TempLineChangeKind, TempStatusDiff, TempStepInfo, Value as DisplayValue,
+            ShadowCellInfo, SheetInfo, TempBlockChange, TempBlockChangeKind, TempCellChange,
+            TempChangeKind, TempLineChange, TempLineChangeKind, TempStatusDiff, TempStepInfo,
+            Value as DisplayValue,
         },
         positions_of,
         status::Status,
     },
     edit_action::{ActionEffect, PayloadsAction, SheetCellId, StatusCode},
     lock::{Locked, locked_write, new_locked},
+    navigator::BlockEventKind,
 };
 use crate::{
     edit_action::{EditAction, EphemeralCellInput},
     errors::{Error, Result},
 };
 use logisheets_base::{
-    BlockCellId, BlockId, CellId, ColId, FuncId, RowId, SheetId, TextId,
+    BlockCellId, BlockId, CellId, ColId, FuncId, NormalCellId, RowId, SheetId, TextId,
     async_func::{AsyncCalcResult, Task},
     errors::BasicError,
 };
@@ -538,7 +540,9 @@ impl Workbook {
                     .updated_cells
                     .iter()
                     .chain(step.style_updated.iter())
-                    .filter_map(|(sheet_id, _)| sheets.get_sheet_idx(sheet_id))
+                    .map(|(sheet_id, _)| sheet_id)
+                    .chain(step.blocks.iter().map(|e| &e.sheet_id))
+                    .filter_map(|sheet_id| sheets.get_sheet_idx(sheet_id))
                     .collect::<std::collections::BTreeSet<_>>()
                     .into_iter()
                     .collect();
@@ -550,6 +554,9 @@ impl Workbook {
                         .filter(|e| (e.kind == LineEventKind::Inserted) == inserted)
                         .map(|e| e.ids.len())
                         .sum()
+                };
+                let blocks = |f: fn(&BlockEventKind) -> bool| -> usize {
+                    step.blocks.iter().filter(|e| f(&e.kind)).count()
                 };
                 TempStepInfo {
                     idx,
@@ -566,6 +573,9 @@ impl Workbook {
                     block_rows_removed: block_lines(true, false),
                     block_cols_inserted: block_lines(false, true),
                     block_cols_removed: block_lines(false, false),
+                    blocks_created: blocks(|k| matches!(k, BlockEventKind::Created)),
+                    blocks_removed: blocks(|k| matches!(k, BlockEventKind::Removed { .. })),
+                    blocks_moved: blocks(|k| matches!(k, BlockEventKind::Moved { .. })),
                     sheet_idxs,
                 }
             })
@@ -1501,9 +1511,11 @@ impl Workbook {
         }
         cells.sort_by_key(|c| (c.sheet_idx, c.row, c.col));
         let lines = temp_line_changes(temp, now);
+        let blocks = temp_block_changes(temp, now);
         Ok(TempStatusDiff {
             cells,
             lines,
+            blocks,
             viewed_step: self.controller.viewed_temp_step(),
         })
     }
@@ -1679,6 +1691,131 @@ fn cell_positions(
             }
         }
     }
+    out
+}
+
+/// The blocks the shown steps created, removed or moved, each folded into one
+/// change. Reads the steps' own records: the cost is the number of block
+/// events, never the size of a sheet.
+fn temp_block_changes(temp: &TempStatus, now: &Status) -> Vec<TempBlockChange> {
+    #[derive(Default)]
+    struct Fold {
+        created: Option<usize>,
+        /// Where it was before the branch, if a move came first.
+        first_from: Option<NormalCellId>,
+        moved: Option<usize>,
+        removed: Option<(NormalCellId, usize, usize, usize)>,
+    }
+    let mut folds: Vec<((SheetId, BlockId), Fold)> = Vec::new();
+    for (idx, step) in temp.shown_steps().iter().enumerate() {
+        for e in &step.blocks {
+            let key = (e.sheet_id, e.block_id);
+            let i = match folds.iter().position(|(k, _)| *k == key) {
+                Some(i) => i,
+                None => {
+                    folds.push((key, Fold::default()));
+                    folds.len() - 1
+                }
+            };
+            let f = &mut folds[i].1;
+            match &e.kind {
+                BlockEventKind::Created => f.created = Some(idx),
+                BlockEventKind::Moved { from } => {
+                    if f.created.is_none() && f.moved.is_none() {
+                        f.first_from = Some(*from);
+                    }
+                    f.moved = Some(idx);
+                }
+                BlockEventKind::Removed { master, rows, cols } => {
+                    if f.created.take().is_none() {
+                        let at = f.first_from.unwrap_or(*master);
+                        f.removed = Some((at, *rows, *cols, idx));
+                    }
+                    f.moved = None;
+                    f.first_from = None;
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for ((sheet_id, block_id), f) in folds {
+        let Some(sheet_idx) = now.sheet_info_manager.get_sheet_idx(&sheet_id) else {
+            continue;
+        };
+        let nav = &now.navigator;
+        let change = |kind,
+                      (row, col),
+                      (row_count, col_count),
+                      from: Option<(usize, usize)>,
+                      ref_name,
+                      step| TempBlockChange {
+            sheet_idx,
+            block_id,
+            kind,
+            row,
+            col,
+            row_count,
+            col_count,
+            from_row: from.map(|p| p.0),
+            from_col: from.map(|p| p.1),
+            ref_name,
+            step,
+        };
+        if let Some((master, rows, cols, step)) = f.removed {
+            // Its place is gone too when the rows or columns under it were
+            // removed; then there is nowhere to draw it.
+            if let Ok(at) = nav.fetch_normal_cell_idx(&sheet_id, &master) {
+                let name = temp
+                    .fork_status
+                    .block_schema_manager
+                    .fetch_block_ref_name(sheet_id, block_id);
+                out.push(change(
+                    TempBlockChangeKind::Removed,
+                    at,
+                    (rows, cols),
+                    None,
+                    name,
+                    step,
+                ));
+            }
+        }
+        let standing = f
+            .created
+            .map(|s| (TempBlockChangeKind::Created, s))
+            .or(f.moved.map(|s| (TempBlockChangeKind::Moved, s)));
+        let Some((kind, step)) = standing else {
+            continue;
+        };
+        let Ok(bp) = nav.get_block_place(&sheet_id, &block_id) else {
+            continue;
+        };
+        let Ok(at) = nav.fetch_normal_cell_idx(&sheet_id, &bp.master) else {
+            continue;
+        };
+        let from = match kind {
+            TempBlockChangeKind::Moved => f
+                .first_from
+                .and_then(|m| nav.fetch_normal_cell_idx(&sheet_id, &m).ok()),
+            _ => None,
+        };
+        // A move back to where it started is no move.
+        if kind == TempBlockChangeKind::Moved && from == Some(at) {
+            continue;
+        }
+        let name = now
+            .block_schema_manager
+            .fetch_block_ref_name(sheet_id, block_id);
+        out.push(change(
+            kind,
+            at,
+            (bp.rows.len(), bp.cols.len()),
+            from,
+            name,
+            step,
+        ));
+    }
+    out.sort_by_key(|b| (b.sheet_idx, b.row, b.col, b.block_id));
     out
 }
 
@@ -2190,6 +2327,19 @@ mod temp_change_tests {
         })
     }
 
+    trait WithId {
+        fn with_id(self, id: usize) -> Self;
+    }
+
+    impl WithId for EditPayload {
+        fn with_id(mut self, id: usize) -> Self {
+            if let EditPayload::CreateBlock(b) = &mut self {
+                b.id = id;
+            }
+            self
+        }
+    }
+
     /// (is_row, kind, start, count, original_start, step, cross_start, cross_count)
     type BlockLine = (
         bool,
@@ -2646,5 +2796,122 @@ mod temp_change_tests {
         wb.commit_temp_status();
         assert!(!wb.is_in_temp_mode());
         assert_eq!(shown(&wb, 0, 0), format!("{:?}", crate::Value::Number(2.0)));
+    }
+
+    /// (kind, row, col, rows, cols, from, step) for each block change.
+    type BlockChange = (
+        crate::controller::display::TempBlockChangeKind,
+        usize,
+        usize,
+        usize,
+        usize,
+        Option<(usize, usize)>,
+        usize,
+    );
+
+    fn block_changes(wb: &Workbook) -> Vec<BlockChange> {
+        wb.get_temp_status_changes()
+            .unwrap()
+            .blocks
+            .iter()
+            .map(|b| {
+                let from = b.from_row.zip(b.from_col);
+                (b.kind, b.row, b.col, b.row_count, b.col_count, from, b.step)
+            })
+            .collect()
+    }
+
+    fn move_block(id: usize, row: usize, col: usize) -> EditPayload {
+        EditPayload::MoveBlock(crate::edit_action::MoveBlock {
+            sheet_idx: 0,
+            id,
+            new_master_row: row,
+            new_master_col: col,
+        })
+    }
+
+    fn remove_block(id: usize) -> EditPayload {
+        EditPayload::RemoveBlock(crate::edit_action::RemoveBlock { sheet_idx: 0, id })
+    }
+
+    #[test]
+    fn created_converted_removed_and_moved_blocks_are_changes() {
+        use crate::controller::display::TempBlockChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(
+            &mut wb,
+            vec![input(1, 1, "a"), input(2, 1, "b"), block(20, 0, 3, 2)],
+        );
+        // A block in empty cells, the committed block moved, a block over
+        // existing data.
+        step(&mut wb, vec![block(5, 5, 2, 3).with_id(2)]);
+        step(&mut wb, vec![move_block(1, 30, 4)]);
+        step(
+            &mut wb,
+            vec![EditPayload::ConvertBlock(
+                crate::edit_action::ConvertBlock {
+                    sheet_idx: 0,
+                    id: 3,
+                    master_row: 1,
+                    master_col: 1,
+                    row_cnt: 2,
+                    col_cnt: 1,
+                },
+            )],
+        );
+        assert_eq!(
+            block_changes(&wb),
+            vec![
+                (Created, 1, 1, 2, 1, None, 2),
+                (Created, 5, 5, 2, 3, None, 0),
+                (Moved, 30, 4, 3, 2, Some((20, 0)), 1),
+            ]
+        );
+        // The cells a conversion wraps did not change.
+        assert!(wb.get_temp_status_changes().unwrap().cells.is_empty());
+        let s = &wb.get_temp_steps();
+        assert_eq!(
+            (s[0].blocks_created, s[1].blocks_moved, s[2].blocks_created),
+            (1, 1, 1)
+        );
+
+        // Removing the moved block reports it where it was before the
+        // branch; removing a block the branch made leaves nothing.
+        step(&mut wb, vec![remove_block(1), remove_block(2)]);
+        assert_eq!(
+            block_changes(&wb),
+            vec![
+                (Created, 1, 1, 2, 1, None, 2),
+                (Removed, 20, 0, 3, 2, None, 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn block_changes_follow_rows_and_the_viewed_version() {
+        use crate::controller::display::TempBlockChangeKind::*;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![block(10, 0, 2, 2)]);
+        step(&mut wb, vec![remove_block(1)]);
+        step(&mut wb, vec![block(4, 4, 1, 1).with_id(2)]);
+        // Rows inserted above shift both, like any cell.
+        step(
+            &mut wb,
+            vec![EditPayload::InsertRows(crate::edit_action::InsertRows {
+                sheet_idx: 0,
+                start: 0,
+                count: 2,
+            })],
+        );
+        assert_eq!(
+            block_changes(&wb),
+            vec![
+                (Created, 6, 4, 1, 1, None, 1),
+                (Removed, 12, 0, 2, 2, None, 0)
+            ]
+        );
+        // The first version only removed the block.
+        assert!(wb.view_temp_step(Some(0)));
+        assert_eq!(block_changes(&wb), vec![(Removed, 10, 0, 2, 2, None, 0)]);
     }
 }

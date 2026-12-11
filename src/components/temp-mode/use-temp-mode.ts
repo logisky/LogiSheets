@@ -138,7 +138,8 @@ export function useTempReviewSync(): void {
                             steps,
                             diff.cells,
                             diff.lines,
-                            diff.viewedStep ?? null
+                            diff.viewedStep ?? null,
+                            diff.blocks
                         )
                 })
                 .catch(() => undefined)

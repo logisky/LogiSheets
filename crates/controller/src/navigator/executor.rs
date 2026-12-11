@@ -1,4 +1,4 @@
-use logisheets_base::{BlockId, CellId, ColId, RowId, SheetId, errors::BasicError};
+use logisheets_base::{BlockId, CellId, ColId, NormalCellId, RowId, SheetId, errors::BasicError};
 
 use super::sheet_nav::{MAX_COL_CNT, MAX_ROW_CNT};
 use super::{BlockPlace, Navigator, SheetNav, ctx::NavExecCtx};
@@ -121,6 +121,30 @@ pub struct BlockLineChange {
     pub anchor: Option<u32>,
 }
 
+/// A block one payload created, removed or moved, recorded as it ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockEvent {
+    pub sheet_id: SheetId,
+    pub block_id: BlockId,
+    pub kind: BlockEventKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlockEventKind {
+    Created,
+    /// Where it was and how big, for drawing it where it used to be. The
+    /// master cell is a sheet cell, so its place survives the block.
+    Removed {
+        master: NormalCellId,
+        rows: usize,
+        cols: usize,
+    },
+    /// Where its master cell was before the move.
+    Moved {
+        from: NormalCellId,
+    },
+}
+
 pub struct NavExecutor {
     pub nav: Navigator,
     pub row_inserted: Vec<(SheetId, RowId)>,
@@ -128,6 +152,7 @@ pub struct NavExecutor {
     pub col_inserted: Vec<(SheetId, ColId)>,
     pub col_removed: Vec<(SheetId, ColId)>,
     pub block_lines: Vec<BlockLineChange>,
+    pub block_events: Vec<BlockEvent>,
 }
 
 impl NavExecutor {
@@ -139,6 +164,7 @@ impl NavExecutor {
             col_inserted: vec![],
             col_removed: vec![],
             block_lines: vec![],
+            block_events: vec![],
         }
     }
 
@@ -162,12 +188,24 @@ impl NavExecutor {
                         return Err(BasicError::CreatingBlockOn(id.block_id).into());
                     }
                 }
+                let from = self
+                    .nav
+                    .get_block_place(&sheet_id, &move_block.id)
+                    .map(|bp| bp.master)
+                    .ok();
                 self.nav.move_block(
                     &sheet_id,
                     &move_block.id,
                     move_block.new_master_row,
                     move_block.new_master_col,
                 );
+                if let Some(from) = from {
+                    self.block_events.push(BlockEvent {
+                        sheet_id,
+                        block_id: move_block.id,
+                        kind: BlockEventKind::Moved { from },
+                    });
+                }
                 Ok((self, true))
             }
             EditPayload::MoveBlockLine(p) => {
@@ -199,6 +237,7 @@ impl NavExecutor {
                         col_inserted: self.col_inserted,
                         col_removed: self.col_removed,
                         block_lines: self.block_lines,
+                        block_events: self.block_events,
                     },
                     true,
                 ))
@@ -226,6 +265,7 @@ impl NavExecutor {
                         col_inserted: self.col_inserted,
                         col_removed: self.col_removed,
                         block_lines: self.block_lines,
+                        block_events: self.block_events,
                     },
                     true,
                 ))
@@ -234,7 +274,19 @@ impl NavExecutor {
                 let sheet_id = ctx
                     .fetch_sheet_id_by_index(remove_block.sheet_idx)
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
+                let was = self
+                    .nav
+                    .get_block_place(&sheet_id, &remove_block.id)
+                    .map(|bp| (bp.master, bp.rows.len(), bp.cols.len()))
+                    .ok();
                 self.nav.remove_block(&sheet_id, &remove_block.id);
+                if let Some((master, rows, cols)) = was {
+                    self.block_events.push(BlockEvent {
+                        sheet_id,
+                        block_id: remove_block.id,
+                        kind: BlockEventKind::Removed { master, rows, cols },
+                    });
+                }
                 Ok((self, true))
             }
             EditPayload::CreateBlock(create_block) => {
@@ -278,6 +330,11 @@ impl NavExecutor {
                 let block_id = create_block.id;
                 sheet_nav.data.blocks.insert(block_id, block_place);
                 sheet_nav.cache = Default::default();
+                self.block_events.push(BlockEvent {
+                    sheet_id,
+                    block_id,
+                    kind: BlockEventKind::Created,
+                });
                 Ok((self, true))
             }
             EditPayload::SetBlockDescription(p) => {
@@ -370,6 +427,11 @@ impl NavExecutor {
                 let block_id = p.id;
                 sheet_nav.data.blocks.insert(block_id, block_place);
                 sheet_nav.cache = Default::default();
+                self.block_events.push(BlockEvent {
+                    sheet_id,
+                    block_id,
+                    kind: BlockEventKind::Created,
+                });
                 Ok((self, true))
             }
             EditPayload::ResizeBlock(p) => {
@@ -452,6 +514,7 @@ impl NavExecutor {
                     col_inserted,
                     col_removed: self.col_removed,
                     block_lines: self.block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((res, true))
             }
@@ -472,6 +535,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed,
                     block_lines: self.block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((res, true))
             }
@@ -493,6 +557,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
                     block_lines: self.block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((res, true))
             }
@@ -513,6 +578,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
                     block_lines: self.block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((res, true))
             }
@@ -542,6 +608,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
                     block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((result, true))
             }
@@ -571,6 +638,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
                     block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((result, true))
             }
@@ -600,6 +668,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
                     block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((result, true))
             }
@@ -629,6 +698,7 @@ impl NavExecutor {
                     col_inserted: self.col_inserted,
                     col_removed: self.col_removed,
                     block_lines,
+                    block_events: self.block_events,
                 };
                 Ok((result, true))
             }

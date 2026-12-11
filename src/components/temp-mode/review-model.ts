@@ -4,7 +4,11 @@
  * from the components so it can be tested without a grid.
  */
 
-import type {TempCellChange, TempLineChange} from 'logisheets-web'
+import type {
+    TempBlockChange,
+    TempCellChange,
+    TempLineChange,
+} from 'logisheets-web'
 
 /** Where a change sits: sheet, then row, then column. */
 export interface CellPlace {
@@ -95,11 +99,16 @@ export function stepMadeLine(m: LineMark, step: number): boolean {
 }
 
 /**
- * One stop in the review: a changed cell, or a line mark (placed at its
- * first line, in column / row 0).
+ * One stop in the review: a changed cell, a line mark (placed at its first
+ * line, in column / row 0), or a block created, removed or moved (placed at
+ * its top-left cell).
  */
 export type ReviewPlace = CellPlace &
-    ({cell: TempCellChange; line?: never} | {line: LineMark; cell?: never})
+    (
+        | {cell: TempCellChange; line?: never; block?: never}
+        | {line: LineMark; cell?: never; block?: never}
+        | {block: TempBlockChange; cell?: never; line?: never}
+    )
 
 /**
  * Where a line mark is visited: its first line (for a gap, the line after),
@@ -117,10 +126,11 @@ export function placeOfLine(l: {
         : {sheetIdx: l.sheetIdx, row: across, col: l.start}
 }
 
-/** Cells and line marks together, in reading order. */
+/** Cells, line marks and blocks together, in reading order. */
 export function reviewPlaces(
     cells: readonly TempCellChange[],
-    lines: readonly LineMark[]
+    lines: readonly LineMark[],
+    blocks: readonly TempBlockChange[] = []
 ): ReviewPlace[] {
     const out: ReviewPlace[] = cells.map((cell) => ({
         sheetIdx: cell.sheetIdx,
@@ -129,12 +139,21 @@ export function reviewPlaces(
         cell,
     }))
     for (const line of lines) out.push({...placeOfLine(line), line})
+    for (const block of blocks)
+        out.push({
+            sheetIdx: block.sheetIdx,
+            row: block.row,
+            col: block.col,
+            block,
+        })
     return out.sort(comparePlaces)
 }
 
 /** Whether `step` made this stop (see `stepMadeChange`). */
 export function stepMadePlace(p: ReviewPlace, step: number): boolean {
-    return p.cell ? stepMadeChange(p.cell, step) : stepMadeLine(p.line, step)
+    if (p.cell) return stepMadeChange(p.cell, step)
+    if (p.line) return stepMadeLine(p.line, step)
+    return p.block.step === step
 }
 
 /**
@@ -216,6 +235,12 @@ export function placeInView(p: ReviewPlace, w: ViewWindow | null): boolean {
     if (!w || p.sheetIdx !== w.sheetIdx) return false
     const rowsIn = (a: number, b: number) => b >= w.r0 && a <= w.r1
     const colsIn = (a: number, b: number) => b >= w.c0 && a <= w.c1
+    const b = p.block
+    if (b)
+        return (
+            rowsIn(b.row, b.row + b.rowCount - 1) &&
+            colsIn(b.col, b.col + b.colCount - 1)
+        )
     const l = p.line
     if (!l) return rowsIn(p.row, p.row) && colsIn(p.col, p.col)
     // A gap shows at the boundary before `start`, so `start` itself counts.

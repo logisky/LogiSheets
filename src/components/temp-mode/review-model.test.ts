@@ -1,5 +1,9 @@
 import {describe, expect, it} from 'vitest'
-import type {TempCellChange, TempLineChange} from 'logisheets-web'
+import type {
+    TempBlockChange,
+    TempCellChange,
+    TempLineChange,
+} from 'logisheets-web'
 import {
     adjacentChange,
     countBySheet,
@@ -121,7 +125,7 @@ describe('reviewPlaces', () => {
         const rows = line({start: 5, kind: 'removed', step: 1})
         const cols = line({isRow: false, start: 4})
         const places = reviewPlaces([b, a], lineMarks([rows, cols]))
-        expect(places.map((p) => p.cell ?? p.line.parts[0])).toEqual([
+        expect(places.map((p) => p.cell ?? p.line?.parts[0])).toEqual([
             cols, // row 0, column 4
             a,
             rows, // row 5, column 0
@@ -248,5 +252,36 @@ describe('placeInView / stepOutOfView', () => {
         expect(stepOutOfView(ps, 1, w)).toBe(false)
         expect(stepOutOfView(ps, 2, w)).toBe(false)
         expect(stepOutOfView(ps, 1, {...w, sheetIdx: 1})).toBe(true)
+    })
+})
+
+describe('block changes', () => {
+    const block = (o: Partial<TempBlockChange>): TempBlockChange => ({
+        sheetIdx: 0,
+        blockId: 1,
+        kind: 'created',
+        row: 10,
+        col: 2,
+        rowCount: 3,
+        colCount: 2,
+        step: 0,
+        ...o,
+    })
+
+    it('are stops at their top-left, made by their step', () => {
+        const b = block({step: 2})
+        const places = reviewPlaces([change(0, 12, 0)], [], [b])
+        expect(places.map((p) => p.block ?? p.cell)).toHaveLength(2)
+        expect(places[0].block).toBe(b)
+        expect(stepMadePlace(places[0], 2)).toBe(true)
+        expect(stepMadePlace(places[0], 1)).toBe(false)
+    })
+
+    it('are in view when any of the block shows', () => {
+        const [p] = reviewPlaces([], [], [block({})])
+        const w = {sheetIdx: 0, r0: 12, r1: 40, c0: 3, c1: 9}
+        expect(placeInView(p, w)).toBe(true)
+        expect(placeInView(p, {...w, r0: 13})).toBe(false)
+        expect(placeInView(p, {...w, c0: 4})).toBe(false)
     })
 })

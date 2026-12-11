@@ -847,6 +847,41 @@ pub enum TempLineChangeKind {
     Removed,
 }
 
+/// A block the temp branch created, removed or moved, as it stands across
+/// the shown steps: a block created and later moved is `created` where it
+/// is now; one created and later removed is not here at all; one moved and
+/// later removed is `removed` where it was before the branch.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "temp_block_change.ts", rename_all = "camelCase")]
+pub struct TempBlockChange {
+    pub sheet_idx: usize,
+    pub block_id: usize,
+    pub kind: TempBlockChangeKind,
+    /// Where the block is now — for `removed`, where it was (its master cell
+    /// is a sheet cell, so the place outlives the block). Rows above that
+    /// were inserted or removed since move it like any cell.
+    pub row: usize,
+    pub col: usize,
+    pub row_count: usize,
+    pub col_count: usize,
+    /// `moved`: where its top-left cell was before the branch, by today's
+    /// indices. Absent when that place no longer exists.
+    pub from_row: Option<usize>,
+    pub from_col: Option<usize>,
+    /// The block's reference name (the name formulas use), when it has one.
+    pub ref_name: Option<String>,
+    /// The step that created, removed or (last) moved it.
+    pub step: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TS)]
+#[ts(file_name = "temp_block_change_kind.ts", rename_all = "camelCase")]
+pub enum TempBlockChangeKind {
+    Created,
+    Removed,
+    Moved,
+}
+
 /// One live step of the open temp branch, as the review list shows it. Steps
 /// are numbered from 0 in the order they were made; rolling back to keep `n`
 /// steps keeps indices `0..n`.
@@ -876,6 +911,10 @@ pub struct TempStepInfo {
     pub block_rows_removed: usize,
     pub block_cols_inserted: usize,
     pub block_cols_removed: usize,
+    /// Blocks this step created, removed or moved.
+    pub blocks_created: usize,
+    pub blocks_removed: usize,
+    pub blocks_moved: usize,
     /// Tab positions of the sheets this step changed cells on, ascending.
     pub sheet_idxs: Vec<usize>,
 }
@@ -890,6 +929,8 @@ pub struct TempStatusDiff {
     /// Rows and columns inserted or removed, by sheet, rows before columns,
     /// then by `start`. The cells of a removed line are not in `cells`.
     pub lines: Vec<TempLineChange>,
+    /// Blocks created, removed or moved, by sheet, then by place.
+    pub blocks: Vec<TempBlockChange>,
     /// The step whose version is on show, when an earlier one is being
     /// viewed (read-only). `cells` and `lines` are then the changes from the
     /// fork up to and including that step: what that version changed in all.
