@@ -1153,6 +1153,7 @@
     "toolbar": {
         "doc": {
             "namePlaceholder": "Untitled",
+            "fileName": "File name",
             "file": "File",
             "open": "Open",
             "save": "Save",
