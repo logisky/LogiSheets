@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { Grid } from '$types/index'
-    import { hiddenLineBoundaries, hostWindow, toA1notation } from './utils'
+    import { hiddenLineGaps, hostWindow, toA1notation } from './utils'
+    import UnhideHandle from './UnhideHandle.svelte'
     import HeaderResizer from './HeaderResizer.svelte'
 
     interface Props {
@@ -13,6 +14,8 @@
         onContextMenu?: (col: number, e: MouseEvent) => void
         onResizeCol?: (colIdx: number, deltaPx: number) => void
         onAutoFitCol?: (colIdx: number) => void
+        /** Show hidden columns `from..=to` again */
+        onUnhideCols?: (from: number, to: number) => void
     }
 
     let {
@@ -25,6 +28,7 @@
         onContextMenu,
         onResizeCol,
         onAutoFitCol,
+        onUnhideCols,
     }: Props = $props()
 
     let hostEl: HTMLDivElement | undefined = $state()
@@ -100,6 +104,23 @@
         }
         return result
     }
+
+    const gaps = $derived(
+        grid
+            ? hiddenLineGaps(
+                  grid.columns.map((c) => ({ idx: c.idx, size: c.width })),
+                  grid.anchorX, grid.subOffsetX,
+              )
+            : [],
+    )
+
+    // Double-clicking a boundary fits the line before it — unless lines are
+    // hidden there: then, as in Excel, it shows them again.
+    function onBoundaryDoubleClick(idx: number) {
+        const gap = gaps.find((g) => g.from === idx + 1)
+        if (gap) onUnhideCols?.(gap.from, gap.to)
+        else onAutoFitCol?.(idx)
+    }
 </script>
 
 <div
@@ -125,11 +146,15 @@
                 y={0}
                 length={leftTopHeight}
                 onResizeEnd={(deltaPx) => onResizeCol?.(col.idx, deltaPx)}
-                onAutoFit={() => onAutoFitCol?.(col.idx)}
+                onAutoFit={() => onBoundaryDoubleClick(col.idx)}
             />
         {/each}
-        {#each hiddenLineBoundaries(grid.columns.map((c) => ({ idx: c.idx, size: c.width })), grid.anchorX, grid.subOffsetX) as x}
-            <div class="hidden-marker" style="left: {Math.max(0, x - 1.5)}px;"></div>
+        {#each gaps as gap (gap.from)}
+            <UnhideHandle
+                orientation="col"
+                pos={gap.pos}
+                onUnhide={() => onUnhideCols?.(gap.from, gap.to)}
+            />
         {/each}
     {/if}
 </div>
@@ -147,17 +172,6 @@
         z-index: 1;
         background: #fafafa;
         border-bottom: 1px solid #e0e0e0;
-    }
-
-    /* Where columns are hidden: a thick rule across the boundary, so the gap
-       in the lettering has something to point at. */
-    .hidden-marker {
-        position: absolute;
-        top: 0;
-        height: 100%;
-        width: 3px;
-        background: #8a8a8a;
-        pointer-events: none;
     }
 
     .column-header {

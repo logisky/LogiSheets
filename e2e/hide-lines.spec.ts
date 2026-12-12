@@ -56,8 +56,8 @@ test('hide a row range, then unhide it from the row beside it', async ({
     const r2 = await rowHeader(page, 2).boundingBox()
     const r5 = await rowHeader(page, 5).boundingBox()
     expect(Math.abs(r5!.y - (r2!.y + r2!.height))).toBeLessThan(2)
-    // The boundary carries the hidden-line marker.
-    await expect(page.locator('.row-headers .hidden-marker')).toHaveCount(1)
+    // The boundary carries the hidden-line marker and its unhide handle.
+    await expect(page.locator('.row-headers .unhide')).toHaveCount(1)
 
     // The hidden rows cannot be clicked; their neighbour brings them back.
     await rowHeader(page, 5).click({button: 'right'})
@@ -90,12 +90,53 @@ test('a hidden first column comes back from the column after it', async ({
     await expect(colHeader(page, 'A')).toHaveCount(0)
     await expect(colHeader(page, 'B')).toBeVisible()
     // At the sheet's edge too: nothing is scrolled, so it must be hidden.
-    await expect(page.locator('.column-headers .hidden-marker')).toHaveCount(1)
+    await expect(page.locator('.column-headers .unhide')).toHaveCount(1)
 
     await colHeader(page, 'B').click({button: 'right'})
     await menuItem(page, 'Unhide columns').click()
     await expect(colHeader(page, 'A')).toBeVisible()
-    await expect(page.locator('.column-headers .hidden-marker')).toHaveCount(0)
+    await expect(page.locator('.column-headers .unhide')).toHaveCount(0)
+})
+
+test('the handle on a hidden boundary shows the run again', async ({page}) => {
+    await dragHeaders(page, colHeader(page, 'C'), colHeader(page, 'D'))
+    await colHeader(page, 'D').click({button: 'right'})
+    await menuItem(page, 'Hide columns').click()
+    await expect(colHeader(page, 'C')).toHaveCount(0)
+    const before = (await colHeader(page, 'B').boundingBox())!.width
+
+    await page.locator('.column-headers .unhide').click()
+    await expect(colHeader(page, 'C')).toBeVisible()
+    await expect(colHeader(page, 'D')).toBeVisible()
+    await expect(page.locator('.column-headers .unhide')).toHaveCount(0)
+    // The click did not reach the resizer beneath it: B kept its width.
+    expect((await colHeader(page, 'B').boundingBox())!.width).toBe(before)
+})
+
+test('double-clicking a hidden boundary shows the run, as in Excel', async ({
+    page,
+}) => {
+    await rowHeader(page, 3).click({button: 'right'})
+    await menuItem(page, 'Hide rows').click()
+    await expect(rowHeader(page, 3)).toHaveCount(0)
+    await expect(page.locator('.row-headers .unhide')).toBeVisible()
+
+    // The boundary under row 2, away from the handle in the middle. A raw
+    // mouse double-click does not wait, as a locator click would, for the
+    // closing menu's invisible backdrop to stop covering the headers.
+    const r2 = (await rowHeader(page, 2).boundingBox())!
+    const at = {x: r2.x + 3, y: r2.y + r2.height}
+    await expect
+        .poll(() =>
+            page.evaluate(
+                ({x, y}) =>
+                    !!document.elementFromPoint(x, y)?.closest('.row-headers'),
+                at
+            )
+        )
+        .toBe(true)
+    await page.mouse.dblclick(at.x, at.y)
+    await expect(rowHeader(page, 3)).toBeVisible()
 })
 
 test('hiding is one undo step', async ({page}) => {

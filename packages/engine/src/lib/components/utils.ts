@@ -307,29 +307,55 @@ export const getPosition = (rowIdx: number, colIdx: number, grid: Grid) => {
     return {startX: x0, startY: y0, endX: x1, endY: y1}
 }
 
+/** One run of hidden lines, as the header sees it. */
+export interface HiddenLineGap {
+    /** Header-space offset (px) of the boundary the run is hidden at. */
+    pos: number
+    /** First and last hidden line (sheet indexes, inclusive). */
+    from: number
+    to: number
+}
+
 /**
- * Header-space offsets (px; the first laid-out line starts at `-subOffset`)
- * of every boundary hiding lines, for the header's hidden-line marker.
+ * Every run of hidden lines the header can point at, with the header-space
+ * offset (px; the first laid-out line starts at `-subOffset`) of the
+ * boundary it hides at — for the hidden-line marker and its unhide handle.
  *
  * Between two laid-out lines a gap in their indexes is a hidden run. Before
  * the first line it is ambiguous — the lines there may be hidden or merely
  * scrolled away — except when the first line starts at document offset 0:
  * hidden lines take no space, so then everything before it is hidden.
+ * After the last laid-out line nothing is known, so nothing is reported.
  */
+export function hiddenLineGaps(
+    lines: readonly {idx: number; size: number}[],
+    anchor: number,
+    subOffset: number
+): HiddenLineGap[] {
+    const result: HiddenLineGap[] = []
+    if (lines.length === 0) return result
+    let pos = 0 - subOffset // not `-subOffset`, which is -0 at the top
+    if (lines[0].idx > 0 && Math.abs(anchor - subOffset) < 0.5)
+        result.push({pos, from: 0, to: lines[0].idx - 1})
+    for (let i = 0; i < lines.length - 1; i++) {
+        pos += lines[i].size
+        if (lines[i + 1].idx > lines[i].idx + 1)
+            result.push({
+                pos,
+                from: lines[i].idx + 1,
+                to: lines[i + 1].idx - 1,
+            })
+    }
+    return result
+}
+
+/** The offsets alone of {@link hiddenLineGaps}. */
 export function hiddenLineBoundaries(
     lines: readonly {idx: number; size: number}[],
     anchor: number,
     subOffset: number
 ): number[] {
-    const result: number[] = []
-    if (lines.length === 0) return result
-    let pos = 0 - subOffset // not `-subOffset`, which is -0 at the top
-    if (lines[0].idx > 0 && Math.abs(anchor - subOffset) < 0.5) result.push(pos)
-    for (let i = 0; i < lines.length - 1; i++) {
-        pos += lines[i].size
-        if (lines[i + 1].idx > lines[i].idx + 1) result.push(pos)
-    }
-    return result
+    return hiddenLineGaps(lines, anchor, subOffset).map((g) => g.pos)
 }
 
 /**
