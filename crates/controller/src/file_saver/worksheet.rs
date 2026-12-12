@@ -562,12 +562,39 @@ fn save_cols<S: SaverTrait>(
             collapsed: col_info.collapsed,
         })
         .collect::<Vec<_>>();
+    // The loader expands every `<col min max>` range into one ColInfo per
+    // column, so a sheet declaring `max="16384"` holds 16k entries. Fold runs
+    // of adjacent, identical columns back into ranges, or the saved sheet
+    // carries one `<col>` element per column (megabytes for a tiny file).
+    let col_infos = merge_col_runs(col_infos);
 
     if col_infos.is_empty() {
         None
     } else {
         Some(CtCols { cols: col_infos })
     }
+}
+
+fn merge_col_runs(cols: Vec<CtCol>) -> Vec<CtCol> {
+    let mut out: Vec<CtCol> = Vec::with_capacity(cols.len());
+    for col in cols {
+        if let Some(prev) = out.last_mut() {
+            let same = prev.width == col.width
+                && prev.style == col.style
+                && prev.hidden == col.hidden
+                && prev.best_fit == col.best_fit
+                && prev.custom_width == col.custom_width
+                && prev.phonetic == col.phonetic
+                && prev.outline_level == col.outline_level
+                && prev.collapsed == col.collapsed;
+            if same && prev.max + 1 == col.min {
+                prev.max = col.max;
+                continue;
+            }
+        }
+        out.push(col);
+    }
+    out
 }
 
 fn save_sheet_data<S: SaverTrait>(
