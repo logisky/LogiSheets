@@ -196,6 +196,7 @@ $btn: 28px;
   border-radius: 5px;
   object-fit: contain;
   flex: 0 0 auto;
+  margin-right: 4px;
 }
 
 /* ---------------------------------------------------------------- row 3 */
@@ -413,29 +414,12 @@ $btn: 28px;
   box-sizing: border-box;
 }
 
-/* The document title. A borderless field that only shows its box on hover is
-   the convention for an in-place-editable name (Sheets, Notion, Figma). */
-.docName {
-  :global(.MuiInput-root) {
-    font-size: 15px;
-    font-weight: 500;
-    color: $ink;
-  }
-  :global(.MuiInput-root:before),
-  :global(.MuiInput-root:after) {
-    display: none;
-  }
-  :global(input) {
-    padding: 3px 8px;
-    border-radius: 6px;
-    cursor: text;
-    transition: box-shadow 0.1s ease;
-  }
-  :global(input:hover) {
-    box-shadow: inset 0 0 0 1px $line-strong;
-  }
-  :global(input:focus) {
-    box-shadow: inset 0 0 0 2px $accent;
+/* The file name field at the top of the File menu. */
+.fileNameRow {
+  width: 240px;
+  padding: 10px 12px 8px;
+  :global(.MuiInputBase-input) {
+    font-size: 13px;
   }
 }
 

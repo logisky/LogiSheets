@@ -1,9 +1,10 @@
 /**
  * The two questions the history asks.
  *
- * `CommitDialog`: committing temp mode turns its steps into ONE step of the
- * history, which one undo reverts. It may be named; nothing is required —
- * left blank, the history names it from its steps.
+ * `CommitDialog`: committing temp mode either merges its steps into ONE step
+ * of the history, which one undo reverts and which may be named (nothing is
+ * required — left blank, the history names it from its steps), or keeps each
+ * step a version of its own. With a single step there is nothing to choose.
  *
  * `ResumeDialog`: an edit made while an earlier version is on show. There is
  * one line of history, so carrying on from that version drops everything
@@ -15,7 +16,15 @@ import {useEffect, useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
 import type {TFunction} from 'i18next'
-import {Button, TextField} from '@mui/material'
+import {
+    Box,
+    Button,
+    FormControlLabel,
+    Radio,
+    RadioGroup,
+    TextField,
+    Typography,
+} from '@mui/material'
 import type {HistoryInfo, StepMeta, TempStepInfo} from 'logisheets-web'
 import {
     Dialog,
@@ -42,7 +51,21 @@ export function suggestedName(
 export interface CommitDialogProps {
     open: boolean
     onClose: () => void
-    onCommit: (meta: StepMeta) => void
+    /** `separate`: keep each step a step of its own (`meta` unused). */
+    onCommit: (meta: StepMeta, separate: boolean) => void
+}
+
+type CommitMode = 'merge' | 'separate'
+
+function ModeOption({title, detail}: {title: string; detail: string}) {
+    return (
+        <Box sx={{py: 0.5}}>
+            <Typography variant="body2">{title}</Typography>
+            <Typography variant="caption" color="text.secondary">
+                {detail}
+            </Typography>
+        </Box>
+    )
 }
 
 export const CommitDialog = observer(function CommitDialog({
@@ -53,6 +76,7 @@ export const CommitDialog = observer(function CommitDialog({
     const {t} = useTranslation()
     const [name, setName] = useState('')
     const [description, setDescription] = useState('')
+    const [mode, setMode] = useState<CommitMode>('merge')
     useEffect(() => {
         if (open) {
             setName('')
@@ -60,11 +84,17 @@ export const CommitDialog = observer(function CommitDialog({
         }
     }, [open])
     const steps = globalStore.tempSteps
+    const choose = steps.length > 1
+    const separate = choose && mode === 'separate'
     const submit = () => {
+        if (separate) {
+            onCommit({}, true)
+            return
+        }
         const meta: StepMeta = {}
         if (name.trim()) meta.label = name.trim()
         if (description.trim()) meta.description = description.trim()
-        onCommit(meta)
+        onCommit(meta, false)
     }
     return (
         <Dialog
@@ -76,37 +106,76 @@ export const CommitDialog = observer(function CommitDialog({
         >
             <DialogTitle>{t('ui.history.commitTitle')}</DialogTitle>
             <DialogContent>
-                <DialogContentText sx={{mb: 2}}>
-                    {t('ui.history.commitBody', {count: steps.length})}
-                </DialogContentText>
-                <TextField
-                    autoFocus
-                    fullWidth
-                    size="small"
-                    label={t('ui.history.commitName')}
-                    placeholder={suggestedName(steps, t)}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                            e.preventDefault()
-                            submit()
-                        }
-                    }}
-                    slotProps={{inputLabel: {shrink: true}}}
-                    inputProps={{'data-testid': 'history-commit-name'}}
-                />
-                <TextField
-                    fullWidth
-                    size="small"
-                    multiline
-                    minRows={2}
-                    margin="normal"
-                    label={t('ui.history.commitDescription')}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    slotProps={{inputLabel: {shrink: true}}}
-                />
+                {choose ? (
+                    <RadioGroup
+                        value={mode}
+                        onChange={(e) => setMode(e.target.value as CommitMode)}
+                        sx={{mb: 1}}
+                    >
+                        <FormControlLabel
+                            value="merge"
+                            control={<Radio size="small" />}
+                            data-testid="history-commit-merge"
+                            label={
+                                <ModeOption
+                                    title={t('ui.history.commitMerge')}
+                                    detail={t('ui.history.commitMergeTip', {
+                                        count: steps.length,
+                                    })}
+                                />
+                            }
+                        />
+                        <FormControlLabel
+                            value="separate"
+                            control={<Radio size="small" />}
+                            data-testid="history-commit-separate"
+                            label={
+                                <ModeOption
+                                    title={t('ui.history.commitSeparate')}
+                                    detail={t('ui.history.commitSeparateTip', {
+                                        count: steps.length,
+                                    })}
+                                />
+                            }
+                        />
+                    </RadioGroup>
+                ) : (
+                    <DialogContentText sx={{mb: 2}}>
+                        {t('ui.history.commitBodySingle')}
+                    </DialogContentText>
+                )}
+                {!separate && (
+                    <>
+                        <TextField
+                            autoFocus
+                            fullWidth
+                            size="small"
+                            label={t('ui.history.commitName')}
+                            placeholder={suggestedName(steps, t)}
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    submit()
+                                }
+                            }}
+                            slotProps={{inputLabel: {shrink: true}}}
+                            inputProps={{'data-testid': 'history-commit-name'}}
+                        />
+                        <TextField
+                            fullWidth
+                            size="small"
+                            multiline
+                            minRows={2}
+                            margin="normal"
+                            label={t('ui.history.commitDescription')}
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            slotProps={{inputLabel: {shrink: true}}}
+                        />
+                    </>
+                )}
             </DialogContent>
             <DialogActions>
                 <Button onClick={onClose}>{t('ui.history.cancel')}</Button>

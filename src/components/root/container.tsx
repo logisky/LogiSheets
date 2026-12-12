@@ -134,9 +134,9 @@ export const RootContainer = observer(function RootContainer() {
             <CommitDialog
                 open={globalStore.commitDialogOpen}
                 onClose={() => globalStore.setCommitDialogOpen(false)}
-                onCommit={(meta) => {
+                onCommit={(meta, separate) => {
                     globalStore.setCommitDialogOpen(false)
-                    void commit(meta)
+                    void commit(meta, separate)
                 }}
             />
             <ResumeDialog />

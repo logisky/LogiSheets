@@ -684,8 +684,14 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return result
     }
 
-    public commitTempStatusWith(params: {meta: StepMeta}): Result<void> {
-        const result = this.workbook.commitTempStatusWith(params.meta)
+    public commitTempStatusWith(params: {
+        meta: StepMeta
+        separate?: boolean
+    }): Result<void> {
+        const result = this.workbook.commitTempStatusWith(
+            params.meta,
+            params.separate ?? false
+        )
         this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
         return result
     }

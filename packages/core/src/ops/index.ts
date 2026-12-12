@@ -2233,9 +2233,15 @@ export class WorkbookOps {
         return res
     }
 
-    /** {@link commitTempStatus}, naming the step it becomes. */
-    async commitTempStatusWith(meta: StepMeta): Promise<void> {
-        const res = await this.client.commitTempStatusWith({meta})
+    /**
+     * {@link commitTempStatus}, naming the step it becomes; or, with
+     * `separate`, keeping each of the branch's steps a step of its own.
+     */
+    async commitTempStatusWith(
+        meta: StepMeta,
+        separate = false
+    ): Promise<void> {
+        const res = await this.client.commitTempStatusWith({meta, separate})
         if (isErrorMessage(res)) {
             throw new Error('Failed to commit temp status: ' + res.msg)
         }

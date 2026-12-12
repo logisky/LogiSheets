@@ -59,6 +59,8 @@ import {ColorResult, SketchPicker} from 'react-color'
 import Tooltip from '@mui/material/Tooltip'
 import Divider from '@mui/material/Divider'
 import Button from '@mui/material/Button'
+import {historyKeyLabel} from '@/components/temp-mode/use-history-key'
+import {showDocumentName} from '@/core/document-title'
 import IconButton from '@mui/material/IconButton'
 import FunctionsIcon from '@mui/icons-material/Functions'
 import SearchIcon from '@mui/icons-material/Search'
@@ -509,6 +511,7 @@ export const Toolbar = observer(
         const [bookName, setBookName] = useState(() =>
             t('toolbar.doc.namePlaceholder')
         )
+        useEffect(() => showDocumentName(bookName), [bookName])
 
         // Merge
         const [mergedOn, setMergedOn] = useState<boolean | null>(null)
@@ -1381,19 +1384,6 @@ export const Toolbar = observer(
                         alt="LogiSheets"
                         className={styles.logo}
                     />
-                    <TextField
-                        className={styles.docName}
-                        value={bookName}
-                        onChange={(e) => setBookName(e.target.value)}
-                        variant="standard"
-                        size="small"
-                        placeholder={t('toolbar.doc.namePlaceholder')}
-                    />
-                    <Divider
-                        orientation="vertical"
-                        flexItem
-                        className={styles.divider}
-                    />
                     <Button
                         size="small"
                         variant="text"
@@ -1409,6 +1399,35 @@ export const Toolbar = observer(
                         onClose={closeFileMenu}
                         anchorOrigin={{vertical: 'bottom', horizontal: 'left'}}
                     >
+                        {/* The name is only needed when the file is saved, so
+                            it lives here, not in the chrome; the window title
+                            shows it the rest of the time. Keys are kept from
+                            the menu, whose type-ahead would eat them. */}
+                        <div className={styles.fileNameRow}>
+                            <TextField
+                                fullWidth
+                                size="small"
+                                label={t('toolbar.doc.fileName')}
+                                value={bookName}
+                                placeholder={t('toolbar.doc.namePlaceholder')}
+                                onChange={(e) => setBookName(e.target.value)}
+                                onKeyDown={(e) => {
+                                    e.stopPropagation()
+                                    if (e.key !== 'Enter') return
+                                    // Focus returns to the File button; an
+                                    // Enter left to run would click it open.
+                                    e.preventDefault()
+                                    closeFileMenu()
+                                }}
+                                slotProps={{
+                                    inputLabel: {shrink: true},
+                                    htmlInput: {
+                                        'data-testid': 'file-name-input',
+                                    },
+                                }}
+                            />
+                        </div>
+                        <Divider />
                         <MenuItem
                             onClick={() => {
                                 closeFileMenu()
@@ -1921,17 +1940,6 @@ export const Toolbar = observer(
                                     onClick={() => void onToggleTempMode()}
                                     active={globalStore.isTempMode}
                                 />
-                                <ToolButton
-                                    label={t('toolbar.advanced.history')}
-                                    tip={t('toolbar.advanced.historyTip')}
-                                    icon={<HistoryIcon fontSize="small" />}
-                                    onClick={() =>
-                                        globalStore.setTempReviewPanelOpen(
-                                            !globalStore.tempReviewPanelOpen
-                                        )
-                                    }
-                                    active={globalStore.tempReviewPanelOpen}
-                                />
                             </div>
                             <Divider
                                 orientation="vertical"
@@ -2015,6 +2023,29 @@ export const Toolbar = observer(
                                 <Tooltip title={t('toolbar.home.redo')}>
                                     <IconButton size="small" onClick={redo}>
                                         <RedoIcon fontSize="small" />
+                                    </IconButton>
+                                </Tooltip>
+                                <Tooltip
+                                    title={t('toolbar.home.historyTip', {
+                                        shortcut: historyKeyLabel(),
+                                    })}
+                                >
+                                    <IconButton
+                                        size="small"
+                                        aria-label={t('toolbar.home.history')}
+                                        color={
+                                            globalStore.tempReviewPanelOpen
+                                                ? 'primary'
+                                                : 'default'
+                                        }
+                                        onClick={() =>
+                                            globalStore.setTempReviewPanelOpen(
+                                                !globalStore.tempReviewPanelOpen
+                                            )
+                                        }
+                                        data-testid="toolbar-history"
+                                    >
+                                        <HistoryIcon fontSize="small" />
                                     </IconButton>
                                 </Tooltip>
                             </div>

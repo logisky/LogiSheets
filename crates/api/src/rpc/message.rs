@@ -610,9 +610,10 @@ pub struct ResumeFromParams {
     pub step: u32,
 }
 
-/// `commitTempStatus`, naming the step the branch becomes in the history.
-/// Every field may be empty; the author then defaults to the steps' common
-/// author.
+/// `commitTempStatus`, saying how the branch lands in the history: as one
+/// step named by `meta` (every field may be empty; the author then defaults
+/// to the steps' common author), or, with `separate`, each of its steps a
+/// step of its own, each undone on its own (`meta` is then ignored).
 #[derive(Debug, Clone, TS)]
 #[ts(
     file_name = "rpc_commit_temp_status_with_params.ts",
@@ -620,6 +621,7 @@ pub struct ResumeFromParams {
 )]
 pub struct CommitTempStatusWithParams {
     pub meta: crate::StepMeta,
+    pub separate: bool,
 }
 
 /// Resolve a `BLOCKREF(refName, key, field)` triple to the cell it names,

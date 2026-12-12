@@ -577,7 +577,7 @@ impl AppState {
                             res_to_json(controller::resume_from(&mut mgr, id, p.step))
                         }
                         Message::CommitTempStatusWith(p) => res_to_json(
-                            controller::commit_temp_status_with(&mut mgr, id, p.meta),
+                            controller::commit_temp_status_with(&mut mgr, id, p.meta, p.separate),
                         ),
                         Message::ViewTempStep(params) => {
                             res_to_json(controller::view_temp_step(&mut mgr, id, params.step))

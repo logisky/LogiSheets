@@ -509,6 +509,13 @@ impl Workbook {
         self.invalidate_positioners();
     }
 
+    /// Keep the temp branch, each of its steps a step of its own. See
+    /// `Controller::commit_temp_status_separately`.
+    pub fn commit_temp_status_separately(&mut self) {
+        self.controller.commit_temp_status_separately();
+        self.invalidate_positioners();
+    }
+
     /// Keep the first `keep` steps of the temp branch and drop the rest. See
     /// `Controller::rollback_temp_status`. Returns whether anything changed.
     pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
@@ -3907,6 +3914,48 @@ mod history_tests {
         assert_eq!(wb.get_history().cursor, 1);
         assert_eq!(a(&wb, 1), format!("{:?}", crate::Value::Empty));
         assert_eq!(a(&wb, 2), format!("{:?}", crate::Value::Empty));
+    }
+
+    #[test]
+    fn a_branch_committed_separately_is_one_step_per_edit() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        temp(&mut wb, "ai", vec![input(1, 0, "2")]);
+        temp(&mut wb, "ai", vec![input(2, 0, "3")]);
+        let pending = wb.get_history().pending;
+
+        wb.commit_temp_status_separately();
+        let h = wb.get_history();
+        assert!(h.pending.is_empty());
+        assert_eq!(h.entries.len(), 3);
+        assert_eq!(h.cursor, 3);
+        assert_eq!(
+            h.entries[1..].iter().map(|e| e.step.id).collect::<Vec<_>>(),
+            pending.iter().map(|p| p.id).collect::<Vec<_>>(),
+            "each step keeps its id"
+        );
+        assert!(h.entries[1..].iter().all(|e| e.children.is_empty()));
+        assert_eq!(h.entries[2].step.meta.author.as_deref(), Some("ai"));
+
+        // Each undo takes back one of them.
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(wb.get_history().cursor, 2);
+        assert_eq!(a(&wb, 1), num(2.0));
+        assert_eq!(a(&wb, 2), format!("{:?}", crate::Value::Empty));
+        wb.handle_action(EditAction::Undo);
+        assert_eq!(wb.get_history().cursor, 1);
+        assert_eq!(a(&wb, 1), format!("{:?}", crate::Value::Empty));
+        assert_eq!(a(&wb, 0), num(1.0));
+        wb.handle_action(EditAction::Redo);
+        wb.handle_action(EditAction::Redo);
+        assert_eq!(wb.get_history().cursor, 3);
+        assert_eq!(a(&wb, 2), num(3.0));
+
+        // Each step's own changes can be read back.
+        let d = wb
+            .get_history_changes(pending[1].id, pending[1].id)
+            .unwrap();
+        assert_eq!(d.cells.len(), 1);
     }
 
     #[test]

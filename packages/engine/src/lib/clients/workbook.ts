@@ -542,7 +542,10 @@ export class WorkbookClient implements Client {
         return this._call(MethodName.ResumeFrom, params) as Resp<boolean>
     }
 
-    commitTempStatusWith(params: {meta: StepMeta}): Resp<void> {
+    commitTempStatusWith(params: {
+        meta: StepMeta
+        separate?: boolean
+    }): Resp<void> {
         return this._call(MethodName.CommitTempStatusWith, params) as Resp<void>
     }
 
