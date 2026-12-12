@@ -4,7 +4,8 @@ import {openToolbarTab} from './toolbar'
 /**
  * The history panel: the workbook's steps on a timeline, any of which can be
  * viewed read-only; temp mode as its last, uncommitted section, committed as
- * one step or step by step; and ⌘⇧⌥H (Ctrl+Shift+Alt+H) to open and close it.
+ * one step or step by step; and ⌘⇧⌥H (Ctrl+Shift+Alt+H) to open and close it,
+ * with ↑/↓ to walk the versions once it has the keyboard.
  */
 
 const gridCanvas = (page: Page) => page.locator('canvas.main-canvas').first()
@@ -269,5 +270,70 @@ test.describe('history panel @webkit', () => {
         await expect(page.getByRole('tooltip')).toContainText(
             /⌘⇧⌥H|Ctrl\+Shift\+Alt\+H/
         )
+    })
+
+    test('the keyboard walks the versions', async ({page}) => {
+        await open(page)
+        await fillThree(page)
+        const chord = `${await primaryKey(page)}+Shift+Alt+KeyH`
+        const start = dotOf(page.getByTestId('history-start'))
+        const viewBar = page.getByTestId('history-view-bar')
+
+        // The chord hands the timeline the keyboard.
+        await gridCanvas(page).focus()
+        await page.keyboard.press(chord)
+        await expect(page.getByTestId('history-steps')).toBeFocused()
+        // The history is read in once the panel is open.
+        await expect(rows(page)).toHaveCount(3)
+
+        // Past the latest there is nothing to go to.
+        await page.keyboard.press('ArrowDown')
+        await expect(viewBar).toHaveCount(0)
+
+        await page.keyboard.press('ArrowUp')
+        await expect(viewBar).toBeVisible()
+        await expect
+            .poll(() => dotStates(page))
+            .toEqual(['past', 'current', 'future'])
+        // Showing a version did not take the keys off the timeline.
+        await expect(page.getByTestId('history-steps')).toBeFocused()
+
+        await page.keyboard.press('ArrowUp')
+        await page.keyboard.press('ArrowUp')
+        await expect(start).toHaveAttribute('data-state', 'current')
+        // Before the start there is nothing either.
+        await page.keyboard.press('ArrowUp')
+        await expect(start).toHaveAttribute('data-state', 'current')
+
+        await page.keyboard.press('ArrowDown')
+        await expect
+            .poll(() => dotStates(page))
+            .toEqual(['current', 'future', 'future'])
+
+        await page.keyboard.press('End')
+        await expect(viewBar).toHaveCount(0)
+        await expect
+            .poll(() => dotStates(page))
+            .toEqual(['past', 'past', 'current'])
+        await page.keyboard.press('Home')
+        await expect(start).toHaveAttribute('data-state', 'current')
+        await page.keyboard.press('End')
+        await expect(viewBar).toHaveCount(0)
+
+        // Esc gives the keys back to the grid: arrows move the selection.
+        await page.keyboard.press('Escape')
+        await expect(panel(page)).toBeVisible()
+        await page.keyboard.press('ArrowDown')
+        await expect(nameBox(page)).toHaveValue('A5')
+
+        // So does closing the panel with its chord while it has them.
+        await page.keyboard.press(chord)
+        await expect(panel(page)).toHaveCount(0)
+        await page.keyboard.press(chord)
+        await expect(page.getByTestId('history-steps')).toBeFocused()
+        await page.keyboard.press(chord)
+        await expect(panel(page)).toHaveCount(0)
+        await page.keyboard.press('ArrowDown')
+        await expect(nameBox(page)).toHaveValue('A6')
     })
 })

@@ -118,6 +118,8 @@ export class GlobalStore {
             requestTempReview: action,
             reportTempReview: action,
             setTempReviewPanelOpen: action,
+            historyFocusTick: observable,
+            focusHistory: action,
             setTempReviewData: action,
             setHoveredTempStep: action,
             setShowTempChanges: action,
@@ -224,6 +226,16 @@ export class GlobalStore {
     setTempReviewPanelOpen(v: boolean) {
         this.tempReviewPanelOpen = v
         if (!v) this.hoveredTempStep = null
+    }
+
+    /**
+     * Bumped to hand the keyboard to the history panel's timeline (opened by
+     * its chord): the panel focuses it once it has rendered.
+     */
+    historyFocusTick = 0
+
+    focusHistory() {
+        this.historyFocusTick += 1
     }
 
     /**

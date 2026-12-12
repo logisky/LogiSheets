@@ -214,6 +214,11 @@ $c-accent-wash: #e8eefc;
     padding: 6px 6px 8px;
     list-style: none;
     overflow-y: auto;
+
+    // Focused for ↑/↓: the ringed dot already shows where the keys are.
+    &:focus {
+        outline: none;
+    }
 }
 
 .empty {

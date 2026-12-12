@@ -2230,6 +2230,7 @@
             "title": "History",
             "empty": "No changes yet.",
             "start": "Start",
+            "timeline": "Versions (↑/↓ to move, Esc to go back to the grid)",
             "startTip": "The workbook before the oldest step still kept",
             "undone": "Undone",
             "undoneTip": "Undone: redo brings it back, until the next edit clears it",
