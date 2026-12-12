@@ -12436,3 +12436,28 @@ mod authored_data_validation {
         );
     }
 }
+
+#[test]
+fn default_sizes_ignore_custom_flags() {
+    // Excel writes `defaultRowHeight="14.25"` without `customHeight` and
+    // `<col width="9"/>` without `customWidth`; both still set the size. The
+    // flags only say the size differs from the font-derived default.
+    let buf = std::fs::read("../../tests/default_sizes.xlsx").unwrap();
+    let wb = Workbook::from_file(&buf, "default_sizes".to_string()).unwrap();
+    let ws = wb.get_sheet_by_idx(0).unwrap();
+
+    assert_eq!(ws.get_default_row_height(), 14.25);
+    assert_eq!(ws.get_row_height(0).unwrap(), 14.25);
+    assert_eq!(ws.get_row_height(100).unwrap(), 14.25);
+
+    assert_eq!(ws.get_col_width(0).unwrap(), 20.);
+    assert_eq!(ws.get_col_width(1).unwrap(), 9.);
+    assert_eq!(ws.get_col_width(2).unwrap(), 9.);
+    assert_eq!(ws.get_col_info(2).unwrap().width, 9.);
+    assert_eq!(ws.get_col_width(3).unwrap(), 8.43);
+
+    // The sizes reach layout, not just the getters.
+    let pos = ws.get_cell_position(2, 3).unwrap();
+    assert!((pos.y - 2. * 14.25).abs() < 1e-9);
+    assert!((pos.x - (20. + 9. + 9.)).abs() < 1e-9);
+}

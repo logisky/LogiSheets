@@ -13,6 +13,7 @@ import {
     StandardFont,
 } from './standable'
 import {BorderHelper} from './border_helper'
+import {splitLines, wrapText} from './text_lines'
 
 // Cell-value visibility. Module-level so a single worker drives all canvases;
 // toggled at runtime via setShowCellValues (see Engine.setShowCellValues).
@@ -200,7 +201,7 @@ export class Painter {
             const font = info.style?.getFont() ?? new StandardFont()
             this._ctx!.font = font.toCssFont()
             let w = 0
-            for (const line of t.split('\n'))
+            for (const line of splitLines(t))
                 w = Math.max(w, this._ctx!.measureText(line).width)
             // The same 2px inset each side that the text is drawn with, plus
             // a little air so the last glyph does not touch the gridline.
@@ -625,58 +626,10 @@ export class Painter {
         this._ctx.clip()
     }
 
-    /**
-     * Break `text` into lines that each fit `maxWidth` (canvas px), honoring
-     * manual line breaks. Wraps on spaces where possible; a single token wider
-     * than the cell is broken by characters (so CJK, which has no spaces, wraps
-     * per-character). Requires `this._ctx.font` to already be set.
-     */
+    /** Wrap `text` to `maxWidth`. Requires `this._ctx.font` to be set. */
     private _wrapText(text: string, maxWidth: number): string[] {
         if (!this._ctx) return [text]
-        const measure = (s: string) => this._ctx!.measureText(s).width
-        const lines: string[] = []
-
-        for (const paragraph of text.split('\n')) {
-            if (paragraph === '') {
-                lines.push('')
-                continue
-            }
-            const words = paragraph.split(' ')
-            let line = ''
-            // Place a word into the (empty) current line, breaking it by characters
-            // if it alone is wider than the cell.
-            const placeFresh = (word: string) => {
-                if (measure(word) <= maxWidth) {
-                    line = word
-                    return
-                }
-                let chunk = ''
-                for (const ch of word) {
-                    if (chunk !== '' && measure(chunk + ch) > maxWidth) {
-                        lines.push(chunk)
-                        chunk = ''
-                    }
-                    chunk += ch
-                }
-                line = chunk
-            }
-            words.forEach((word) => {
-                if (line === '') {
-                    placeFresh(word)
-                    return
-                }
-                const candidate = `${line} ${word}`
-                if (measure(candidate) <= maxWidth) {
-                    line = candidate
-                    return
-                }
-                lines.push(line)
-                line = ''
-                placeFresh(word)
-            })
-            lines.push(line)
-        }
-        return lines
+        return wrapText(text, maxWidth, (s) => this._ctx!.measureText(s).width)
     }
 }
 

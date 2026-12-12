@@ -97,7 +97,8 @@ export const ContentComponent = observer(function ContentComponent({
         [activeSheet, setActiveSheet, selectedData$]
     )
     useChangeNavigationKeys(stepChange)
-    useHistoryPanelKey()
+    const focusGrid = useCallback(() => engine.focus(), [engine])
+    useHistoryPanelKey(focusGrid)
 
     // Temp mode is a mode, and a mode needs a visible way out. It sits in
     // the top bar beside the document actions, covering no cells; where

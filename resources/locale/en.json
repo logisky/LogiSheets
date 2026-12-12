@@ -1793,6 +1793,7 @@
             "showFormulaOrValue": "Show formula or value",
             "showValidation": "Show validation formula",
             "noValidation": "No validation on this cell",
+            "fieldFormulaTip": "Computed by this block field’s formula. Edit it in the block’s settings — “{{formula}}”",
             "nameBox": "Name box",
             "nameBoxTip": "Type a cell (B3), a range (A1:C9) or a defined name to go there, or a new name to name the selection"
         },
@@ -2229,6 +2230,7 @@
             "title": "History",
             "empty": "No changes yet.",
             "start": "Start",
+            "timeline": "Versions (↑/↓ to move, Esc to go back to the grid)",
             "startTip": "The workbook before the oldest step still kept",
             "undone": "Undone",
             "undoneTip": "Undone: redo brings it back, until the next edit clears it",

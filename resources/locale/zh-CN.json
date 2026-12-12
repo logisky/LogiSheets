@@ -1793,6 +1793,7 @@
             "showFormulaOrValue": "显示公式或值",
             "showValidation": "显示校验公式",
             "noValidation": "此单元格没有校验规则",
+            "fieldFormulaTip": "由这个块字段的公式计算得出，请在块的设置里修改——“{{formula}}”",
             "nameBox": "名称框",
             "nameBoxTip": "输入单元格（B3）、区域（A1:C9）或已定义的名称以跳转；输入新名称可为所选区域命名"
         },
@@ -2229,6 +2230,7 @@
             "title": "历史",
             "empty": "还没有改动。",
             "start": "起点",
+            "timeline": "版本（↑/↓ 切换，Esc 回到表格）",
             "startTip": "保留的最早一步之前的工作簿",
             "undone": "已撤销",
             "undoneTip": "已撤销：可以重做，下一次修改后就清除了",

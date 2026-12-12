@@ -2654,7 +2654,7 @@ impl<'a> Worksheet<'a> {
             .unwrap_or(self.get_default_row_height()))
     }
 
-    /// Column width in character-width units; the sheet default unless custom.
+    /// Column width in character-width units; the sheet default unless stored.
     pub fn get_col_width(&self, col: usize) -> Result<f64> {
         let col_id = self
             .controller
@@ -2672,12 +2672,13 @@ impl<'a> Worksheet<'a> {
             return Ok(self.get_default_col_width());
         }
 
-        let col_info = col_info.unwrap();
-        if col_info.custom_width {
-            Ok(col_info.width.unwrap_or(self.get_default_col_width()))
-        } else {
-            Ok(self.get_default_col_width())
-        }
+        // A stored width applies whether or not `customWidth` is set: like
+        // a row's `customHeight`, the flag only says the width differs from
+        // the default. Excel writes `<col width="9"/>` without it.
+        Ok(col_info
+            .unwrap()
+            .width
+            .unwrap_or(self.get_default_col_width()))
     }
 
     pub(crate) fn get_col_info_by_id(&self, col_id: ColId) -> Option<ColInfo> {
@@ -2690,11 +2691,8 @@ impl<'a> Worksheet<'a> {
             .col_info
             .get_col_info(col_id)?;
 
-        let col_width = if col_info.custom_width {
-            col_info.width.unwrap()
-        } else {
-            self.get_default_col_width()
-        };
+        // See get_col_width: a stored width counts with or without the flag.
+        let col_width = col_info.width.unwrap_or(self.get_default_col_width());
 
         let row_idx = self
             .controller
@@ -2713,18 +2711,18 @@ impl<'a> Worksheet<'a> {
 
     /// The sheet's default row height in points (from the file's
     /// `sheetFormatPr`, else 15).
+    ///
+    /// `defaultRowHeight` applies whether or not `customHeight` is set: the
+    /// flag only says the height differs from what the default font would
+    /// give. Excel writes `defaultRowHeight="14.25"` without it for a sheet
+    /// in a CJK default font.
     pub fn get_default_row_height(&self) -> f64 {
         self.controller
             .settings
             .sheet_format_pr
             .get(&self.sheet_id)
-            .map(|pr| {
-                if pr.custom_height {
-                    pr.default_row_height
-                } else {
-                    get_default_row_height()
-                }
-            })
+            .map(|pr| pr.default_row_height)
+            .filter(|h| *h > 0.)
             .unwrap_or(get_default_row_height())
     }
 

@@ -18,9 +18,14 @@
  *
  * The pending section keeps the review's own controls: commit (as one named
  * step), discard, and keep a prefix.
+ *
+ * The keyboard walks the timeline too: ↑/↓ show the version before or after
+ * the one on show (only the dots in sight — a closed group is one version),
+ * Home the start, End the latest, Esc hands the keys back to the grid. The
+ * panel takes the keyboard when its chord opens it (`historyFocusTick`).
  */
 
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {observer} from 'mobx-react-lite'
 import {isErrorMessage, type TempStepInfo} from 'logisheets-web'
 import {useEngine} from '@/core/engine/provider'
@@ -69,14 +74,31 @@ export const TempReviewPanel = observer(function TempReviewPanel({
     const {t} = useTranslation()
     const sheetNames = useSheetNames()
     const expanded = globalStore.historyExpanded
+    const engine = useEngine()
     const listRef = useRef<HTMLOListElement>(null)
+    const panelRef = useRef<HTMLElement>(null)
+    // The version a key asked for while it is still being shown: a second
+    // press (or a held key) goes on from there, not from the one on screen.
+    const aim = useRef<number | null>(null)
     const open = globalStore.tempReviewPanelOpen
     const count = globalStore.history?.entries.length ?? 0
+    const shown = globalStore.history?.viewing ?? null
+    const focusTick = globalStore.historyFocusTick
     // Newest last: keep the latest steps in sight as the list grows.
     useEffect(() => {
         const el = listRef.current
         if (open && el) el.scrollTop = el.scrollHeight
     }, [open, count])
+    // Opened by its chord: the timeline takes the keyboard.
+    useEffect(() => {
+        if (focusTick > 0) listRef.current?.focus()
+    }, [focusTick])
+    // Walking the versions keeps the one on show in sight.
+    useEffect(() => {
+        panelRef.current
+            ?.querySelector('[aria-current="step"]')
+            ?.scrollIntoView({block: 'nearest'})
+    }, [shown])
     if (!open) return null
     const h = globalStore.history
     const entries = h?.entries ?? []
@@ -108,6 +130,43 @@ export const TempReviewPanel = observer(function TempReviewPanel({
 
     const toggle = (id: number) => globalStore.toggleHistoryExpanded(id)
 
+    // The versions whose dots are in sight, top to bottom: a closed group's
+    // steps are not, an open one's come just before it.
+    const dots = [
+        START,
+        ...entries.flatMap((e) => [
+            ...(expanded.has(e.step.id) ? e.children.map((c) => c.id) : []),
+            e.step.id,
+        ]),
+        ...pending.map((s) => s.id),
+    ]
+
+    const onKeyDown = (e: KeyboardEvent) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+        if (e.key === 'Escape') {
+            e.preventDefault()
+            engine.focus()
+            return
+        }
+        if (entries.length === 0 && pending.length === 0) return
+        const from = aim.current ?? viewing ?? head
+        const at = Math.max(0, dots.indexOf(from))
+        let id: number | undefined
+        if (e.key === 'ArrowUp') id = dots[at - 1]
+        else if (e.key === 'ArrowDown') id = dots[at + 1]
+        else if (e.key === 'Home') id = START
+        // The latest, which may sit above undone steps.
+        else if (e.key === 'End') id = head
+        else return
+        e.preventDefault()
+        // Off either end, or already there.
+        if (id === undefined || id === from) return
+        aim.current = id
+        void onView(id === head ? null : id).finally(() => {
+            if (aim.current === id) aim.current = null
+        })
+    }
+
     // A version's dot on the timeline, and the line through it. The version
     // on show is the current one; the line out of it, and into anything it
     // has not made, is dashed.
@@ -138,6 +197,9 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                     )}
                     aria-label={String(t('ui.history.viewTip'))}
                     aria-current={current ? 'step' : undefined}
+                    data-state={
+                        current ? 'current' : future ? 'future' : 'past'
+                    }
                     data-testid="history-view"
                 />
             </span>
@@ -207,6 +269,9 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 }
                 onClick={() => select(target)}
                 aria-selected={isViewed}
+                // Nothing to select: a later or undone step, or one with no
+                // place to go to.
+                aria-disabled={!target}
                 title={
                     opts.undone ? String(t('ui.history.undoneTip')) : undefined
                 }
@@ -332,6 +397,11 @@ export const TempReviewPanel = observer(function TempReviewPanel({
             style={{top: SETTINGS.topBar, width: TEMP_REVIEW_PANEL_WIDTH}}
             data-testid="temp-review-panel"
             onMouseLeave={() => globalStore.setHoveredTempStep(null)}
+            onKeyDown={onKeyDown}
+            ref={panelRef}
+            // Showing a version may move the selection; that must not take
+            // the keyboard off the timeline being walked.
+            data-keeps-focus
         >
             <header className={styles.panelHead}>
                 <span className={styles.panelTitle}>
@@ -356,6 +426,10 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 ref={listRef}
                 className={styles.steps}
                 data-testid="history-steps"
+                // Focusable so ↑/↓ reach the panel; the ringed dot shows
+                // where the keyboard is.
+                tabIndex={-1}
+                aria-label={String(t('ui.history.timeline'))}
             >
                 {empty && (
                     <li className={styles.empty}>{t('ui.history.empty')}</li>
