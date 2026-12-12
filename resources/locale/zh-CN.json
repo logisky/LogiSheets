@@ -1304,6 +1304,7 @@
             "range": "边框范围"
         },
         "toast": {
+            "appDataUnreadable": "无法读取此文件的应用数据（区块颜色、插件状态），表格本身已打开",
             "optionListsUnreadable": "无法读取此文件的选项列表",
             "fileRead": "已读取文件 {{name}}",
             "fileReadError": "读取文件出错，请稍后重试",

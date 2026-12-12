@@ -798,7 +798,11 @@ export class Workbook {
      * parse back when it straddles a block.
      *
      * `data` is the opaque AppData string stored in the file (craft state and
-     * friends); read it back with {@link getAppData} after a load. Despite the
+     * friends); read it back with {@link getAppData} after a load. The
+     * LogiSheets app reads it as a JSON envelope
+     * `{"version": 1, "blockManager": "<json>", ...}`; a headless author whose
+     * file will be opened there should write that (or `''`, which the app
+     * treats as "no app data"), never some other string. Despite the
      * return type, a failed save returns an `ErrorMessage`: check with
      * `isErrorMessage`.
      */
