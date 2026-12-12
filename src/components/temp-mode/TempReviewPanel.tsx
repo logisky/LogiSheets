@@ -138,6 +138,9 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                     )}
                     aria-label={String(t('ui.history.viewTip'))}
                     aria-current={current ? 'step' : undefined}
+                    data-state={
+                        current ? 'current' : future ? 'future' : 'past'
+                    }
                     data-testid="history-view"
                 />
             </span>
@@ -207,6 +210,9 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 }
                 onClick={() => select(target)}
                 aria-selected={isViewed}
+                // Nothing to select: a later or undone step, or one with no
+                // place to go to.
+                aria-disabled={!target}
                 title={
                     opts.undone ? String(t('ui.history.undoneTip')) : undefined
                 }

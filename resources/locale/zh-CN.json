@@ -1793,6 +1793,7 @@
             "showFormulaOrValue": "显示公式或值",
             "showValidation": "显示校验公式",
             "noValidation": "此单元格没有校验规则",
+            "fieldFormulaTip": "由这个块字段的公式计算得出，请在块的设置里修改——“{{formula}}”",
             "nameBox": "名称框",
             "nameBoxTip": "输入单元格（B3）、区域（A1:C9）或已定义的名称以跳转；输入新名称可为所选区域命名"
         },

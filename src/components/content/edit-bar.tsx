@@ -659,7 +659,11 @@ export const EditBarComponent = observer(function EditBarComponent({
                 />
             ) : showFormula && fieldFormula ? (
                 <Tooltip
-                    title={`Computed by this block field’s formula. Edit it in the block’s settings — “${fieldFormula}”`}
+                    title={String(
+                        t('ui.editBar.fieldFormulaTip', {
+                            formula: fieldFormula,
+                        })
+                    )}
                 >
                     <input
                         className={styles.formula}
@@ -707,16 +711,22 @@ export const EditBarComponent = observer(function EditBarComponent({
                 <input className={styles.formula} value={rawValue} readOnly />
             )}
             <div className={styles.toggles}>
+                {/* The span takes the hover a disabled button would not. */}
                 <Tooltip title={String(t('ui.editBar.showFormulaOrValue'))}>
-                    <IconButton
-                        size="small"
-                        sx={{p: 0.4}}
-                        color={showFormula ? 'primary' : 'default'}
-                        onClick={onToggleShowFormularOrValue}
-                        disabled={!hasSelectedData}
-                    >
-                        <TransformOutlined fontSize="small" />
-                    </IconButton>
+                    <span>
+                        <IconButton
+                            size="small"
+                            sx={{p: 0.4}}
+                            color={showFormula ? 'primary' : 'default'}
+                            onClick={onToggleShowFormularOrValue}
+                            disabled={!hasSelectedData}
+                            aria-label={String(
+                                t('ui.editBar.showFormulaOrValue')
+                            )}
+                        >
+                            <TransformOutlined fontSize="small" />
+                        </IconButton>
+                    </span>
                 </Tooltip>
                 {/* Toggle: show the bound block field's validation formula
                     (the shadow-cell expression that drives the warning marker).
