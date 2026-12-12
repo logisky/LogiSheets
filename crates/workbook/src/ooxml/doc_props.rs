@@ -1,6 +1,17 @@
 use crate::Unparsed;
 use xmlserde_derives::{XmlDeserialize, XmlSerialize};
 
+/// Default for the text of a doc property.
+///
+/// Excel writes properties it has no value for as empty elements —
+/// `<dc:creator></dc:creator>`, `<cp:lastModifiedBy></cp:lastModifiedBy>` — and
+/// an empty element yields no text event, so a text field without a default
+/// was left unset and the derived deserializer unwrapped `None`: the whole
+/// file failed to load (in wasm, a panic) over metadata nobody reads.
+fn empty_text() -> String {
+    String::new()
+}
+
 #[derive(Debug, Clone, XmlSerialize, XmlDeserialize)]
 #[xmlserde(root = b"cp:coreProperties")]
 #[xmlserde(with_custom_ns(
@@ -77,20 +88,20 @@ pub struct DocPropCustom {
 
 #[derive(Debug, Clone, XmlSerialize, XmlDeserialize)]
 pub struct Application {
-    #[xmlserde(ty = "text")]
+    #[xmlserde(ty = "text", default = "empty_text")]
     pub val: String,
 }
 
 /// A core property whose whole content is its text — `<dc:creator>Jane</dc:creator>`.
 #[derive(Debug, Clone, XmlSerialize, XmlDeserialize)]
 pub struct TextProp {
-    #[xmlserde(ty = "text")]
+    #[xmlserde(ty = "text", default = "empty_text")]
     pub val: String,
 }
 
 #[derive(Debug, Clone, XmlSerialize, XmlDeserialize)]
 pub struct ModifiedBy {
-    #[xmlserde(ty = "text")]
+    #[xmlserde(ty = "text", default = "empty_text")]
     pub val: String,
 }
 
@@ -98,7 +109,7 @@ pub struct ModifiedBy {
 pub struct Time {
     #[xmlserde(name = b"xsi:type", ty = "attr")]
     pub ty: String,
-    #[xmlserde(ty = "text")]
+    #[xmlserde(ty = "text", default = "empty_text")]
     pub time: String,
 }
 
@@ -120,6 +131,22 @@ mod tests {
             }
             Err(e) => panic!("{:?}", e),
         }
+    }
+
+    #[test]
+    fn doc_props_with_empty_text_load() {
+        // What Excel writes when the author fields are blank.
+        let core = r#"<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:creator></dc:creator><cp:lastModifiedBy></cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">2015-06-05T18:19:34Z</dcterms:created></cp:coreProperties>"#;
+        let parsed = xml_deserialize_from_str::<DocPropCore>(core).unwrap();
+        assert_eq!(parsed.creator.as_ref().unwrap().val, "");
+        assert_eq!(parsed.last_modified_by.as_ref().unwrap().val, "");
+        // And what we write back reads again.
+        use crate::xml_serialize_with_decl;
+        let again = xml_serialize_with_decl(parsed);
+        xml_deserialize_from_str::<DocPropCore>(&again).unwrap();
+
+        let app = r#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application></Application></Properties>"#;
+        xml_deserialize_from_str::<DocPropApp>(app).unwrap();
     }
 
     #[test]

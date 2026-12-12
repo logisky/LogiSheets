@@ -3,6 +3,7 @@ import type {Grid} from '$types/index'
 import {
     getReferenceHighlightRects,
     hiddenLineBoundaries,
+    hiddenLineGaps,
     xForColStart,
     xForColStartUnclamped,
     yForRowStart,
@@ -169,5 +170,30 @@ describe('getReferenceHighlightRects', () => {
     it('cuts a range partly in view to the window', () => {
         const [r] = rects([{row1: 0, col1: 6, row2: 11, col2: 6}])
         expect(r.height).toBe(40)
+    })
+})
+
+describe('hiddenLineGaps', () => {
+    const lines = (...idx: number[]) => idx.map((i) => ({idx: i, size: 20}))
+
+    it('names the hidden run between two laid-out lines', () => {
+        // F, G, J, K laid out (scrolled, so nothing before F is implied):
+        // H and I are hidden, and the handle shows exactly 7..8.
+        expect(hiddenLineGaps(lines(5, 6, 9, 10), 500, 0)).toEqual([
+            {pos: 40, from: 7, to: 8},
+        ])
+    })
+
+    it('names every run, each at its own boundary', () => {
+        expect(hiddenLineGaps(lines(0, 3, 4, 8), 0, 0)).toEqual([
+            {pos: 20, from: 1, to: 2},
+            {pos: 60, from: 5, to: 7},
+        ])
+    })
+
+    it('runs from line 0 when lines before the first are hidden', () => {
+        expect(hiddenLineGaps(lines(2, 3), 0, 0)).toEqual([
+            {pos: 0, from: 0, to: 1},
+        ])
     })
 })

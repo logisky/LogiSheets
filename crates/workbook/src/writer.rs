@@ -918,7 +918,7 @@ fn get_content_type(rtype: RType) -> &'static str {
 }
 
 fn options() -> SimpleFileOptions {
-    SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
 }
 
 #[cfg(test)]

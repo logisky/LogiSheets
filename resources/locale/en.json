@@ -1304,6 +1304,7 @@
             "range": "Border Range"
         },
         "toast": {
+            "appDataUnreadable": "Could not read this file’s app data (block colours, craft state); the workbook itself opened",
             "optionListsUnreadable": "Could not read this file’s option lists",
             "fileRead": "Read file {{name}}",
             "fileReadError": "Read file error, retry later",

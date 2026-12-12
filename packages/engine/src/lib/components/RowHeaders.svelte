@@ -1,7 +1,8 @@
 <script lang="ts">
     import type { Grid } from '$types/index'
     import HeaderResizer from './HeaderResizer.svelte'
-    import { hiddenLineBoundaries, hostWindow } from './utils'
+    import { hiddenLineGaps, hostWindow } from './utils'
+    import UnhideHandle from './UnhideHandle.svelte'
 
     interface Props {
         grid: Grid | null
@@ -13,6 +14,8 @@
         onContextMenu?: (row: number, e: MouseEvent) => void
         onResizeRow?: (rowIdx: number, deltaPx: number) => void
         onAutoFitRow?: (rowIdx: number) => void
+        /** Show hidden rows `from..=to` again */
+        onUnhideRows?: (from: number, to: number) => void
     }
 
     let {
@@ -25,6 +28,7 @@
         onContextMenu,
         onResizeRow,
         onAutoFitRow,
+        onUnhideRows,
     }: Props = $props()
 
     let hostEl: HTMLDivElement | undefined = $state()
@@ -100,6 +104,23 @@
         }
         return result
     }
+
+    const gaps = $derived(
+        grid
+            ? hiddenLineGaps(
+                  grid.rows.map((r) => ({ idx: r.idx, size: r.height })),
+                  grid.anchorY, grid.subOffsetY,
+              )
+            : [],
+    )
+
+    // Double-clicking a boundary fits the line before it — unless lines are
+    // hidden there: then, as in Excel, it shows them again.
+    function onBoundaryDoubleClick(idx: number) {
+        const gap = gaps.find((g) => g.from === idx + 1)
+        if (gap) onUnhideRows?.(gap.from, gap.to)
+        else onAutoFitRow?.(idx)
+    }
 </script>
 
 <div
@@ -125,11 +146,15 @@
                 y={bottomEdge}
                 length={leftTopWidth}
                 onResizeEnd={(deltaPx) => onResizeRow?.(row.idx, deltaPx)}
-                onAutoFit={() => onAutoFitRow?.(row.idx)}
+                onAutoFit={() => onBoundaryDoubleClick(row.idx)}
             />
         {/each}
-        {#each hiddenLineBoundaries(grid.rows.map((r) => ({ idx: r.idx, size: r.height })), grid.anchorY, grid.subOffsetY) as y}
-            <div class="hidden-marker" style="top: {Math.max(0, y - 1.5)}px;"></div>
+        {#each gaps as gap (gap.from)}
+            <UnhideHandle
+                orientation="row"
+                pos={gap.pos}
+                onUnhide={() => onUnhideRows?.(gap.from, gap.to)}
+            />
         {/each}
     {/if}
 </div>
@@ -165,17 +190,6 @@
         padding: 0;
         box-sizing: border-box;
         user-select: none;
-    }
-
-    /* Where rows are hidden: a thick rule across the boundary, so the gap in
-       the numbering has something to point at. */
-    .hidden-marker {
-        position: absolute;
-        left: 0;
-        width: 100%;
-        height: 3px;
-        background: #8a8a8a;
-        pointer-events: none;
     }
 
     .row-header:hover {

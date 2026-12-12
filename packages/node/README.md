@@ -49,8 +49,11 @@ wb.execTransaction({
     temp: false,
 })
 
-// Save back to .xlsx.
-const saved = wb.save('') // { data: Uint8Array }, or an ErrorMessage
+// Save back to .xlsx. The argument is the app's own data blob (block colours,
+// craft state). A file meant to be opened in the LogiSheets app should carry
+// at least its envelope; pass '' only if nothing will read it back.
+const appData = JSON.stringify({version: 1, blockManager: '{}'})
+const saved = wb.save(appData) // { data: Uint8Array }, or an ErrorMessage
 writeFileSync('out.xlsx', saved.data)
 ```
 

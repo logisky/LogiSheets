@@ -1913,6 +1913,21 @@ let isDragging = false; // True while user is drag-selecting
         return sel && sel[0] <= idx && idx <= sel[1] ? sel : [idx, idx]
     }
 
+    // The header's unhide handle (and a double-click on a boundary where lines
+    // are hidden): show the run `from..=to` again, as one undo step.
+    function onUnhideLines(isRow: boolean, from: number, to: number) {
+        if (!dataService) return
+        const sheetIdx = activeSheet
+        const payloads = []
+        for (let i = from; i <= to; i++) {
+            payloads.push({
+                type: 'setVisible' as const,
+                value: { isRow, sheetIdx, start: i, visible: true },
+            })
+        }
+        dataService.handleTransaction({ payloads, undoable: true, temp: false })
+    }
+
     function onResizeRow(rowIdx: number, deltaPx: number) {
         if (!grid || !dataService) return
         const row = grid.rows.find((r) => r.idx === rowIdx)
@@ -2964,6 +2979,7 @@ let isDragging = false; // True while user is drag-selecting
                 onContextMenu={onColumnContextMenu}
                 {onResizeCol}
                 {onAutoFitCol}
+                onUnhideCols={(from, to) => onUnhideLines(false, from, to)}
             />
 
             <!-- Row headers -->
@@ -2985,6 +3001,7 @@ let isDragging = false; // True while user is drag-selecting
                 onContextMenu={onRowContextMenu}
                 {onResizeRow}
                 {onAutoFitRow}
+                onUnhideRows={(from, to) => onUnhideLines(true, from, to)}
             />
 
             <!-- Main canvas -->

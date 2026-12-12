@@ -28,6 +28,7 @@ import {NameManagerDialog} from '@/components/name-manager'
 import {goToNameRange, rangeRefersTo} from '@/core/defined-names'
 import {BorderSettingComponent} from './border-setting'
 import {GithubStar} from './github-star'
+import {applyHostAppData} from '@/core/app-data'
 import {
     decodeCsvBytes,
     generateFontPayload,
@@ -330,41 +331,19 @@ export const Toolbar = observer(
                 BLOCK_MANAGER.clear()
                 loadPersistentInteractions(undefined)
                 loadPersistentCraftStates(undefined)
-                appData.forEach((d: {name: string; data: string}) => {
-                    if (d.name !== 'logisheets') return
-                    // Envelope format (current): a JSON object with `version`,
-                    // `blockManager` (the BlockManager's own payload), and
-                    // `craftInteractions` (host-held interaction state).
-                    // Legacy format: the raw BlockManager string. Detect by
-                    // attempting to parse and checking for the envelope shape.
-                    let envelope: {
-                        version?: number
-                        blockManager?: string
-                        craftInteractions?: unknown
-                        craftStates?: unknown
-                    } | null = null
-                    try {
-                        const parsed = JSON.parse(d.data)
-                        if (
-                            parsed &&
-                            typeof parsed === 'object' &&
-                            typeof parsed.version === 'number'
-                        ) {
-                            envelope = parsed
-                        }
-                    } catch {
-                        // not JSON — falls through to legacy path
-                    }
-                    if (envelope) {
-                        if (typeof envelope.blockManager === 'string') {
-                            BLOCK_MANAGER.parseAppData(envelope.blockManager)
-                        }
-                        loadPersistentInteractions(envelope.craftInteractions)
-                        loadPersistentCraftStates(envelope.craftStates)
-                    } else {
-                        BLOCK_MANAGER.parseAppData(d.data)
-                    }
+                const {unreadable} = applyHostAppData(appData, {
+                    parseBlockManager: (data) =>
+                        BLOCK_MANAGER.parseAppData(data),
+                    loadInteractions: loadPersistentInteractions,
+                    loadCraftStates: loadPersistentCraftStates,
                 })
+                if (unreadable) {
+                    // The workbook itself loaded; only the app's side data
+                    // (block colours, craft state) was dropped.
+                    toast(String(t('toolbar.toast.appDataUnreadable')), {
+                        type: 'warning',
+                    })
+                }
                 // The workbook's own enum sets win over whatever the host
                 // registry held: they are the thing that persists and the thing
                 // the engine's membership rule is generated from. The host
