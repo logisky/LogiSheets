@@ -118,8 +118,14 @@ pub fn commit_temp_status_with(
     mgr: &mut Manager,
     id: usize,
     meta: crate::StepMeta,
+    separate: bool,
 ) -> Result<(), ErrorMessage> {
-    mgr.workbook_mut(id)?.commit_temp_status_with(meta);
+    let wb = mgr.workbook_mut(id)?;
+    if separate {
+        wb.commit_temp_status_separately();
+    } else {
+        wb.commit_temp_status_with(meta);
+    }
     Ok(())
 }
 

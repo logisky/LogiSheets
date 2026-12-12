@@ -456,6 +456,33 @@ impl Controller {
         }
     }
 
+    /// Keep the temp branch's state and record each live step as a step of
+    /// its own on the main history, in order, each with its own undo entry:
+    /// the branch is committed as it was made, not as one batch. Each step
+    /// keeps its own id and meta. No-op without a branch; a branch whose
+    /// steps were all undone closes without recording anything.
+    pub fn commit_temp_status_separately(&mut self) {
+        self.leave_view();
+        let Some(temp) = self.temp_status.take() else {
+            return;
+        };
+        for mut step in temp.steps {
+            self.version_manager.record(
+                step.status_after.clone(),
+                PayloadsAction {
+                    payloads: std::mem::take(&mut step.payloads),
+                    undoable: true,
+                    init: false,
+                },
+                step.updated_cells.clone(),
+            );
+            // A temp step is always undoable; on the main history it is an
+            // ordinary step, with no payloads kept (see `Step::payloads`).
+            step.undoable = true;
+            self.history.record(step);
+        }
+    }
+
     /// Keep the first `keep` steps of the temp branch and drop the rest; the
     /// branch stays open on the kept head. `keep == 0` discards the branch
     /// (same as `clean_temp_status`); `keep` at or past the step count is a

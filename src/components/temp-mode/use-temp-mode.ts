@@ -35,7 +35,8 @@ export interface TempModeControls {
      * Keep every step, as a single undo step named by `meta` (any field may
      * be empty), and leave temp mode.
      */
-    commit: (meta?: StepMeta) => Promise<void>
+    /** `separate`: keep each step a version of its own (`meta` unused). */
+    commit: (meta?: StepMeta, separate?: boolean) => Promise<void>
     /** Keep the first `keep` steps and drop the rest; temp mode stays on. */
     rollback: (keep: number) => Promise<void>
     /** Throw every step away and leave temp mode. */
@@ -68,9 +69,9 @@ export function useTempModeControls(): TempModeControls {
     }, [engine])
 
     const commit = useCallback(
-        async (meta?: StepMeta) => {
+        async (meta?: StepMeta, separate = false) => {
             const steps = await stepsNow()
-            await ops.commitTempStatusWith(meta ?? {})
+            await ops.commitTempStatusWith(meta ?? {}, separate)
             globalStore.setTempMode(false) // observers clear their diff state
             globalStore.reportTempReview({
                 kind: 'commit',

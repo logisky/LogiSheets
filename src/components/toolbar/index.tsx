@@ -59,6 +59,7 @@ import {ColorResult, SketchPicker} from 'react-color'
 import Tooltip from '@mui/material/Tooltip'
 import Divider from '@mui/material/Divider'
 import Button from '@mui/material/Button'
+import {historyKeyLabel} from '@/components/temp-mode/use-history-key'
 import IconButton from '@mui/material/IconButton'
 import FunctionsIcon from '@mui/icons-material/Functions'
 import SearchIcon from '@mui/icons-material/Search'
@@ -1921,17 +1922,6 @@ export const Toolbar = observer(
                                     onClick={() => void onToggleTempMode()}
                                     active={globalStore.isTempMode}
                                 />
-                                <ToolButton
-                                    label={t('toolbar.advanced.history')}
-                                    tip={t('toolbar.advanced.historyTip')}
-                                    icon={<HistoryIcon fontSize="small" />}
-                                    onClick={() =>
-                                        globalStore.setTempReviewPanelOpen(
-                                            !globalStore.tempReviewPanelOpen
-                                        )
-                                    }
-                                    active={globalStore.tempReviewPanelOpen}
-                                />
                             </div>
                             <Divider
                                 orientation="vertical"
@@ -2015,6 +2005,29 @@ export const Toolbar = observer(
                                 <Tooltip title={t('toolbar.home.redo')}>
                                     <IconButton size="small" onClick={redo}>
                                         <RedoIcon fontSize="small" />
+                                    </IconButton>
+                                </Tooltip>
+                                <Tooltip
+                                    title={t('toolbar.home.historyTip', {
+                                        shortcut: historyKeyLabel(),
+                                    })}
+                                >
+                                    <IconButton
+                                        size="small"
+                                        aria-label={t('toolbar.home.history')}
+                                        color={
+                                            globalStore.tempReviewPanelOpen
+                                                ? 'primary'
+                                                : 'default'
+                                        }
+                                        onClick={() =>
+                                            globalStore.setTempReviewPanelOpen(
+                                                !globalStore.tempReviewPanelOpen
+                                            )
+                                        }
+                                        data-testid="toolbar-history"
+                                    >
+                                        <HistoryIcon fontSize="small" />
                                     </IconButton>
                                 </Tooltip>
                             </div>

@@ -19,6 +19,7 @@ import {
     useTempReviewSync,
 } from '@/components/temp-mode'
 import {useChangeNavigationKeys} from '@/components/temp-mode/use-change-keys'
+import {useHistoryPanelKey} from '@/components/temp-mode/use-history-key'
 import {placeInView, type ViewWindow} from '@/components/temp-mode/review-model'
 import {globalStore, POPOUT_VIEW_ID} from '@/store'
 import {PopoutWindow} from '@/ui/popout-window'
@@ -96,6 +97,7 @@ export const ContentComponent = observer(function ContentComponent({
         [activeSheet, setActiveSheet, selectedData$]
     )
     useChangeNavigationKeys(stepChange)
+    useHistoryPanelKey()
 
     // Temp mode is a mode, and a mode needs a visible way out. It sits in
     // the top bar beside the document actions, covering no cells; where

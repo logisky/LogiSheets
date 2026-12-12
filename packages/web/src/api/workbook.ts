@@ -522,11 +522,18 @@ export class Workbook {
         return res
     }
 
-    /** {@link commitTempStatus}, naming the step the branch becomes. */
-    public commitTempStatusWith(meta: StepMeta): Result<void> {
+    /**
+     * {@link commitTempStatus}, naming the step the branch becomes; or, with
+     * `separate`, keeping each of the branch's steps a step of its own (each
+     * undone on its own, `meta` ignored).
+     */
+    public commitTempStatusWith(
+        meta: StepMeta,
+        separate = false
+    ): Result<void> {
         const res = rpc(
             'commitTempStatusWith',
-            {meta},
+            {meta, separate},
             this._id
         ) as Result<void>
         this._onCellUpdate()
