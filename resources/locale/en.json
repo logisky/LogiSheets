@@ -1306,6 +1306,7 @@
         "toast": {
             "appDataUnreadable": "Could not read this file’s app data (block colours, craft state); the workbook itself opened",
             "optionListsUnreadable": "Could not read this file’s option lists",
+            "reviewIncomplete": "Not all of the review saved with this file could be reopened — {{reason}}",
             "fileRead": "Read file {{name}}",
             "fileReadError": "Read file error, retry later",
             "csvImported_one": "Imported {{count}} row into sheet “{{name}}”",
@@ -1974,8 +1975,8 @@
                 "names_one": "{{count}} name",
                 "names_other": "{{count}} names"
             },
-            "notSaved_one": "{{count}} step in temp mode is not in the saved file — accept it to include it.",
-            "notSaved_other": "{{count}} steps in temp mode are not in the saved file — accept them to include them.",
+            "savedForReview_one": "{{count}} step in temp mode was saved for review: LogiSheets reopens it, Excel shows the workbook without it.",
+            "savedForReview_other": "{{count}} steps in temp mode were saved for review: LogiSheets reopens them, Excel shows the workbook without them.",
             "panelTitle": "Review",
             "panelHint": "Point at a step to single out its changes; click it to see the workbook as it was right after it (read-only), with everything changed up to then.",
             "prevTip": "Previous change (Alt+↑)",
@@ -2152,7 +2153,28 @@
                 "body_other": "{{count}} steps in temp mode have not been accepted. If you leave now, they are lost.",
                 "leave": "Leave anyway",
                 "stay": "Stay"
-            }
+            },
+            "note": {
+                "label": "Note",
+                "placeholder": "What should change? Whoever proposed this step reads it in their next round.",
+                "add": "Leave a note…",
+                "addTip": "Say what should change in this step — saved with the file for whoever proposed it",
+                "edit": "Edit note…",
+                "editTip": "Edit your note on this step",
+                "save": "Save note",
+                "saveTip": "Save the note (⌘/Ctrl+Enter)",
+                "cancel": "Cancel",
+                "remove": "Remove note",
+                "failed": "The note could not be saved — {{reason}}"
+            },
+            "proposedBy_one": "{{who}} proposed {{count}} step for you to review.",
+            "proposedBy_other": "{{who}} proposed {{count}} steps for you to review.",
+            "notesSaved_one": "{{count}} note was saved with the review for whoever proposed it.",
+            "notesSaved_other": "{{count}} notes were saved with the review for whoever proposed it.",
+            "dropStep": "Drop this step",
+            "dropStepTip": "Take this step out of the review; the steps after it stay, replayed without it",
+            "dropStepDepends": "Step {{later}} relies on step {{step}}, so step {{step}} can’t be dropped on its own. Drop step {{later}} first, or use “Keep up to here” on the step before.",
+            "dropStepFailed": "Couldn’t drop this step: {{reason}}"
         },
         "nameManager": {
             "title": "Defined names",
@@ -2231,6 +2253,11 @@
             "empty": "No changes yet.",
             "start": "Start",
             "timeline": "Versions (↑/↓ to move, Esc to go back to the grid)",
+            "showVersion": "Show this version",
+            "saveVersion": "Save this version as…",
+            "saveVersionTip": "Save the workbook as it was right after this step as a new file. What is on show does not change",
+            "versionFileName": "{{name}} (version {{version}})",
+            "saveVersionFailed": "Could not save this version: {{reason}}",
             "startTip": "The workbook before the oldest step still kept",
             "undone": "Undone",
             "undoneTip": "Undone: redo brings it back, until the next edit clears it",

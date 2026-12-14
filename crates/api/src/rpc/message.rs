@@ -86,6 +86,9 @@ pub enum Message {
     GetTempStatusChanges,
     IsInTempMode,
     GetTempSteps,
+    GetReviewIssue,
+    SetStepFeedback(SetStepFeedbackParams),
+    DropTempStep(DropTempStepParams),
     RollbackTempStatus(RollbackTempStatusParams),
     ViewTempStep(ViewTempStepParams),
     GetHistory,
@@ -478,6 +481,11 @@ pub struct SaveParams {
     /// intact. Turn it on for a file another spreadsheet has to recalculate —
     /// no one else knows the BLOCKREF functions. See `FormulaFormat`.
     pub resolve_block_refs: Option<bool>,
+    /// Write the version right after this history step (a step id from
+    /// `getHistory`; `0` is the start) instead of the committed workbook.
+    /// Any step the history holds — a pending temp step too, since this is
+    /// an explicit "save this version". What is on show does not change.
+    pub step: Option<u32>,
 }
 
 /// The stable id of the cell at this position. The id survives row and column
@@ -569,6 +577,32 @@ pub struct RollbackTempStatusParams {
 #[ts(file_name = "rpc_view_temp_step_params.ts", rename_all = "camelCase")]
 pub struct ViewTempStepParams {
     pub step: Option<usize>,
+}
+
+/// Leave the reviewer's note on pending step `id` (an id from
+/// `getTempSteps`), for whoever proposed it to read; `feedback` null or
+/// blank clears it. Saved with the review. Not an edit: nothing to undo, and
+/// fails only for a step that is not pending.
+#[derive(Debug, Clone, TS)]
+#[ts(
+    file_name = "rpc_set_step_feedback_params.ts",
+    rename_all = "camelCase"
+)]
+pub struct SetStepFeedbackParams {
+    pub id: u32,
+    pub feedback: Option<String>,
+}
+
+/// Take pending step `id` (an id from `getTempSteps`) out of the review and
+/// replay the later steps on what is left; they keep their ids, meta and
+/// notes. All or nothing: when a later step depends on the dropped one (it
+/// wrote into a block that one created) the review is left exactly as it was
+/// and the error names that step — drop it first. Dropping the only step
+/// closes the review.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_drop_temp_step_params.ts", rename_all = "camelCase")]
+pub struct DropTempStepParams {
+    pub id: u32,
 }
 
 /// What the steps `from..=to` changed together, judged against the state
@@ -1352,6 +1386,14 @@ pub struct WorkbookMethods {
         fn(params: ViewTempStepParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
     // The live steps of the open temp branch, oldest first; empty without one.
     pub get_temp_steps: fn(book_id: Option<usize>) -> Result<Vec<TempStepInfo>, ErrorMessage>,
+    // Why the review saved with the loaded file did not reopen in full (the
+    // steps before the failing one are open regardless); null when it did, or
+    // there was none.
+    pub get_review_issue: fn(book_id: Option<usize>) -> Result<Option<String>, ErrorMessage>,
+    pub set_step_feedback:
+        fn(params: SetStepFeedbackParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
+    pub drop_temp_step:
+        fn(params: DropTempStepParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
     pub commit_temp_status_with:
         fn(params: CommitTempStatusWithParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
     // The whole history: main entries, then the temp branch's steps.

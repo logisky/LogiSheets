@@ -8,6 +8,7 @@ use crate::{
     Controller,
     block_manager::schema_manager::SchemaManager,
     container::DataContainer,
+    controller::status::Status,
     cube_manager::CubeManager,
     ext_book_manager::ExtBooksManager,
     ext_ref_manager::ExtRefManager,
@@ -39,9 +40,29 @@ pub fn save_file(
     controller: &Controller,
     resolve_block_refs: bool,
 ) -> std::result::Result<Wb, SaveError> {
-    // While a temp branch is open this is the fork: unreviewed steps never
-    // reach a file. See `Controller::committed_status`.
-    let status = controller.committed_status();
+    // While a temp branch is open the cells are the fork's: unreviewed steps
+    // never reach a reader that cannot review them. They travel beside the
+    // cells instead, as the review LogiSheets reopens. See
+    // `Controller::committed_status` and `Controller::review_to_save`.
+    let mut wb = save_status(
+        controller,
+        controller.committed_status(),
+        resolve_block_refs,
+    )?;
+    if let Some(data) = wb.logisheets.as_mut() {
+        data.review_steps = controller.review_to_save();
+    }
+    Ok(wb)
+}
+
+/// [`save_file`] for a given state of the workbook — a version from its
+/// history — rather than the committed one. Settings, theme and app data are
+/// the workbook's current ones: they are not part of the history.
+pub fn save_status(
+    controller: &Controller,
+    status: &Status,
+    resolve_block_refs: bool,
+) -> std::result::Result<Wb, SaveError> {
     let func_manager = &status.func_id_manager;
     let external_links_manager = &status.external_links_manager;
     let text_id_manager = &status.text_id_manager;

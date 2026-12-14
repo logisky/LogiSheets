@@ -664,6 +664,7 @@ const TEMP_END_METHODS = new Set([
     'commitTempStatus',
     'cleanupTempStatus',
     'rollbackTempStatus',
+    'dropTempStep',
 ])
 
 /**

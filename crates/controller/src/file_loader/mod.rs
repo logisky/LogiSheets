@@ -136,6 +136,7 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
         }
     });
     let mut app_data = vec![];
+    let mut review = vec![];
     // Chart-to-block bindings are restored after the sheet walk: the charts
     // themselves are loaded from each sheet's drawing further down, so there is
     // nothing to bind to yet.
@@ -144,6 +145,7 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
 
     if let Some(logisheets) = logisheets {
         app_data = logisheets.apps;
+        review = logisheets.review_steps;
         // Restore the workbook-wide FieldRenderManager (per-renderId
         // style + diy_render flags) before walking sheets, so cell load
         // and any downstream display calls see the populated formatters.
@@ -583,6 +585,7 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
         settings.theme = ThemeManager::from(theme.1);
     }
     let mut controller = Controller::from(status, book_name, settings, app_data);
+    controller.loaded_review = review;
     convert_tables_to_blocks(&mut controller, pending_tables);
     materialize_loaded_schema_rules(&mut controller);
     // Must run last: `sqref` is resolved against the navigator, and blocks only

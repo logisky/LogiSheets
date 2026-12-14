@@ -2,7 +2,7 @@
  * Workbook worker service - handles all workbook-related operations in a Web Worker.
  */
 
-import {initWasm, Workbook, Worksheet} from 'logisheets-web'
+import {initWasm, isErrorMessage, Workbook, Worksheet} from 'logisheets-web'
 
 import type {
     BlockInfo,
@@ -115,8 +115,8 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return this._workbookImpl?.load(params.content, params.name)
     }
 
-    public save(params: any): Result<any> {
-        return this._workbookImpl!.save(params.appData)
+    public save(params: {appData: string; step?: number}): Result<any> {
+        return this._workbookImpl!.save(params.appData, false, params.step)
     }
 
     // ========================================================================
@@ -657,6 +657,10 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return this.workbook.getTempSteps()
     }
 
+    public getReviewIssue(): Result<string | null> {
+        return this.workbook.getReviewIssue()
+    }
+
     public getHistory(): Result<HistoryInfo> {
         return this.workbook.getHistory()
     }
@@ -693,6 +697,21 @@ export class WorkbookWorkerService implements IWorkbookWorker {
             params.separate ?? false
         )
         this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        return result
+    }
+
+    public setStepFeedback(params: {
+        id: number
+        feedback: string | null
+    }): Result<void> {
+        return this.workbook.setStepFeedback(params.id, params.feedback)
+    }
+
+    public dropTempStep(params: {id: number}): Result<void> {
+        const result = this.workbook.dropTempStep(params.id)
+        if (!isErrorMessage(result)) {
+            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
+        }
         return result
     }
 
@@ -1077,11 +1096,20 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                 case MethodName.GetTempSteps:
                     result = this.getTempSteps()
                     break
+                case MethodName.GetReviewIssue:
+                    result = this.getReviewIssue()
+                    break
                 case MethodName.RollbackTempStatus:
                     result = this.rollbackTempStatus(args)
                     break
                 case MethodName.ViewTempStep:
                     result = this.viewTempStep(args)
+                    break
+                case MethodName.SetStepFeedback:
+                    result = this.setStepFeedback(args)
+                    break
+                case MethodName.DropTempStep:
+                    result = this.dropTempStep(args)
                     break
                 case MethodName.GetHistory:
                     result = this.getHistory()

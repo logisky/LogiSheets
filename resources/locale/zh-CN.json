@@ -1306,6 +1306,7 @@
         "toast": {
             "appDataUnreadable": "无法读取此文件的应用数据（区块颜色、插件状态），表格本身已打开",
             "optionListsUnreadable": "无法读取此文件的选项列表",
+            "reviewIncomplete": "这个文件里保存的审查没能完整恢复——{{reason}}",
             "fileRead": "已读取文件 {{name}}",
             "fileReadError": "读取文件出错，请稍后重试",
             "csvImported_one": "已导入 {{count}} 行到工作表「{{name}}」",
@@ -1974,8 +1975,8 @@
                 "names_one": "{{count}} 个名称",
                 "names_other": "{{count}} 个名称"
             },
-            "notSaved_one": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
-            "notSaved_other": "暂存模式中有 {{count}} 步未写入保存的文件，接受后才会包含在内。",
+            "savedForReview_one": "暂存模式中的 {{count}} 步已作为待审内容一起保存：用 LogiSheets 打开会继续审查，用 Excel 打开看到的是不含这些改动的工作簿。",
+            "savedForReview_other": "暂存模式中的 {{count}} 步已作为待审内容一起保存：用 LogiSheets 打开会继续审查，用 Excel 打开看到的是不含这些改动的工作簿。",
             "panelTitle": "审阅",
             "panelHint": "指向某一步，单独突出它的改动；点击可查看这一步刚做完时的表（只读），以及到这一步为止的全部改动。",
             "prevTip": "上一处改动（Alt+↑）",
@@ -2152,7 +2153,28 @@
                 "body_other": "暂存模式里还有 {{count}} 步没有接受，现在离开就会丢失。",
                 "leave": "仍然离开",
                 "stay": "留下"
-            }
+            },
+            "note": {
+                "label": "意见",
+                "placeholder": "这一步要怎么改？提出这一步的人下一轮会读到。",
+                "add": "留意见…",
+                "addTip": "说明这一步要怎么改——随文件保存，提出它的人会读到",
+                "edit": "修改意见…",
+                "editTip": "修改你对这一步的意见",
+                "save": "保存意见",
+                "saveTip": "保存意见（⌘/Ctrl+Enter）",
+                "cancel": "取消",
+                "remove": "删除意见",
+                "failed": "意见没能保存——{{reason}}"
+            },
+            "proposedBy_one": "{{who}} 提出了 {{count}} 步改动，等你审查。",
+            "proposedBy_other": "{{who}} 提出了 {{count}} 步改动，等你审查。",
+            "notesSaved_one": "{{count}} 条意见已随审查保存，提出改动的人会读到。",
+            "notesSaved_other": "{{count}} 条意见已随审查保存，提出改动的人会读到。",
+            "dropStep": "去掉这一步",
+            "dropStepTip": "把这一步从审查里拿掉，后面的步骤保留，在没有它的基础上重放",
+            "dropStepDepends": "第 {{later}} 步依赖第 {{step}} 步，不能单独去掉第 {{step}} 步。先去掉第 {{later}} 步，或在前一步上用“保留到这一步”。",
+            "dropStepFailed": "没能去掉这一步：{{reason}}"
         },
         "nameManager": {
             "title": "已定义名称",
@@ -2231,6 +2253,11 @@
             "empty": "还没有改动。",
             "start": "起点",
             "timeline": "版本（↑/↓ 切换，Esc 回到表格）",
+            "showVersion": "查看此版本",
+            "saveVersion": "将此版本另存为…",
+            "saveVersionTip": "把这一步之后的工作簿另存为一个新文件，当前显示的内容不变",
+            "versionFileName": "{{name}}（版本 {{version}}）",
+            "saveVersionFailed": "无法保存此版本：{{reason}}",
             "startTip": "保留的最早一步之前的工作簿",
             "undone": "已撤销",
             "undoneTip": "已撤销：可以重做，下一次修改后就清除了",

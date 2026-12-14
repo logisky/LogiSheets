@@ -705,6 +705,9 @@ pub fn save_workbook<S: SaverTrait>(
             apps: app_data,
             field_renders: field_renders_to_xml(field_render_manager, style_manager),
             enum_sets: enum_sets_to_xml(enum_set_manager),
+            // Filled by `save_file` for the committed state; a saved version
+            // carries no review.
+            review_steps: vec![],
         }),
     };
     Ok(workbook)

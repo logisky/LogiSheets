@@ -42,12 +42,27 @@ export interface TempModeControls {
     /** Throw every step away and leave temp mode. */
     discard: () => Promise<void>
     /**
+     * Take pending step `id` out and replay the steps after it; see
+     * {@link DropRefusal} for when that cannot be done. `null` when done.
+     */
+    drop: (id: number) => Promise<DropRefusal | null>
+    /**
      * Show the workbook as it was right after step `id` (any step of the
      * history; `0` is the start), read-only; `null` (or the latest step)
      * returns to the latest version. Nothing is dropped.
      */
     view: (id: number | null) => Promise<void>
 }
+
+/**
+ * Why a step was not dropped. Steps are recorded by position, so a later one
+ * that relied on it (rows added after rows it added) no longer fits:
+ * `dependent` is that step's id. Anything else is `failed`.
+ */
+export type DropRefusal = {dependent: number} | {failed: string}
+
+/** `Error::StepDependsOnDropped`'s code in the engine's ErrorMessage. */
+const STEP_DEPENDS_ON_DROPPED = 10
 
 export function useTempModeControls(): TempModeControls {
     const engine = useEngine()
@@ -109,6 +124,31 @@ export function useTempModeControls(): TempModeControls {
         })
     }, [ops, stepsNow, repaint])
 
+    const drop = useCallback(
+        async (id: number): Promise<DropRefusal | null> => {
+            const steps = await stepsNow()
+            const res = await engine.getWorkbook().dropTempStep({id})
+            if (isErrorMessage(res)) {
+                // The engine names the step that relied on it first thing:
+                // "step 7 depends on step 6, …".
+                const dependent = /^step (\d+) depends on/.exec(res.msg)
+                return res.ty === STEP_DEPENDS_ON_DROPPED && dependent
+                    ? {dependent: Number(dependent[1])}
+                    : {failed: res.msg}
+            }
+            await repaint()
+            // Dropping the only step closes the review.
+            if (steps.length === 1) globalStore.setTempMode(false)
+            globalStore.reportTempReview({
+                kind: 'rollback',
+                kept: steps.filter((s) => s.id !== id),
+                dropped: steps.filter((s) => s.id === id),
+            })
+            return null
+        },
+        [engine, stepsNow, repaint]
+    )
+
     const view = useCallback(
         async (id: number | null) => {
             if (await ops.viewVersion(id)) await repaint()
@@ -117,7 +157,7 @@ export function useTempModeControls(): TempModeControls {
         [ops, repaint]
     )
 
-    return {commit, rollback, discard, view}
+    return {commit, rollback, discard, drop, view}
 }
 
 /** Where step `id` is listed: its list's key and steps. */

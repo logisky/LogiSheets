@@ -46,6 +46,38 @@ pub struct LogiSheetsData {
     /// them, and needs nothing else.
     #[xmlserde(name = b"enumSet", ty = "child")]
     pub enum_sets: Vec<EnumSetXml>,
+    /// The steps of an open review (a temp branch), oldest first, still
+    /// waiting for a person to accept them. The cells of the file are the
+    /// state the branch forked from, so a reader that knows nothing of this
+    /// element — Excel — sees the workbook without the unreviewed changes;
+    /// LogiSheets replays these on top to reopen the review.
+    #[xmlserde(name = b"reviewStep", ty = "child")]
+    pub review_steps: Vec<ReviewStepXml>,
+}
+
+/// One step of a review saved with the workbook: who made it and why, and
+/// the transaction itself as the engine's payloads, JSON-encoded. Replaying
+/// the payloads in order on the file's cells rebuilds the branch.
+#[derive(Debug, XmlSerialize, XmlDeserialize, Clone, PartialEq)]
+pub struct ReviewStepXml {
+    /// Format of `payloads`; `1` is a JSON array of `EditPayload`s.
+    #[xmlserde(name = b"v", ty = "attr")]
+    pub version: u32,
+    #[xmlserde(name = b"author", ty = "attr")]
+    pub author: Option<String>,
+    #[xmlserde(name = b"label", ty = "attr")]
+    pub label: Option<String>,
+    #[xmlserde(name = b"description", ty = "attr")]
+    pub description: Option<String>,
+    /// Milliseconds since the Unix epoch.
+    #[xmlserde(name = b"at", ty = "attr")]
+    pub at: Option<f64>,
+    /// The reviewer's note on the step (see `Step::feedback`). Added after
+    /// format 1 shipped; a reader that predates it ignores it.
+    #[xmlserde(name = b"feedback", ty = "attr")]
+    pub feedback: Option<String>,
+    #[xmlserde(name = b"payloads", ty = "text", default = "empty_text")]
+    pub payloads: String,
 }
 
 #[derive(Debug, XmlSerialize, XmlDeserialize)]

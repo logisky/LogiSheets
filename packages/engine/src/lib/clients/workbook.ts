@@ -520,6 +520,28 @@ export class WorkbookClient implements Client {
         >
     }
 
+    /** Why the review saved with the loaded file did not reopen in full;
+     *  `null` when it did, or there was none (the generated type drops the
+     *  `null`, as it does for every optional result). */
+    getReviewIssue: Client['getReviewIssue'] = () =>
+        this._call(MethodName.GetReviewIssue) as ReturnType<
+            Client['getReviewIssue']
+        >
+
+    /** Leave (or clear, with null/blank) the reviewer's note on pending
+     *  step `id`. Saved with the review; not an edit. */
+    setStepFeedback: Client['setStepFeedback'] = (params) =>
+        this._call(MethodName.SetStepFeedback, params) as ReturnType<
+            Client['setStepFeedback']
+        >
+
+    /** Take pending step `id` out of the review, replaying the later steps
+     *  on what is left; fails, changing nothing, when one depends on it. */
+    dropTempStep: Client['dropTempStep'] = (params) =>
+        this._call(MethodName.DropTempStep, params) as ReturnType<
+            Client['dropTempStep']
+        >
+
     getHistory(): Resp<HistoryInfo> {
         return this._call(MethodName.GetHistory) as Resp<HistoryInfo>
     }
@@ -568,7 +590,9 @@ export class WorkbookClient implements Client {
         return this._call(MethodName.LoadWorkbook, params) as Resp<void>
     }
 
-    save(params: {appData?: string}): Resp<any> {
+    /** With `step`, the version right after that history step is saved
+     *  instead of the committed workbook; what is on show does not change. */
+    save(params: {appData?: string; step?: number}): Resp<any> {
         return this._call(MethodName.Save, params) as Resp<any>
     }
 

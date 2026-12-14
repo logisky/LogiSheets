@@ -1038,6 +1038,8 @@ pub struct TempStepInfo {
     pub merged: u32,
     /// Who made it, its name and what it was for, as the writer gave them.
     pub meta: StepMeta,
+    /// The reviewer's note on it, if they left one.
+    pub feedback: Option<String>,
     /// Cells this step wrote: their formula or literal changed.
     pub cell_count: usize,
     /// Cells whose value moved because of this step without being written
