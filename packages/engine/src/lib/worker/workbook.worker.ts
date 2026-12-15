@@ -2,7 +2,7 @@
  * Workbook worker service - handles all workbook-related operations in a Web Worker.
  */
 
-import {initWasm, isErrorMessage, Workbook, Worksheet} from 'logisheets-web'
+import {initWasm, Workbook, Worksheet} from 'logisheets-web'
 
 import type {
     BlockInfo,
@@ -707,14 +707,6 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         return this.workbook.setStepFeedback(params.id, params.feedback)
     }
 
-    public dropTempStep(params: {id: number}): Result<void> {
-        const result = this.workbook.dropTempStep(params.id)
-        if (!isErrorMessage(result)) {
-            this._ctx.postMessage({id: WorkerUpdate.CellAndSheet})
-        }
-        return result
-    }
-
     public viewTempStep(params: {step?: number}): Result<boolean> {
         const result = this.workbook.viewTempStep(params.step)
         // Another version under the canvas: repaint everything.
@@ -1107,9 +1099,6 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.SetStepFeedback:
                     result = this.setStepFeedback(args)
-                    break
-                case MethodName.DropTempStep:
-                    result = this.dropTempStep(args)
                     break
                 case MethodName.GetHistory:
                     result = this.getHistory()

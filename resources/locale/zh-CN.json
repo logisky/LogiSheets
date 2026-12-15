@@ -2170,11 +2170,7 @@
             "proposedBy_one": "{{who}} 提出了 {{count}} 步改动，等你审查。",
             "proposedBy_other": "{{who}} 提出了 {{count}} 步改动，等你审查。",
             "notesSaved_one": "{{count}} 条意见已随审查保存，提出改动的人会读到。",
-            "notesSaved_other": "{{count}} 条意见已随审查保存，提出改动的人会读到。",
-            "dropStep": "去掉这一步",
-            "dropStepTip": "把这一步从审查里拿掉，后面的步骤保留，在没有它的基础上重放",
-            "dropStepDepends": "第 {{later}} 步依赖第 {{step}} 步，不能单独去掉第 {{step}} 步。先去掉第 {{later}} 步，或在前一步上用“保留到这一步”。",
-            "dropStepFailed": "没能去掉这一步：{{reason}}"
+            "notesSaved_other": "{{count}} 条意见已随审查保存，提出改动的人会读到。"
         },
         "nameManager": {
             "title": "已定义名称",

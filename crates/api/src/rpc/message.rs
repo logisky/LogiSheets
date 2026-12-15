@@ -88,7 +88,6 @@ pub enum Message {
     GetTempSteps,
     GetReviewIssue,
     SetStepFeedback(SetStepFeedbackParams),
-    DropTempStep(DropTempStepParams),
     RollbackTempStatus(RollbackTempStatusParams),
     ViewTempStep(ViewTempStepParams),
     GetHistory,
@@ -591,18 +590,6 @@ pub struct ViewTempStepParams {
 pub struct SetStepFeedbackParams {
     pub id: u32,
     pub feedback: Option<String>,
-}
-
-/// Take pending step `id` (an id from `getTempSteps`) out of the review and
-/// replay the later steps on what is left; they keep their ids, meta and
-/// notes. All or nothing: when a later step depends on the dropped one (it
-/// wrote into a block that one created) the review is left exactly as it was
-/// and the error names that step — drop it first. Dropping the only step
-/// closes the review.
-#[derive(Debug, Clone, TS)]
-#[ts(file_name = "rpc_drop_temp_step_params.ts", rename_all = "camelCase")]
-pub struct DropTempStepParams {
-    pub id: u32,
 }
 
 /// What the steps `from..=to` changed together, judged against the state
@@ -1392,8 +1379,6 @@ pub struct WorkbookMethods {
     pub get_review_issue: fn(book_id: Option<usize>) -> Result<Option<String>, ErrorMessage>,
     pub set_step_feedback:
         fn(params: SetStepFeedbackParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
-    pub drop_temp_step:
-        fn(params: DropTempStepParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
     pub commit_temp_status_with:
         fn(params: CommitTempStatusWithParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
     // The whole history: main entries, then the temp branch's steps.

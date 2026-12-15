@@ -45,7 +45,6 @@ import ExpandIcon from '@mui/icons-material/ChevronRight'
 import SaveAsIcon from '@mui/icons-material/SaveAsOutlined'
 import NoteIcon from '@mui/icons-material/RateReviewOutlined'
 import VisibilityIcon from '@mui/icons-material/VisibilityOutlined'
-import DropIcon from '@mui/icons-material/RemoveCircleOutline'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import {useToast} from '@/ui/notification/useToast'
 import {saveWorkbookFile} from '@/core/save-workbook'
@@ -63,7 +62,6 @@ import {
 } from './step-text'
 import {StepWhere, whereParts, wherePrefix} from './StepWhere'
 import {StepNote} from './StepNote'
-import type {DropRefusal} from './use-temp-mode'
 import styles from './temp-mode.module.scss'
 
 /** Fixed width of the panel (px); the workbook is pushed left by it. */
@@ -73,10 +71,8 @@ export const TEMP_REVIEW_PANEL_WIDTH = 320
 const START = 0
 
 export interface TempReviewPanelProps {
-    /** Keep the first `keep` pending steps and drop the rest. */
-    onRollback: (keep: number) => void
-    /** Take one pending step out, replaying the ones after it. */
-    onDrop: (id: number) => Promise<DropRefusal | null>
+    /** Keep the pending steps up to and including step `id`. */
+    onRollback: (id: number) => void
     /** Select a change — a cell, cells, whole lines — switching sheets. */
     goTo: (place: CellPlace, extent?: Extent) => void
     /** Show the version after step `id`, read-only; `null` for the latest. */
@@ -88,7 +84,6 @@ export interface TempReviewPanelProps {
 
 export const TempReviewPanel = observer(function TempReviewPanel({
     onRollback,
-    onDrop,
     goTo,
     onView,
     onCommit,
@@ -179,28 +174,6 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 ),
                 {type: 'error'}
             )
-    }
-
-    // Take one pending step out. When a later step relied on it, say which,
-    // and point at the cut that always works.
-    const dropStep = async (id: number) => {
-        const refused = await onDrop(id)
-        if (refused === null) return
-        const at = (stepId: number) =>
-            pending.findIndex((s) => s.id === stepId) + 1
-        toast(
-            String(
-                'dependent' in refused
-                    ? t('ui.tempMode.dropStepDepends', {
-                          step: at(id),
-                          later: at(refused.dependent),
-                      })
-                    : t('ui.tempMode.dropStepFailed', {
-                          reason: refused.failed,
-                      })
-            ),
-            {type: 'error'}
-        )
     }
 
     const openMenu = (e: MouseEvent, id: number) => {
@@ -500,7 +473,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         className={`${styles.btn} ${styles.keep}`}
                         onClick={(e) => {
                             e.stopPropagation()
-                            onRollback(step.idx + 1)
+                            onRollback(step.id)
                         }}
                         title={String(t('ui.tempMode.keepToHereTip'))}
                     >
@@ -690,21 +663,6 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                                 ? 'ui.tempMode.note.edit'
                                 : 'ui.tempMode.note.add'
                         )}
-                    </ContextMenuItem>
-                )}
-                {menu !== null && pending.some((s) => s.id === menu.id) && (
-                    <ContextMenuItem
-                        icon={<DropIcon />}
-                        danger
-                        onClick={() => {
-                            const id = menu.id
-                            setMenu(null)
-                            void dropStep(id)
-                        }}
-                        title={String(t('ui.tempMode.dropStepTip'))}
-                        data-testid="history-menu-drop"
-                    >
-                        {t('ui.tempMode.dropStep')}
                     </ContextMenuItem>
                 )}
             </ContextMenu>

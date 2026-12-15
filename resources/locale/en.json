@@ -2170,11 +2170,7 @@
             "proposedBy_one": "{{who}} proposed {{count}} step for you to review.",
             "proposedBy_other": "{{who}} proposed {{count}} steps for you to review.",
             "notesSaved_one": "{{count}} note was saved with the review for whoever proposed it.",
-            "notesSaved_other": "{{count}} notes were saved with the review for whoever proposed it.",
-            "dropStep": "Drop this step",
-            "dropStepTip": "Take this step out of the review; the steps after it stay, replayed without it",
-            "dropStepDepends": "Step {{later}} relies on step {{step}}, so step {{step}} can’t be dropped on its own. Drop step {{later}} first, or use “Keep up to here” on the step before.",
-            "dropStepFailed": "Couldn’t drop this step: {{reason}}"
+            "notesSaved_other": "{{count}} notes were saved with the review for whoever proposed it."
         },
         "nameManager": {
             "title": "Defined names",

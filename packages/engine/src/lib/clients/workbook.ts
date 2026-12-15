@@ -535,13 +535,6 @@ export class WorkbookClient implements Client {
             Client['setStepFeedback']
         >
 
-    /** Take pending step `id` out of the review, replaying the later steps
-     *  on what is left; fails, changing nothing, when one depends on it. */
-    dropTempStep: Client['dropTempStep'] = (params) =>
-        this._call(MethodName.DropTempStep, params) as ReturnType<
-            Client['dropTempStep']
-        >
-
     getHistory(): Resp<HistoryInfo> {
         return this._call(MethodName.GetHistory) as Resp<HistoryInfo>
     }

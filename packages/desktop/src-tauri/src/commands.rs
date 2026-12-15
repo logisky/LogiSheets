@@ -591,9 +591,6 @@ impl AppState {
                         Message::SetStepFeedback(p) => res_to_json(controller::set_step_feedback(
                             &mut mgr, id, p.id, p.feedback,
                         )),
-                        Message::DropTempStep(p) => {
-                            res_to_json(controller::drop_temp_step(&mut mgr, id, p.id))
-                        }
                         Message::CheckBindBlock(params) => {
                             ok_to_json(&controller::check_bind_block(
                                 &mut mgr,

@@ -28,17 +28,6 @@ pub enum Error {
     /// A version was asked for by a step id the history does not hold.
     #[error("no step {0} in the history")]
     UnknownHistoryStep(u32),
-    /// Dropping a pending step left a later one that no longer applies — it
-    /// wrote into something the dropped step made. The review is as it was.
-    #[error(
-        "step {step} depends on step {dropped}, so step {dropped} cannot be dropped on its own \
-         ({reason}); nothing was changed. Drop step {step} first, or keep both"
-    )]
-    StepDependsOnDropped {
-        dropped: u32,
-        step: u32,
-        reason: String,
-    },
     /// A write would have given two records of one block the same row key.
     /// `(block, key, field)` is the addressing scheme, so a repeat makes one
     /// record unreachable and every aggregate over the block wrong — and does
@@ -108,7 +97,6 @@ impl Error {
             Error::DuplicateBlockKey { .. } => 7,
             Error::BlockSchemaAxisMissing { .. } => 8,
             Error::UnknownHistoryStep(_) => 9,
-            Error::StepDependsOnDropped { .. } => 10,
             Error::PayloadFailed { source, .. } => source.code(),
             Error::While { source, .. } => source.code(),
         }

@@ -138,13 +138,6 @@ pub fn set_step_feedback(
         .map_err(ErrorMessage::from)
 }
 
-/// See `Workbook::drop_temp_step`.
-pub fn drop_temp_step(mgr: &mut Manager, id: usize, step: u32) -> Result<(), ErrorMessage> {
-    mgr.workbook_mut(id)?
-        .drop_temp_step(step)
-        .map_err(ErrorMessage::from)
-}
-
 pub fn commit_temp_status_with(
     mgr: &mut Manager,
     id: usize,

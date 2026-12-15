@@ -319,7 +319,6 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
         Message::SetStepFeedback(p) => res_to_js(controller::set_step_feedback(
             &mut mgr, id, p.id, p.feedback,
         )),
-        Message::DropTempStep(p) => res_to_js(controller::drop_temp_step(&mut mgr, id, p.id)),
         Message::GetBlockDisplayWindow(params) => {
             res_to_js(controller::get_display_window_for_block(
                 &mut mgr,

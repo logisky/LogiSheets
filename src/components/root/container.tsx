@@ -73,7 +73,7 @@ export const RootContainer = observer(function RootContainer() {
     const dockOpen = isWatsonVisible || isCraftPanelVisible
     // The review panel docks right, beside the cells it is about.
     const reviewOpen = globalStore.tempReviewPanelOpen
-    const {rollback, view, commit, discard, drop} = useTempModeControls()
+    const {rollback, view, commit, discard} = useTempModeControls()
 
     return (
         <div className={styles.container}>
@@ -141,8 +141,7 @@ export const RootContainer = observer(function RootContainer() {
             />
             <ResumeDialog />
             <TempReviewPanel
-                onRollback={(keep) => void rollback(keep)}
-                onDrop={drop}
+                onRollback={(id) => void rollback(id)}
                 onView={view}
                 onCommit={() => globalStore.setCommitDialogOpen(true)}
                 onDiscard={() => void discard()}

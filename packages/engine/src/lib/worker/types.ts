@@ -86,7 +86,6 @@ export enum MethodName {
     GetTempSteps = 'getTempSteps',
     GetReviewIssue = 'getReviewIssue',
     SetStepFeedback = 'setStepFeedback',
-    DropTempStep = 'dropTempStep',
     RollbackTempStatus = 'rollbackTempStatus',
     ViewTempStep = 'viewTempStep',
     GetHistory = 'getHistory',

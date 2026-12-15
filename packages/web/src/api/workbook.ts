@@ -485,18 +485,6 @@ export class Workbook {
         return rpc('setStepFeedback', {id, feedback}, this._id) as Result<void>
     }
 
-    /** Take pending step `id` out of the review and replay the later steps
-     *  on what is left. All or nothing: fails, changing nothing, when a later
-     *  step depends on it. */
-    public dropTempStep(id: number): Result<void> {
-        const res = rpc('dropTempStep', {id}, this._id) as Result<void>
-        if (!isErrorMessage(res)) {
-            this._onCellUpdate()
-            this._onSheetUpdate()
-        }
-        return res
-    }
-
     public viewTempStep(step?: number): Result<boolean> {
         const res = rpc('viewTempStep', {step}, this._id) as Result<boolean>
         if (res === true) {

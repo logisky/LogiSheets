@@ -534,60 +534,17 @@ impl Controller {
             return true;
         }
         temp.steps.truncate(keep);
-        self.rebuild_temp_undo();
-        true
-    }
-
-    /// Rebuild the branch's undo history over its live steps, so undo walks
-    /// back through exactly what is left, and put the live state on its head
-    /// (the fork when no step is left). Clears what redo could restore.
-    fn rebuild_temp_undo(&mut self) {
-        let Some(temp) = self.temp_status.as_mut() else {
-            return;
-        };
         temp.undone.clear();
+        // Rebuild the branch's undo history over the kept steps, so undo
+        // after a rollback walks back through exactly what is left.
         let fork = temp.fork_status.clone();
-        temp.version_manager.set_init_status(fork.clone());
+        temp.version_manager.set_init_status(fork);
         for step in &temp.steps {
             temp.version_manager
                 .add_status(step.status_after.clone(), Default::default());
         }
-        self.status = temp
-            .steps
-            .last()
-            .map(|s| s.status_after.clone())
-            .unwrap_or(fork);
-    }
-
-    /// Cut the branch back to its first `keep` steps and hand back the rest,
-    /// for a caller that replays some of them and may have to put them all
-    /// back ([`Self::restore_temp_tail`]). Unlike a rollback, the branch
-    /// stays open even when no step is left. `None` without a branch or with
-    /// `keep` past its steps.
-    pub(crate) fn split_temp_tail(&mut self, keep: usize) -> Option<Vec<TempStep>> {
-        self.leave_view();
-        let temp = self.temp_status.as_mut()?;
-        if keep > temp.steps.len() {
-            return None;
-        }
-        let tail = temp.steps.split_off(keep);
-        self.rebuild_temp_undo();
-        Some(tail)
-    }
-
-    /// Undo whatever ran since [`Self::split_temp_tail`]: the branch is its
-    /// first `keep` steps followed by `tail`, exactly as before. Each step
-    /// carries the state after it, so nothing is re-executed.
-    /// `head` is the live state the split began from: derived bookkeeping
-    /// can land after the last step without being part of it.
-    pub(crate) fn restore_temp_tail(&mut self, keep: usize, tail: Vec<TempStep>, head: Status) {
-        let Some(temp) = self.temp_status.as_mut() else {
-            return;
-        };
-        temp.steps.truncate(keep);
-        temp.steps.extend(tail);
-        self.rebuild_temp_undo();
-        self.status = head;
+        self.status = temp.steps[keep - 1].status_after.clone();
+        true
     }
 
     fn new_step_id(&mut self) -> StepId {

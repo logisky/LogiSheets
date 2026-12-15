@@ -424,6 +424,30 @@ test.describe('history panel @webkit', () => {
         await expect.poll(() => contentOf(page, 'A1')).toBe('')
     })
 
+    test('pending steps are kept up to a step, never picked', async ({
+        page,
+    }) => {
+        await open(page)
+        await openToolbarTab(page, 'Advanced')
+        await page.getByRole('button', {name: 'Temp mode'}).click()
+        await fillThree(page)
+        await openPanel(page)
+        await expect(pendingRows(page)).toHaveCount(3)
+        // The last step keeps everything already: it offers no cut.
+        await expect(
+            pendingRows(page).nth(2).getByRole('button', {name: 'Keep up to here'})
+        ).toHaveCount(0)
+
+        await pendingRows(page).nth(1).hover()
+        await pendingRows(page)
+            .nth(1)
+            .getByRole('button', {name: 'Keep up to here'})
+            .click()
+        await expect(pendingRows(page)).toHaveCount(2)
+        expect(await contentOf(page, 'A2')).toBe('2')
+        expect(await contentOf(page, 'A3')).toBe('')
+    })
+
     test('a note on a step goes back with the file', async ({page}) => {
         await open(page)
         await openToolbarTab(page, 'Advanced')
@@ -466,40 +490,6 @@ test.describe('history panel @webkit', () => {
             .getByRole('button', {name: 'Remove note'})
             .click()
         await expect(pendingRows(page).getByTestId('step-note')).toHaveCount(0)
-    })
-
-    test('one step can be dropped, unless a later one relies on it', async ({
-        page,
-    }) => {
-        await open(page)
-        await openToolbarTab(page, 'Advanced')
-        await page.getByRole('button', {name: 'Temp mode'}).click()
-        await fillThree(page)
-        // Steps 4 and 5: a new sheet, and a value typed into it.
-        await page.getByRole('button', {name: 'add sheet'}).click()
-        await page.getByRole('tab', {name: /^Sheet2/}).click()
-        await goTo(page, 'B2')
-        await enter(page, 'x')
-        await page.getByRole('tab', {name: /^Sheet1/}).click()
-        await openPanel(page)
-        await expect(pendingRows(page)).toHaveCount(5)
-
-        // The value went into the sheet by position: without the sheet it
-        // has nowhere to go, so the drop is refused and says which step.
-        await pendingRows(page).nth(3).click({button: 'right'})
-        await page.getByTestId('history-menu-drop').click()
-        await expect(
-            page.getByText(/Step 5 relies on step 4/)
-        ).toBeVisible()
-        await expect(pendingRows(page)).toHaveCount(5)
-
-        // The second value relies on nothing: it goes, the rest stay.
-        await pendingRows(page).nth(1).click({button: 'right'})
-        await page.getByTestId('history-menu-drop').click()
-        await expect(pendingRows(page)).toHaveCount(4)
-        expect(await contentOf(page, 'A1')).toBe('1')
-        expect(await contentOf(page, 'A2')).toBe('')
-        expect(await contentOf(page, 'A3')).toBe('3')
     })
 
     test('a review that does not reopen in full says why', async ({
