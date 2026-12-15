@@ -1,4 +1,4 @@
-import {test, expect, type Page} from '@playwright/test'
+import {test, expect, type Download, type Page} from '@playwright/test'
 import {readFile, writeFile} from 'node:fs/promises'
 import {strFromU8, strToU8, unzipSync, zipSync} from 'fflate'
 import {openToolbarTab} from './toolbar'
@@ -74,6 +74,14 @@ async function primaryKey(page: Page) {
     })
     return apple ? 'Meta' : 'Control'
 }
+
+/**
+ * The file name a download was offered under. WebKit on Linux (CI) hands
+ * Playwright `Untitled_(version_1).xlsx` for the `Untitled (version 1).xlsx`
+ * the app asked for — it swaps spaces for underscores; Chromium and WebKit on
+ * macOS keep them. Read an underscore as the space it stands for.
+ */
+const savedName = (d: Download) => d.suggestedFilename().replace(/_/g, ' ')
 
 async function openPanel(page: Page) {
     await openToolbarTab(page, 'Home')
@@ -357,15 +365,13 @@ test.describe('history panel @webkit', () => {
         const first = page.waitForEvent('download')
         await rows(page).nth(0).getByTestId('history-save-version').click()
         const v1 = await first
-        expect(v1.suggestedFilename()).toBe('Untitled (version 1).xlsx')
+        expect(savedName(v1)).toBe('Untitled (version 1).xlsx')
 
         // The right-click menu: the version after the second.
         await rows(page).nth(1).click({button: 'right'})
         const second = page.waitForEvent('download')
         await page.getByTestId('history-menu-save').click()
-        expect((await second).suggestedFilename()).toBe(
-            'Untitled (version 2).xlsx'
-        )
+        expect(savedName(await second)).toBe('Untitled (version 2).xlsx')
 
         // Saving shows nothing: the latest is still on show.
         await expect(page.getByTestId('history-view-bar')).toHaveCount(0)
@@ -392,7 +398,7 @@ test.describe('history panel @webkit', () => {
         const saved = page.waitForEvent('download')
         await page.getByRole('button', {name: 'Save workbook'}).click()
         const file = await saved
-        expect(file.suggestedFilename()).toBe('Untitled.xlsx')
+        expect(savedName(file)).toBe('Untitled.xlsx')
 
         await reopen(page, await file.path())
         await expect(async () => {
@@ -435,7 +441,9 @@ test.describe('history panel @webkit', () => {
         await expect(pendingRows(page)).toHaveCount(3)
         // The last step keeps everything already: it offers no cut.
         await expect(
-            pendingRows(page).nth(2).getByRole('button', {name: 'Keep up to here'})
+            pendingRows(page)
+                .nth(2)
+                .getByRole('button', {name: 'Keep up to here'})
         ).toHaveCount(0)
 
         await pendingRows(page).nth(1).hover()
