@@ -1,11 +1,14 @@
-import {test, expect, type Page} from '@playwright/test'
+import {test, expect, type Download, type Page} from '@playwright/test'
+import {readFile, writeFile} from 'node:fs/promises'
+import {strFromU8, strToU8, unzipSync, zipSync} from 'fflate'
 import {openToolbarTab} from './toolbar'
 
 /**
  * The history panel: the workbook's steps on a timeline, any of which can be
  * viewed read-only; temp mode as its last, uncommitted section, committed as
  * one step or step by step; and ⌘⇧⌥H (Ctrl+Shift+Alt+H) to open and close it,
- * with ↑/↓ to walk the versions once it has the keyboard.
+ * with ↑/↓ to walk the versions once it has the keyboard; and any version
+ * saved as a file of its own.
  */
 
 const gridCanvas = (page: Page) => page.locator('canvas.main-canvas').first()
@@ -72,6 +75,14 @@ async function primaryKey(page: Page) {
     return apple ? 'Meta' : 'Control'
 }
 
+/**
+ * The file name a download was offered under. WebKit on Linux (CI) hands
+ * Playwright `Untitled_(version_1).xlsx` for the `Untitled (version 1).xlsx`
+ * the app asked for — it swaps spaces for underscores; Chromium and WebKit on
+ * macOS keep them. Read an underscore as the space it stands for.
+ */
+const savedName = (d: Download) => d.suggestedFilename().replace(/_/g, ' ')
+
 async function openPanel(page: Page) {
     await openToolbarTab(page, 'Home')
     await page.getByTestId('toolbar-history').click()
@@ -88,6 +99,12 @@ async function contentOf(page: Page, ref: string) {
     await page.keyboard.press('Escape')
     await expect(inCellEditor(page)).toHaveCount(0)
     return text.trim()
+}
+
+/** Open a saved .xlsx in place of the workbook. */
+async function reopen(page: Page, path: string) {
+    await page.locator('input[type="file"]:not([accept])').setInputFiles(path)
+    await page.getByRole('button', {name: 'Replace'}).click()
 }
 
 async function dotStates(page: Page) {
@@ -335,5 +352,186 @@ test.describe('history panel @webkit', () => {
         await expect(panel(page)).toHaveCount(0)
         await page.keyboard.press('ArrowDown')
         await expect(nameBox(page)).toHaveValue('A6')
+    })
+
+    test('any version can be saved as a file of its own', async ({page}) => {
+        await open(page)
+        await fillThree(page)
+        await openPanel(page)
+        await expect(rows(page)).toHaveCount(3)
+
+        // The row's own button: the version after the first step.
+        await rows(page).nth(0).hover()
+        const first = page.waitForEvent('download')
+        await rows(page).nth(0).getByTestId('history-save-version').click()
+        const v1 = await first
+        expect(savedName(v1)).toBe('Untitled (version 1).xlsx')
+
+        // The right-click menu: the version after the second.
+        await rows(page).nth(1).click({button: 'right'})
+        const second = page.waitForEvent('download')
+        await page.getByTestId('history-menu-save').click()
+        expect(savedName(await second)).toBe('Untitled (version 2).xlsx')
+
+        // Saving shows nothing: the latest is still on show.
+        await expect(page.getByTestId('history-view-bar')).toHaveCount(0)
+        expect(await contentOf(page, 'A3')).toBe('3')
+
+        // The file holds that version: A1 written, A2 and A3 not yet.
+        await reopen(page, await v1.path())
+        await expect(async () => {
+            expect(await contentOf(page, 'A1')).toBe('1')
+        }).toPass({timeout: 15_000})
+        expect(await contentOf(page, 'A2')).toBe('')
+        expect(await contentOf(page, 'A3')).toBe('')
+    })
+
+    test('Save writes the latest, not an earlier version on show', async ({
+        page,
+    }) => {
+        await open(page)
+        await fillThree(page)
+        await openPanel(page)
+        await dotOf(rows(page).nth(0)).click()
+        await expect(page.getByTestId('history-view-bar')).toBeVisible()
+
+        const saved = page.waitForEvent('download')
+        await page.getByRole('button', {name: 'Save workbook'}).click()
+        const file = await saved
+        expect(savedName(file)).toBe('Untitled.xlsx')
+
+        await reopen(page, await file.path())
+        await expect(async () => {
+            expect(await contentOf(page, 'A3')).toBe('3')
+        }).toPass({timeout: 15_000})
+    })
+
+    test('a review saved with the file reopens as one', async ({page}) => {
+        await open(page)
+        await openToolbarTab(page, 'Advanced')
+        await page.getByRole('button', {name: 'Temp mode'}).click()
+        await fillThree(page)
+
+        const saved = page.waitForEvent('download')
+        await page.getByRole('button', {name: 'Save workbook'}).click()
+        const file = await saved
+        // Saved, not dropped: the file carries the steps for review.
+        await expect(page.getByText(/saved for review/)).toBeVisible()
+
+        await reopen(page, await file.path())
+        await expect(page.getByTestId('temp-mode-bar')).toBeVisible()
+        await expect(panel(page)).toBeVisible()
+        await expect(pendingRows(page)).toHaveCount(3)
+        await expect.poll(() => contentOf(page, 'A3')).toBe('3')
+
+        // The cells under the review are the workbook before it.
+        await panel(page).getByRole('button', {name: 'Discard'}).click()
+        await expect(page.getByTestId('temp-mode-bar')).toHaveCount(0)
+        await expect.poll(() => contentOf(page, 'A1')).toBe('')
+    })
+
+    test('pending steps are kept up to a step, never picked', async ({
+        page,
+    }) => {
+        await open(page)
+        await openToolbarTab(page, 'Advanced')
+        await page.getByRole('button', {name: 'Temp mode'}).click()
+        await fillThree(page)
+        await openPanel(page)
+        await expect(pendingRows(page)).toHaveCount(3)
+        // The last step keeps everything already: it offers no cut.
+        await expect(
+            pendingRows(page)
+                .nth(2)
+                .getByRole('button', {name: 'Keep up to here'})
+        ).toHaveCount(0)
+
+        await pendingRows(page).nth(1).hover()
+        await pendingRows(page)
+            .nth(1)
+            .getByRole('button', {name: 'Keep up to here'})
+            .click()
+        await expect(pendingRows(page)).toHaveCount(2)
+        expect(await contentOf(page, 'A2')).toBe('2')
+        expect(await contentOf(page, 'A3')).toBe('')
+    })
+
+    test('a note on a step goes back with the file', async ({page}) => {
+        await open(page)
+        await openToolbarTab(page, 'Advanced')
+        await page.getByRole('button', {name: 'Temp mode'}).click()
+        await fillThree(page)
+        await openPanel(page)
+        await expect(pendingRows(page)).toHaveCount(3)
+
+        // Right-click the second step and leave it a note.
+        await pendingRows(page).nth(1).click({button: 'right'})
+        await page.getByTestId('history-menu-note').click()
+        const box = page.getByTestId('step-note-editor').getByRole('textbox')
+        await expect(box).toBeFocused()
+        // The arrows are the box's while typing, not the timeline's.
+        await box.fill('Use 20 here')
+        await box.press('ArrowUp')
+        await box.press('Control+Enter')
+        const note = pendingRows(page).nth(1).getByTestId('step-note')
+        await expect(note).toContainText('Use 20 here')
+        // A note is not an edit: the steps and cells stay as they were.
+        await expect(pendingRows(page)).toHaveCount(3)
+        await expect(
+            pendingRows(page).nth(0).getByTestId('step-note')
+        ).toHaveCount(0)
+
+        const saved = page.waitForEvent('download')
+        await page.getByRole('button', {name: 'Save workbook'}).click()
+        const file = await saved
+        await expect(page.getByText(/1 note was saved/)).toBeVisible()
+
+        await reopen(page, await file.path())
+        await expect(pendingRows(page)).toHaveCount(3)
+        const back = pendingRows(page).nth(1).getByTestId('step-note')
+        await expect(back).toContainText('Use 20 here')
+
+        // Click it to edit; removing it leaves the row without one.
+        await back.click()
+        await page
+            .getByTestId('step-note-editor')
+            .getByRole('button', {name: 'Remove note'})
+            .click()
+        await expect(pendingRows(page).getByTestId('step-note')).toHaveCount(0)
+    })
+
+    test('a review that does not reopen in full says why', async ({
+        page,
+    }, info) => {
+        await open(page)
+        await openToolbarTab(page, 'Advanced')
+        await page.getByRole('button', {name: 'Temp mode'}).click()
+        await fillThree(page)
+        const saved = page.waitForEvent('download')
+        await page.getByRole('button', {name: 'Save workbook'}).click()
+        const path = await (await saved).path()
+
+        // Garble the second saved step, as a hand edit or a newer writer might.
+        const entries = unzipSync(new Uint8Array(await readFile(path)))
+        const part = Object.keys(entries).find((k) =>
+            strFromU8(entries[k]).includes('<reviewStep')
+        )!
+        let n = 0
+        entries[part] = strToU8(
+            strFromU8(entries[part]).replace(
+                /(<reviewStep\b[^>]*>)[\s\S]*?(<\/reviewStep>)/g,
+                (all, open, close) =>
+                    ++n === 2 ? `${open}not json${close}` : all
+            )
+        )
+        const garbled = info.outputPath('garbled.xlsx')
+        await writeFile(garbled, zipSync(entries))
+
+        await reopen(page, garbled)
+        await expect(page.getByText(/could be reopened.*step 2/)).toBeVisible()
+        // The step before it is open for review all the same.
+        await expect(pendingRows(page)).toHaveCount(1)
+        await expect.poll(() => contentOf(page, 'A1')).toBe('1')
+        await expect.poll(() => contentOf(page, 'A2')).toBe('')
     })
 })

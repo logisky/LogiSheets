@@ -41,12 +41,14 @@ pub fn read_file(
 /// `app_data` replaces the workbook's whole app-data list with one entry named
 /// `logisheets` before writing, and stays set after the call. With
 /// `resolve_block_refs`, block formulas are written as A1 references so another
-/// spreadsheet can recalculate them.
+/// spreadsheet can recalculate them. With `step`, the version right after that
+/// history step is written instead of the committed workbook.
 pub fn save_file(
     mgr: &mut Manager,
     id: usize,
     app_data: String,
     resolve_block_refs: bool,
+    step: Option<u32>,
 ) -> Result<SaveFileResult, ErrorMessage> {
     let ctrl = mgr.workbook_mut(id)?;
     ctrl.set_app_data(vec![AppData {
@@ -58,7 +60,11 @@ pub fn save_file(
     } else {
         logisheets_controller::FormulaFormat::Named
     };
-    let data = ctrl.save_with_format(format).map_err(ErrorMessage::from)?;
+    let data = match step {
+        Some(step) => ctrl.save_version(step, format),
+        None => ctrl.save_with_format(format),
+    }
+    .map_err(ErrorMessage::from)?;
     Ok(SaveFileResult { data })
 }
 
@@ -112,6 +118,24 @@ pub fn view_temp_step(
 
 pub fn get_temp_steps(mgr: &Manager, id: usize) -> Result<Vec<TempStepInfo>, ErrorMessage> {
     Ok(mgr.workbook(id)?.get_temp_steps())
+}
+
+/// Why the review saved with workbook `id`'s file did not reopen in full, if
+/// it did not. See `Workbook::review_issue`.
+pub fn get_review_issue(mgr: &Manager, id: usize) -> Result<Option<String>, ErrorMessage> {
+    Ok(mgr.workbook(id)?.review_issue().map(str::to_string))
+}
+
+/// See `Workbook::set_step_feedback`.
+pub fn set_step_feedback(
+    mgr: &mut Manager,
+    id: usize,
+    step: u32,
+    feedback: Option<String>,
+) -> Result<(), ErrorMessage> {
+    mgr.workbook_mut(id)?
+        .set_step_feedback(step, feedback)
+        .map_err(ErrorMessage::from)
 }
 
 pub fn commit_temp_status_with(

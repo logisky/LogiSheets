@@ -73,6 +73,10 @@ pub type TempStep = Step;
 /// The rejection a write gets while an earlier version is on show
 /// (`Controller::view_version`). A host that wants to edit from that version
 /// calls `Controller::resume_from` first, which drops what came after it.
+/// The format of a review saved with the workbook
+/// (`ReviewStepXml::version`): payloads as a JSON array of `EditPayload`s.
+pub const REVIEW_FORMAT: u32 = 1;
+
 pub const HISTORY_VIEW_REFUSAL: &str = "an earlier version of the workbook is being viewed, \
      read-only: this write was not applied. Return to the latest version, or resume \
      editing from this one (which discards everything after it), first.";
@@ -330,6 +334,14 @@ pub struct Controller {
     pub sid_assigner: ShadowIdAssigner,
 
     pub app_data: Vec<AppData>,
+
+    /// A review read from the file, waiting to be replayed onto the loaded
+    /// state. `Workbook::from_file` drains it; see [`Self::review_to_save`].
+    pub(crate) loaded_review: Vec<logisheets_workbook::logisheets::ReviewStepXml>,
+    /// Why the review saved with the file could not be reopened in full —
+    /// the steps before the one that failed are kept. `None` when it was
+    /// (or there was none).
+    pub review_issue: Option<String>,
 }
 
 impl Default for Controller {
@@ -343,6 +355,8 @@ impl Default for Controller {
             async_func_manager: AsyncFuncManager::default(),
             sid_assigner: ShadowIdAssigner::new(),
             app_data: vec![],
+            loaded_review: vec![],
+            review_issue: None,
             temp_status: None,
             history: History::default(),
             viewing: None,
@@ -395,6 +409,19 @@ impl Controller {
     /// Save, choosing how block formulas are written — see [`FormulaFormat`].
     pub fn save_with_format(&self, format: FormulaFormat) -> Result<Vec<u8>> {
         let workbook = save_file(self, format == FormulaFormat::Coordinates)?;
+        write(workbook).map_err(|e| Error::Serde(e.into()))
+    }
+
+    /// Save the version right after step `id` — any step the history holds,
+    /// as [`Self::view_version`] takes it: main or temp, undone or inside a
+    /// group, or [`BASE_STEP`]. An explicit "save this version", so a pending
+    /// step's version is written too, unlike [`Self::save`]. Nothing on show
+    /// changes. Settings, theme and app data are the current ones: they are
+    /// not part of the history.
+    pub fn save_version(&self, id: StepId, format: FormulaFormat) -> Result<Vec<u8>> {
+        let status = self.status_of(id).ok_or(Error::UnknownHistoryStep(id))?;
+        let workbook =
+            crate::file_saver::save_status(self, &status, format == FormulaFormat::Coordinates)?;
         write(workbook).map_err(|e| Error::Serde(e.into()))
     }
 
@@ -709,13 +736,53 @@ impl Controller {
             .unwrap_or(&[])
     }
 
+    /// The open review's live steps, as a save writes them beside the
+    /// committed cells (see `LogiSheetsData::review_steps`). Empty without a
+    /// temp branch. Undone steps are not kept: redo cannot outlive the
+    /// session. What a step recorded beyond its payloads — derived shadows,
+    /// async results — is rebuilt by replaying them.
+    /// Set or clear (`None`, or only whitespace) the reviewer's note on the
+    /// pending step `id`. Only a step still under review takes one.
+    pub fn set_step_feedback(&mut self, id: StepId, feedback: Option<String>) -> Result<()> {
+        let step = self
+            .temp_status
+            .as_mut()
+            .and_then(|t| t.steps.iter_mut().find(|s| s.id == id))
+            .ok_or(Error::UnknownHistoryStep(id))?;
+        step.feedback = feedback
+            .map(|f| f.trim().to_string())
+            .filter(|f| !f.is_empty());
+        Ok(())
+    }
+
+    pub fn review_to_save(&self) -> Vec<logisheets_workbook::logisheets::ReviewStepXml> {
+        let Some(temp) = &self.temp_status else {
+            return vec![];
+        };
+        temp.steps
+            .iter()
+            .map(|s| logisheets_workbook::logisheets::ReviewStepXml {
+                version: REVIEW_FORMAT,
+                author: s.meta.author.clone(),
+                label: s.meta.label.clone(),
+                description: s.meta.description.clone(),
+                at: s.meta.at,
+                feedback: s.feedback.clone(),
+                payloads: serde_json::to_string(&s.payloads)
+                    .expect("payloads are plain data and always serialize"),
+            })
+            .collect()
+    }
+
     /// The state a save writes and a discard returns to: the fork while a
-    /// temp branch is open, otherwise the live state. Unreviewed steps never
-    /// reach a file.
+    /// temp branch is open, otherwise the latest state — not an earlier
+    /// version on show (`view_version`), which is only being looked at.
+    /// Unreviewed steps never reach a file.
     pub fn committed_status(&self) -> &Status {
-        match &self.temp_status {
-            Some(t) => &t.fork_status,
-            None => &self.status,
+        match (&self.temp_status, &self.viewing) {
+            (Some(t), _) => &t.fork_status,
+            (None, Some(v)) => &v.head,
+            (None, None) => &self.status,
         }
     }
 
@@ -740,6 +807,8 @@ impl Controller {
             async_func_manager: AsyncFuncManager::default(),
             sid_assigner: ShadowIdAssigner::new(),
             app_data,
+            loaded_review: vec![],
+            review_issue: None,
             temp_status: None,
         }
     }
@@ -857,6 +926,15 @@ impl Controller {
     /// ([`TEMP_MODE_OPEN_REFUSAL`]) or an earlier version is on show
     /// ([`HISTORY_VIEW_REFUSAL`]).
     pub fn handle_action_with(&mut self, action: PayloadsAction, meta: StepMeta) -> ActionEffect {
+        // Ephemeral cells are scratch — a formula evaluated for an answer
+        // (`eval_formula`, a craft's calculator), never part of the document
+        // — so they are not a write to refuse. Under review they evaluate on
+        // the branch head, where the reviewer's and the agent's changes are,
+        // and leave no step. Refusing them made every scratch evaluation
+        // read empty while a review was open.
+        if self.viewing.is_none() && self.is_in_temp_mode() && only_ephemeral(&action) {
+            return self.run_in_temp_status(action, TempRecord::Internal);
+        }
         if let Some(refusal) = self.write_refusal() {
             record_last_error(&refusal);
             return ActionEffect::rejected(refusal.to_string());
@@ -946,6 +1024,7 @@ impl Controller {
             status_before: before,
             status_after,
             children: vec![],
+            feedback: None,
         }
     }
 
@@ -2726,4 +2805,17 @@ mod tests {
              cause the host's soft-skip to hide the block in the UI"
         );
     }
+}
+
+/// Whether `action` touches nothing but ephemeral (scratch) cells.
+fn only_ephemeral(action: &PayloadsAction) -> bool {
+    !action.payloads.is_empty()
+        && action.payloads.iter().all(|p| {
+            matches!(
+                p,
+                crate::edit_action::EditPayload::EphemeralCellInput(_)
+                    | crate::edit_action::EditPayload::EphemeralCellRemove(_)
+                    | crate::edit_action::EditPayload::EphemeralCellStyleUpdate(_)
+            )
+        })
 }

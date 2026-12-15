@@ -464,12 +464,27 @@ export class Workbook {
     }
 
     /**
+     * Why the review saved with the loaded file did not reopen in full — a
+     * step it could not read or apply — or `null` when it did (or the file
+     * had none). The steps before the failing one are open regardless.
+     */
+    public getReviewIssue(): Result<string | null> {
+        return rpc('getReviewIssue', undefined, this._id)
+    }
+
+    /**
      * Show the workbook as it was right after temp step `step`, read-only;
      * omit it to return to the latest version. While an earlier version is on
      * show, `getTempStatusChanges` reports what changed from the fork up to
      * that step, and every write is refused. Returns whether the state on
      * show changed.
      */
+    /** Leave (or clear, with null/blank) the reviewer's note on a pending
+     *  step. Saved with the review; not an edit. */
+    public setStepFeedback(id: number, feedback: string | null): Result<void> {
+        return rpc('setStepFeedback', {id, feedback}, this._id) as Result<void>
+    }
+
     public viewTempStep(step?: number): Result<boolean> {
         const res = rpc('viewTempStep', {step}, this._id) as Result<boolean>
         if (res === true) {
@@ -805,9 +820,22 @@ export class Workbook {
      * treats as "no app data"), never some other string. Despite the
      * return type, a failed save returns an `ErrorMessage`: check with
      * `isErrorMessage`.
+     *
+     * With `step` — a step id from {@link getHistory}, `0` for the start —
+     * the version right after that step is written instead of the committed
+     * workbook, a pending temp step's included. What is on show does not
+     * change.
      */
-    public save(data: string, resolveBlockRefs = false): SaveFileResult {
-        return rpc('saveWorkbook', {appData: data, resolveBlockRefs}, this._id)
+    public save(
+        data: string,
+        resolveBlockRefs = false,
+        step?: number
+    ): SaveFileResult {
+        return rpc(
+            'saveWorkbook',
+            {appData: data, resolveBlockRefs, step},
+            this._id
+        )
     }
 
     /** The AppData entries carried by the loaded file (see {@link save}). */

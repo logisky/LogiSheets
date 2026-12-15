@@ -589,6 +589,7 @@ impl Workbook {
                     undoable: step.undoable,
                     merged: step.merged,
                     meta: step.meta.clone(),
+                    feedback: step.feedback.clone(),
                     cell_count: step.cells.written.len(),
                     recalculated_count: step.cells.recalculated,
                     style_count: step.style_updated.len(),
@@ -790,7 +791,77 @@ impl Workbook {
         wb.controller
             .version_manager
             .set_init_status(wb.controller.status.clone());
+        // A review saved with the file reopens as the temp branch it was.
+        let review = std::mem::take(&mut wb.controller.loaded_review);
+        wb.controller.review_issue = wb.replay_review(review);
         Ok(wb)
+    }
+
+    /// Replay a saved review's steps, in order, as steps of a fresh temp
+    /// branch — through the same path a live edit takes, so derived shadows
+    /// and positioners follow. Stops at the first step that cannot be read or
+    /// applied (a newer format, a file edited by hand) and says why; the
+    /// steps before it stay.
+    fn replay_review(
+        &mut self,
+        steps: Vec<logisheets_workbook::logisheets::ReviewStepXml>,
+    ) -> Option<String> {
+        let total = steps.len();
+        for (i, s) in steps.into_iter().enumerate() {
+            let fail = |why: String| {
+                Some(format!(
+                    "the review saved with this file was reopened only up to step {i} of {total}: step {} {why}",
+                    i + 1
+                ))
+            };
+            if s.version != crate::controller::REVIEW_FORMAT {
+                return fail(format!(
+                    "is in format {}, which this version cannot read",
+                    s.version
+                ));
+            }
+            let payloads: Vec<crate::edit_action::EditPayload> =
+                match serde_json::from_str(&s.payloads) {
+                    Ok(p) => p,
+                    Err(e) => return fail(format!("could not be read: {e}")),
+                };
+            let effect = self.handle_action_in_temp_status_with(
+                PayloadsAction {
+                    payloads,
+                    undoable: true,
+                    init: false,
+                },
+                StepMeta {
+                    author: s.author,
+                    label: s.label,
+                    description: s.description,
+                    at: s.at,
+                },
+            );
+            if let StatusCode::Err(_) = effect.status {
+                let msg = effect.error_message.unwrap_or_default();
+                return fail(format!("could not be applied: {msg}"));
+            }
+            if s.feedback.is_some() {
+                let id = self.controller.temp_steps().last().map(|t| t.id);
+                if let Some(id) = id {
+                    let _ = self.controller.set_step_feedback(id, s.feedback);
+                }
+            }
+        }
+        None
+    }
+
+    /// Leave a note on the pending step `id` for whoever proposed it, or clear
+    /// it with `None`. Saved with the review; not an edit, so nothing to undo.
+    pub fn set_step_feedback(&mut self, id: u32, feedback: Option<String>) -> Result<()> {
+        self.controller.set_step_feedback(id, feedback)
+    }
+
+    /// Why the review saved with the file did not reopen in full, if it did
+    /// not. The steps before the failing one are open for review regardless.
+    pub fn review_issue(&self) -> Option<&str> {
+        self.controller.review_issue.as_deref()
     }
 
     /// Host/craft data stored in the file alongside the workbook. It is a
@@ -856,6 +927,12 @@ impl Workbook {
     /// [`FormulaFormat::Coordinates`] for a file Excel has to recalculate.
     pub fn save_with_format(&self, format: FormulaFormat) -> Result<Vec<u8>> {
         self.controller.save_with_format(format)
+    }
+
+    /// Save the version right after history step `step` — see
+    /// `Controller::save_version`. What is on show does not change.
+    pub fn save_version(&self, step: u32, format: FormulaFormat) -> Result<Vec<u8>> {
+        self.controller.save_version(step, format)
     }
 
     /// Like `handle_action(EditAction::Undo)` but without the
@@ -3959,6 +4036,53 @@ mod history_tests {
     }
 
     #[test]
+    fn any_version_can_be_saved_and_a_view_is_never_what_save_writes() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        write(&mut wb, true, "user", vec![input(1, 0, "2")]);
+        temp(&mut wb, "ai", vec![input(2, 0, "3")]);
+        let h = wb.get_history();
+        let first = h.entries[0].step.id;
+        let pending = h.pending[0].id;
+        let reopen = |bytes: Vec<u8>| Workbook::from_file(&bytes, "v".into()).unwrap();
+
+        // A main step's version: what was there right after it.
+        let v1 = reopen(
+            wb.save_version(first, crate::controller::FormulaFormat::Named)
+                .unwrap(),
+        );
+        assert_eq!(a(&v1, 0), num(1.0));
+        assert_eq!(a(&v1, 1), format!("{:?}", crate::Value::Empty));
+        // The start.
+        let v0 = reopen(
+            wb.save_version(0, crate::controller::FormulaFormat::Named)
+                .unwrap(),
+        );
+        assert_eq!(a(&v0, 0), format!("{:?}", crate::Value::Empty));
+        // A pending step's version is written when asked for by name.
+        let vp = reopen(
+            wb.save_version(pending, crate::controller::FormulaFormat::Named)
+                .unwrap(),
+        );
+        assert_eq!(a(&vp, 2), num(3.0));
+        assert!(
+            wb.save_version(12345, crate::controller::FormulaFormat::Named)
+                .is_err()
+        );
+        // Saving a version shows nothing new.
+        assert_eq!(wb.controller.viewed_step(), None);
+
+        // A plain save, while an earlier version is on show, still writes
+        // the committed workbook — not the one being looked at.
+        wb.commit_temp_status();
+        wb.view_version(Some(first)).unwrap();
+        let latest = reopen(wb.save().unwrap());
+        assert_eq!(a(&latest, 1), num(2.0));
+        assert_eq!(a(&latest, 2), num(3.0));
+        assert_eq!(a(&wb, 1), format!("{:?}", crate::Value::Empty));
+    }
+
+    #[test]
     fn changes_of_a_run_are_judged_against_its_start() {
         let mut wb = Workbook::default();
         write(&mut wb, true, "user", vec![input(0, 0, "1")]);
@@ -4095,5 +4219,301 @@ mod history_tests {
         assert_eq!((h.entries.len(), h.cursor), (1, 0));
         wb.handle_action(EditAction::Redo);
         assert_eq!(a(&wb, 0), num(1.0));
+    }
+}
+
+/// A review saved with the workbook: the cells are the state the branch
+/// forked from, its steps travel beside them and reopen as the branch.
+#[cfg(test)]
+mod review_file_tests {
+    use super::Workbook;
+    use crate::controller::StepMeta;
+    use crate::edit_action::{
+        BlockInput, CellInput, CreateBlock, EditPayload, InsertRows, PayloadsAction,
+    };
+    use logisheets_workbook::prelude::{read, write};
+
+    fn input(row: usize, col: usize, content: &str) -> EditPayload {
+        EditPayload::CellInput(CellInput {
+            sheet_idx: 0,
+            row,
+            col,
+            content: content.to_string(),
+        })
+    }
+
+    fn committed(wb: &mut Workbook, payloads: Vec<EditPayload>) {
+        wb.handle_action(crate::edit_action::EditAction::Payloads(PayloadsAction {
+            payloads,
+            undoable: true,
+            init: false,
+        }));
+    }
+
+    fn step(wb: &mut Workbook, meta: StepMeta, payloads: Vec<EditPayload>) {
+        let effect = wb.handle_action_in_temp_status_with(
+            PayloadsAction {
+                payloads,
+                undoable: true,
+                init: false,
+            },
+            meta,
+        );
+        assert!(effect.error_message.is_none(), "{effect:?}");
+    }
+
+    fn ai(label: &str) -> StepMeta {
+        StepMeta {
+            author: Some("ai".into()),
+            label: Some(label.into()),
+            description: Some(format!("{label}, because the sheet asked for it")),
+            at: Some(1_765_000_000_000.0),
+        }
+    }
+
+    fn value(wb: &Workbook, row: usize, col: usize) -> String {
+        format!(
+            "{:?}",
+            wb.get_sheet_by_idx(0).unwrap().get_value(row, col).unwrap()
+        )
+    }
+
+    fn num(n: f64) -> String {
+        format!("{:?}", crate::Value::Number(n))
+    }
+
+    fn empty() -> String {
+        format!("{:?}", crate::Value::Empty)
+    }
+
+    fn reopen(bytes: &[u8]) -> Workbook {
+        Workbook::from_file(bytes, "proposal".into()).unwrap()
+    }
+
+    /// A1 = 1 committed; an AI review fills A2 and totals in A3.
+    fn proposal() -> Workbook {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "1")]);
+        step(&mut wb, ai("Fill A2"), vec![input(1, 0, "2")]);
+        step(&mut wb, ai("Total"), vec![input(2, 0, "=A1+A2")]);
+        wb
+    }
+
+    #[test]
+    fn an_open_review_is_saved_beside_the_cells_and_reopens() {
+        let wb = proposal();
+        let back = reopen(&wb.save().unwrap());
+        assert_eq!(back.review_issue(), None);
+        assert!(back.is_in_temp_mode());
+        assert_eq!(value(&back, 2, 0), num(3.0));
+        // Who made each step and why come back with it.
+        let (before, after) = (wb.get_temp_steps(), back.get_temp_steps());
+        assert_eq!(after.len(), 2);
+        for (b, a) in before.iter().zip(&after) {
+            assert_eq!(a.meta, b.meta);
+        }
+
+        // Saved again, it is the same review.
+        let again = reopen(&back.save().unwrap());
+        assert_eq!(again.get_temp_steps().len(), 2);
+        assert_eq!(value(&again, 2, 0), num(3.0));
+    }
+
+    #[test]
+    fn the_cells_of_the_file_are_the_state_before_the_review() {
+        let bytes = proposal().save().unwrap();
+        // What a reader that knows nothing of the review sees: the element
+        // gone, the cells as they are.
+        let mut raw = read(&bytes).unwrap();
+        raw.logisheets.as_mut().unwrap().review_steps.clear();
+        let plain = reopen(&write(raw).unwrap());
+        assert!(!plain.is_in_temp_mode());
+        assert_eq!(value(&plain, 0, 0), num(1.0));
+        assert_eq!(value(&plain, 1, 0), empty());
+        assert_eq!(value(&plain, 2, 0), empty());
+
+        // Discarding the reopened review comes back to the same.
+        let mut back = reopen(&bytes);
+        back.clean_temp_status();
+        assert_eq!(value(&back, 1, 0), empty());
+        assert_eq!(value(&back, 0, 0), num(1.0));
+
+        // Without a review nothing is written.
+        let mut none = Workbook::default();
+        committed(&mut none, vec![input(0, 0, "1")]);
+        let raw = read(&none.save().unwrap()).unwrap();
+        assert!(raw.logisheets.unwrap().review_steps.is_empty());
+    }
+
+    #[test]
+    fn a_reopened_review_is_decided_like_any_other() {
+        let bytes = proposal().save().unwrap();
+        let mut keep_one = reopen(&bytes);
+        assert!(keep_one.rollback_temp_status(1));
+        assert_eq!(value(&keep_one, 1, 0), num(2.0));
+        assert_eq!(value(&keep_one, 2, 0), empty());
+
+        let mut accepted = reopen(&bytes);
+        accepted.commit_temp_status_separately();
+        assert!(!accepted.is_in_temp_mode());
+        assert_eq!(accepted.get_history().entries.len(), 2);
+        accepted.handle_action(crate::edit_action::EditAction::Undo);
+        assert_eq!(value(&accepted, 2, 0), empty());
+        assert_eq!(value(&accepted, 1, 0), num(2.0));
+    }
+
+    #[test]
+    fn blocks_and_inserted_rows_replay_where_they_were() {
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "head")]);
+        step(
+            &mut wb,
+            ai("Make a block"),
+            vec![EditPayload::CreateBlock(CreateBlock {
+                sheet_idx: 0,
+                id: 7,
+                master_row: 2,
+                master_col: 1,
+                row_cnt: 2,
+                col_cnt: 2,
+                owner: None,
+                modify_policy: None,
+                permissions: None,
+                description: None,
+                analyzes: None,
+                pivot: None,
+            })],
+        );
+        step(
+            &mut wb,
+            ai("Fill it"),
+            vec![EditPayload::BlockInput(BlockInput {
+                sheet_idx: 0,
+                block_id: 7,
+                row: 1,
+                col: 1,
+                input: "42".into(),
+            })],
+        );
+        step(
+            &mut wb,
+            ai("Make room"),
+            vec![EditPayload::InsertRows(InsertRows {
+                sheet_idx: 0,
+                start: 0,
+                count: 2,
+            })],
+        );
+        assert_eq!(value(&wb, 5, 2), num(42.0));
+
+        let back = reopen(&wb.save().unwrap());
+        assert_eq!(back.review_issue(), None);
+        assert_eq!(back.get_temp_steps().len(), 3);
+        assert_eq!(value(&back, 5, 2), num(42.0));
+        assert_eq!(
+            value(&back, 2, 0),
+            format!("{:?}", crate::Value::Str("head".into()))
+        );
+    }
+
+    #[test]
+    fn a_reviewers_note_travels_with_the_review() {
+        let mut wb = Workbook::default();
+        step(&mut wb, ai("Fill"), vec![input(0, 0, "1")]);
+        step(&mut wb, ai("Total"), vec![input(1, 0, "=A1*2")]);
+        let second = wb.get_temp_steps()[1].id;
+        wb.set_step_feedback(second, Some("  Use SUM, not a product  ".into()))
+            .unwrap();
+        assert_eq!(
+            wb.get_temp_steps()[1].feedback.as_deref(),
+            Some("Use SUM, not a product")
+        );
+        // A note is not an edit: nothing to undo for it.
+        assert_eq!(wb.get_temp_steps().len(), 2);
+
+        let bytes = wb.save().unwrap();
+        let reopened = Workbook::from_file(&bytes, "r.xlsx".into()).unwrap();
+        let steps = reopened.get_temp_steps();
+        assert_eq!(steps[0].feedback, None);
+        assert_eq!(steps[1].feedback.as_deref(), Some("Use SUM, not a product"));
+
+        // Cleared by an empty note; refused on a step that is not pending.
+        let mut wb = reopened;
+        let id = wb.get_temp_steps()[1].id;
+        wb.set_step_feedback(id, Some("   ".into())).unwrap();
+        assert_eq!(wb.get_temp_steps()[1].feedback, None);
+        assert!(wb.set_step_feedback(9_999, Some("x".into())).is_err());
+    }
+
+    #[test]
+    fn a_scratch_formula_evaluates_on_the_review_and_leaves_no_step() {
+        use crate::edit_action::{EditAction, EphemeralCellInput, EphemeralCellRemove};
+        use logisheets_base::CellId;
+        let mut wb = Workbook::default();
+        committed(&mut wb, vec![input(0, 0, "2")]);
+        step(&mut wb, ai("Triple it"), vec![input(0, 0, "5")]);
+        let saved = wb.controller.review_to_save();
+
+        let effect = wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads: vec![EditPayload::EphemeralCellInput(EphemeralCellInput {
+                sheet_idx: 0,
+                id: 7,
+                content: "=A1*3".into(),
+            })],
+            undoable: false,
+            init: false,
+        }));
+        assert!(effect.error_message.is_none(), "{effect:?}");
+        let sheet = wb.get_worksheet_id(0).unwrap();
+        let v = wb
+            .controller
+            .status
+            .container
+            .get_cell(sheet, &CellId::EphemeralCell(7))
+            .map(|c| format!("{:?}", c.value));
+        // The branch head's A1, not the committed one.
+        assert_eq!(v, Some(num(15.0)));
+        assert_eq!(wb.get_temp_steps().len(), 1);
+        assert_eq!(wb.controller.review_to_save(), saved);
+
+        let effect = wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads: vec![EditPayload::EphemeralCellRemove(EphemeralCellRemove {
+                sheet_idx: 0,
+                id: 7,
+            })],
+            undoable: false,
+            init: false,
+        }));
+        assert!(effect.error_message.is_none(), "{effect:?}");
+        assert_eq!(wb.get_temp_steps().len(), 1);
+
+        // A real write is still refused while the review is open.
+        let effect = wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads: vec![input(1, 0, "9")],
+            undoable: true,
+            init: false,
+        }));
+        assert!(effect.error_message.is_some());
+    }
+
+    #[test]
+    fn a_step_that_cannot_be_read_keeps_the_steps_before_it() {
+        let bytes = proposal().save().unwrap();
+        let tamper = |f: &dyn Fn(&mut logisheets_workbook::logisheets::ReviewStepXml)| {
+            let mut raw = read(&bytes).unwrap();
+            f(&mut raw.logisheets.as_mut().unwrap().review_steps[1]);
+            reopen(&write(raw).unwrap())
+        };
+
+        let garbled = tamper(&|s| s.payloads = "not json".into());
+        let issue = garbled.review_issue().expect("an issue");
+        assert!(issue.contains("step 2"), "{issue}");
+        assert_eq!(garbled.get_temp_steps().len(), 1);
+        assert_eq!(value(&garbled, 1, 0), num(2.0));
+        assert_eq!(value(&garbled, 2, 0), empty());
+
+        let newer = tamper(&|s| s.version = 99);
+        assert!(newer.review_issue().unwrap().contains("format 99"));
+        assert_eq!(newer.get_temp_steps().len(), 1);
     }
 }

@@ -51,9 +51,7 @@ import {tx} from '@/core/transaction'
 import {autoSumPayload} from '@/core/auto-sum'
 import {hydrateEnumSetsFromWorkbook} from '@/core/blocks/enum-hydrate'
 import {
-    getPersistentInteractions,
     loadPersistentInteractions,
-    getPersistentCraftStates,
     loadPersistentCraftStates,
 } from 'logisheets-core'
 import {ColorResult, SketchPicker} from 'react-color'
@@ -62,6 +60,7 @@ import Divider from '@mui/material/Divider'
 import Button from '@mui/material/Button'
 import {historyKeyLabel} from '@/components/temp-mode/use-history-key'
 import {showDocumentName} from '@/core/document-title'
+import {saveWorkbookFile} from '@/core/save-workbook'
 import IconButton from '@mui/material/IconButton'
 import FunctionsIcon from '@mui/icons-material/Functions'
 import SearchIcon from '@mui/icons-material/Search'
@@ -125,6 +124,7 @@ import {useToast} from '@/ui/notification/useToast'
 import {TextField} from '@mui/material'
 import Select, {SelectChangeEvent} from '@mui/material/Select'
 import {Dialog} from '@/ui/dialog'
+import {authorKind, authorText} from '@/components/temp-mode/step-text'
 
 // Common, widely-available font families offered in the picker. If the current
 // cell's font isn't in the list it's shown as an extra option so the value is
@@ -379,6 +379,44 @@ export const Toolbar = observer(
                 // sheet 0 via the mounted component).
                 setActiveSheet(0)
                 setBookName(file.name.replace(/\.[^/.]+$/, ''))
+                // A file can carry a review (steps saved while temp mode was
+                // open): the engine reopens it as the temp branch. Follow it,
+                // and show what is waiting — or leave a previous file's temp
+                // mode, which this workbook does not have.
+                const pending = await DATA_SERVICE.getWorkbook().getTempSteps()
+                if (!isErrorMessage(pending) && pending.length > 0) {
+                    globalStore.setTempMode(true, 'user')
+                    globalStore.requestTempReview()
+                    // A proposal someone else made (an agent through
+                    // logisheets-mcp, Watson, a craft): say whose it is.
+                    const theirs = pending.filter(
+                        (s) => authorKind(s.meta.author) !== 'user'
+                    )
+                    const who = new Set(
+                        theirs.map((s) => authorText(s.meta.author, t))
+                    )
+                    if (who.size === 1)
+                        toast.info(
+                            String(
+                                t('ui.tempMode.proposedBy', {
+                                    who: [...who][0],
+                                    count: theirs.length,
+                                })
+                            )
+                        )
+                } else if (globalStore.isTempMode) {
+                    globalStore.setTempMode(false)
+                }
+                // Steps it could not replay are gone from the review; say
+                // which and why, and keep saying it until read.
+                const issue = await DATA_SERVICE.getWorkbook().getReviewIssue()
+                if (typeof issue === 'string')
+                    toast(
+                        String(
+                            t('toolbar.toast.reviewIncomplete', {reason: issue})
+                        ),
+                        {type: 'warning', autoClose: false}
+                    )
                 toast.success(
                     String(t('toolbar.toast.fileRead', {name: file.name}))
                 )
@@ -1297,42 +1335,30 @@ export const Toolbar = observer(
         }, [engine, showFormulas])
 
         async function onSave(): Promise<void> {
-            const persistentData = BLOCK_MANAGER.getPersistentData([])
-            const envelope = JSON.stringify({
-                version: 1,
-                blockManager: persistentData,
-                craftInteractions: getPersistentInteractions(),
-                craftStates: getPersistentCraftStates(),
-            })
-            const saveResult = await DATA_SERVICE.getWorkbook().save({
-                appData: envelope,
-            })
-            if (isErrorMessage(saveResult)) return
-            // Saving writes the committed workbook: steps still waiting in
-            // temp mode are not in the file. Say so, or the file is quietly
-            // missing what is on screen.
+            const refused = await saveWorkbookFile(engine, bookName)
+            if (refused) return
+            // The cells written are the committed workbook; the steps still
+            // waiting in temp mode go into the file beside them, as a review
+            // LogiSheets reopens. Say so: Excel will show the file without
+            // them.
             if (globalStore.isTempMode) {
                 const steps = await DATA_SERVICE.getWorkbook().getTempSteps()
                 if (!isErrorMessage(steps) && steps.length > 0) {
-                    toast.warn(
-                        String(t('ui.tempMode.notSaved', {count: steps.length}))
+                    toast.info(
+                        String(
+                            t('ui.tempMode.savedForReview', {
+                                count: steps.length,
+                            })
+                        )
                     )
+                    // The reviewer's notes travel with it, for the proposer.
+                    const notes = steps.filter((s) => s.feedback).length
+                    if (notes > 0)
+                        toast.info(
+                            String(t('ui.tempMode.notesSaved', {count: notes}))
+                        )
                 }
             }
-            const {code, data} = saveResult
-            if (code !== 0) throw Error('error saving')
-            // data is Vec<u8> from Rust, serialized as a JS array by serde_wasm_bindgen
-            // Convert to Uint8Array before creating the Blob
-            const bytes = Array.isArray(data) ? new Uint8Array(data) : data
-            const blob = new Blob([bytes], {
-                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            })
-            const url = URL.createObjectURL(blob)
-            const a = document.createElement('a')
-            a.href = url
-            a.download = `${bookName}.xlsx`
-            a.click()
-            URL.revokeObjectURL(url)
         }
         return (
             <div className={styles.host}>

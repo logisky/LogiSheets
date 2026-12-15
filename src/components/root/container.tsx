@@ -141,7 +141,7 @@ export const RootContainer = observer(function RootContainer() {
             />
             <ResumeDialog />
             <TempReviewPanel
-                onRollback={(keep) => void rollback(keep)}
+                onRollback={(id) => void rollback(id)}
                 onView={view}
                 onCommit={() => globalStore.setCommitDialogOpen(true)}
                 onDiscard={() => void discard()}

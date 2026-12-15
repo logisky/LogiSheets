@@ -1055,6 +1055,7 @@ mod tests {
             apps: vec![],
             field_renders: vec![],
             enum_sets: vec![],
+            review_steps: vec![],
         });
         let out = write(wb).unwrap();
         let ct = read_zip_entry(&out, "[Content_Types].xml");

@@ -239,6 +239,7 @@ impl AppState {
                             id,
                             params.app_data,
                             params.resolve_block_refs.unwrap_or(false),
+                            params.step,
                         )),
                         Message::GetCellId(params) => res_to_json(controller::get_cell_id(
                             &mut mgr,
@@ -584,6 +585,12 @@ impl AppState {
                         }
                         Message::IsInTempMode => res_to_json(controller::is_in_temp_mode(&mgr, id)),
                         Message::GetTempSteps => res_to_json(controller::get_temp_steps(&mgr, id)),
+                        Message::GetReviewIssue => {
+                            res_to_json(controller::get_review_issue(&mgr, id))
+                        }
+                        Message::SetStepFeedback(p) => res_to_json(controller::set_step_feedback(
+                            &mut mgr, id, p.id, p.feedback,
+                        )),
                         Message::CheckBindBlock(params) => {
                             ok_to_json(&controller::check_bind_block(
                                 &mut mgr,

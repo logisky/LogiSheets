@@ -35,6 +35,11 @@ pub const BASE_STEP: StepId = 0;
 pub struct Step {
     pub id: StepId,
     pub meta: StepMeta,
+    /// The reviewer's note on a pending step — what to change, or why it is
+    /// being sent back. Not the writer's (that is `meta`), and not an edit:
+    /// setting it moves no undo stack. Saved with the review, so the agent
+    /// that proposed the step reads it in the next round.
+    pub feedback: Option<String>,
     /// Whether undo stops here. A non-undoable write (a game's move) is
     /// recorded too, so the history shows it, but undo passes over it: it
     /// goes back and forth with the undoable step before it.
@@ -145,6 +150,7 @@ impl Step {
             status_before: fork,
             status_after,
             children: vec![],
+            feedback: None,
         };
         for c in &children {
             group.updated_cells.extend(c.updated_cells.iter().copied());
@@ -335,6 +341,7 @@ mod tests {
             status_before: Status::default(),
             status_after: Status::default(),
             children: vec![],
+            feedback: None,
         }
     }
 

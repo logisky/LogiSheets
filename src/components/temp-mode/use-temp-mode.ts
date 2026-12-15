@@ -37,8 +37,12 @@ export interface TempModeControls {
      */
     /** `separate`: keep each step a version of its own (`meta` unused). */
     commit: (meta?: StepMeta, separate?: boolean) => Promise<void>
-    /** Keep the first `keep` steps and drop the rest; temp mode stays on. */
-    rollback: (keep: number) => Promise<void>
+    /**
+     * Keep the pending steps up to and including step `id` and drop the
+     * rest; temp mode stays on. Steps are kept as a prefix, never picked:
+     * a later step may build on an earlier one.
+     */
+    rollback: (id: number) => Promise<void>
     /** Throw every step away and leave temp mode. */
     discard: () => Promise<void>
     /**
@@ -83,10 +87,13 @@ export function useTempModeControls(): TempModeControls {
     )
 
     const rollback = useCallback(
-        async (keep: number) => {
+        async (id: number) => {
             const steps = await stepsNow()
-            if (keep >= steps.length) return
-            await ops.rollbackTempStatus(keep)
+            const keep = steps.findIndex((s) => s.id === id) + 1
+            if (keep === 0 || keep >= steps.length) return
+            // By id, as every other history move is: on a pending step,
+            // resuming from it is exactly keeping the branch up to it.
+            await ops.resumeFrom(id)
             await repaint()
             globalStore.reportTempReview({
                 kind: 'rollback',

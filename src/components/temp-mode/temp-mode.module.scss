@@ -284,6 +284,39 @@ $c-accent-wash: #e8eefc;
     right: 6px;
 }
 
+// Save this version as a file: only the row under the pointer (or holding
+// the keyboard) offers it, like keep-to-here. Bottom right, clear of the
+// time (and of keep-to-here) on the first line.
+.saveVersion {
+    position: absolute;
+    bottom: 4px;
+    right: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid $c-line;
+    border-radius: 5px;
+    background: $c-surface;
+    color: $c-ink-muted;
+    font-size: 15px;
+    cursor: pointer;
+    visibility: hidden;
+
+    &:hover {
+        background: $c-hover;
+        border-color: $c-line-strong;
+        color: $c-ink;
+    }
+}
+
+.step:hover > .saveVersion,
+.step:focus-within > .saveVersion {
+    visibility: visible;
+}
+
 .stepBody {
     flex: 1;
     min-width: 0;
@@ -805,4 +838,84 @@ $dot-y: 10px; // the dot's centre, level with the title line
     display: inline-flex;
     gap: 6px;
     margin-left: auto;
+}
+
+// A pending row's note button sits left of its save button.
+.noteButton {
+    right: 32px;
+}
+
+// The reviewer's note on a pending step, for the agent that proposed it.
+// Amber like the rest of the review, set off from the writer's own
+// description above it.
+.note {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    width: 100%;
+    margin: 4px 0 2px;
+    padding: 4px 8px;
+    border: none;
+    border-left: 2px solid #d99a2b;
+    border-radius: 0 4px 4px 0;
+    background: #fdf3df;
+    color: $ink;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+    cursor: text;
+
+    &:hover {
+        background: #fbeacb;
+    }
+}
+
+.noteTag {
+    flex: none;
+    color: #9a6a12;
+    font-weight: 600;
+}
+
+.noteText {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.noteEditor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 2px;
+}
+
+.noteBox {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: 1px solid $edge;
+    border-radius: 6px;
+    background: #fff;
+    color: $ink;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    resize: vertical;
+
+    &:focus {
+        outline: none;
+        border-color: #d99a2b;
+        box-shadow: 0 0 0 2px rgba(217, 154, 43, 0.18);
+    }
+}
+
+.noteActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.noteRemove {
+    margin-right: auto;
 }

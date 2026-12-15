@@ -11,14 +11,26 @@ import {craftName, craftToolStep} from '@/core/craft-packages/step-names'
 
 export type AuthorKind = 'user' | 'ai' | 'craft'
 
+/**
+ * Step authors as writers sign them:
+ *
+ *   - `ai` — Watson, the app's own assistant.
+ *   - `ai:<name>` — an AI agent from outside the app, named by itself (an MCP
+ *     client proposing through `logisheets-mcp --review` signs with the name
+ *     its host gave in the handshake). Shown under that name, not Watson's.
+ *   - `craft:<id>` — a craft.
+ *   - anything else — a person.
+ */
 export function authorKind(author: string | undefined): AuthorKind {
-    if (author === 'ai') return 'ai'
+    if (author === 'ai' || author?.startsWith('ai:')) return 'ai'
     if (author?.startsWith('craft:')) return 'craft'
     return 'user'
 }
 
 export function authorText(author: string | undefined, t: TFunction): string {
     const kind = authorKind(author)
+    const agent = author?.startsWith('ai:') ? author.slice(3).trim() : ''
+    if (agent) return agent
     if (kind === 'craft') {
         // `craft:<id>`: named the way the craft panel names it.
         const name = craftName(author!.slice(6), getLocale())

@@ -19,19 +19,36 @@
  * The pending section keeps the review's own controls: commit (as one named
  * step), discard, and keep a prefix.
  *
+ * Any version can be saved as a file of its own — the save button on a row
+ * (under the pointer), or the row's right-click menu — without leaving the
+ * version on show (`saveWorkbookFile` with a step).
+ *
  * The keyboard walks the timeline too: ↑/↓ show the version before or after
  * the one on show (only the dots in sight — a closed group is one version),
  * Home the start, End the latest, Esc hands the keys back to the grid. The
  * panel takes the keyboard when its chord opens it (`historyFocusTick`).
  */
 
-import {useEffect, useRef, useState, type KeyboardEvent} from 'react'
+import {
+    useEffect,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type MouseEvent,
+} from 'react'
 import {observer} from 'mobx-react-lite'
 import {isErrorMessage, type TempStepInfo} from 'logisheets-web'
 import {useEngine} from '@/core/engine/provider'
 import {useTranslation} from 'react-i18next'
 import CloseIcon from '@mui/icons-material/Close'
 import ExpandIcon from '@mui/icons-material/ChevronRight'
+import SaveAsIcon from '@mui/icons-material/SaveAsOutlined'
+import NoteIcon from '@mui/icons-material/RateReviewOutlined'
+import VisibilityIcon from '@mui/icons-material/VisibilityOutlined'
+import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
+import {useToast} from '@/ui/notification/useToast'
+import {saveWorkbookFile} from '@/core/save-workbook'
+import {documentName} from '@/core/document-title'
 import {globalStore} from '@/store'
 import {SETTINGS} from '@/core/settings'
 import {stepWhere, type CellPlace, type WhereItem} from './review-model'
@@ -44,6 +61,7 @@ import {
     stepSummary,
 } from './step-text'
 import {StepWhere, whereParts, wherePrefix} from './StepWhere'
+import {StepNote} from './StepNote'
 import styles from './temp-mode.module.scss'
 
 /** Fixed width of the panel (px); the workbook is pushed left by it. */
@@ -53,8 +71,8 @@ export const TEMP_REVIEW_PANEL_WIDTH = 320
 const START = 0
 
 export interface TempReviewPanelProps {
-    /** Keep the first `keep` pending steps and drop the rest. */
-    onRollback: (keep: number) => void
+    /** Keep the pending steps up to and including step `id`. */
+    onRollback: (id: number) => void
     /** Select a change — a cell, cells, whole lines — switching sheets. */
     goTo: (place: CellPlace, extent?: Extent) => void
     /** Show the version after step `id`, read-only; `null` for the latest. */
@@ -80,6 +98,15 @@ export const TempReviewPanel = observer(function TempReviewPanel({
     // The version a key asked for while it is still being shown: a second
     // press (or a held key) goes on from there, not from the one on screen.
     const aim = useRef<number | null>(null)
+    // The row a right-click opened the menu on, and where.
+    const [menu, setMenu] = useState<{
+        id: number
+        x: number
+        y: number
+    } | null>(null)
+    // The pending step whose note is being written.
+    const [noteFor, setNoteFor] = useState<number | null>(null)
+    const {toast} = useToast()
     const open = globalStore.tempReviewPanelOpen
     const count = globalStore.history?.entries.length ?? 0
     const shown = globalStore.history?.viewing ?? null
@@ -129,6 +156,64 @@ export const TempReviewPanel = observer(function TempReviewPanel({
         viewingAt >= 0 && order.indexOf(id) > viewingAt
 
     const toggle = (id: number) => globalStore.toggleHistoryExpanded(id)
+
+    // Save the version after step `id` as a file of its own, named by how
+    // many steps in it is — the start is version 0.
+    const saveVersion = async (id: number) => {
+        const name = String(
+            t('ui.history.versionFileName', {
+                name: documentName() || t('toolbar.doc.namePlaceholder'),
+                version: order.indexOf(id),
+            })
+        )
+        const refused = await saveWorkbookFile(engine, name, id)
+        if (refused)
+            toast(
+                String(
+                    t('ui.history.saveVersionFailed', {reason: refused.msg})
+                ),
+                {type: 'error'}
+            )
+    }
+
+    const openMenu = (e: MouseEvent, id: number) => {
+        e.preventDefault()
+        setMenu({id, x: e.clientX, y: e.clientY})
+    }
+
+    // A row's save button, shown under the pointer.
+    const saveButton = (id: number) => (
+        <button
+            type="button"
+            className={styles.saveVersion}
+            onClick={(e) => {
+                e.stopPropagation()
+                void saveVersion(id)
+            }}
+            title={String(t('ui.history.saveVersionTip'))}
+            aria-label={String(t('ui.history.saveVersion'))}
+            data-testid="history-save-version"
+        >
+            <SaveAsIcon fontSize="inherit" />
+        </button>
+    )
+
+    // A pending row's note button, beside its save button.
+    const noteButton = (id: number) => (
+        <button
+            type="button"
+            className={`${styles.saveVersion} ${styles.noteButton}`}
+            onClick={(e) => {
+                e.stopPropagation()
+                setNoteFor(id)
+            }}
+            title={String(t('ui.tempMode.note.addTip'))}
+            aria-label={String(t('ui.tempMode.note.add'))}
+            data-testid="step-note-add"
+        >
+            <NoteIcon fontSize="inherit" />
+        </button>
+    )
 
     // The versions whose dots are in sight, top to bottom: a closed group's
     // steps are not, an open one's come just before it.
@@ -214,6 +299,8 @@ export const TempReviewPanel = observer(function TempReviewPanel({
             child?: boolean
             group?: number
             keep?: boolean
+            /** Under review: the reviewer can leave it a note. */
+            pending?: boolean
         }
     ) => {
         // The grid's marks name steps by index into one list: only that
@@ -268,6 +355,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                     globalStore.setHoveredTempStep(inSpan ? step.idx : null)
                 }
                 onClick={() => select(target)}
+                onContextMenu={(e) => openMenu(e, step.id)}
                 aria-selected={isViewed}
                 // Nothing to select: a later or undone step, or one with no
                 // place to go to.
@@ -353,6 +441,14 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                             {step.meta.description}
                         </div>
                     )}
+                    {opts.pending && (
+                        <StepNote
+                            id={step.id}
+                            note={step.feedback}
+                            editing={noteFor === step.id}
+                            onEdit={(on) => setNoteFor(on ? step.id : null)}
+                        />
+                    )}
                     {parts ? (
                         <div className={styles.stepChange}>{parts.body}</div>
                     ) : where.items.length > 0 ? (
@@ -369,13 +465,15 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         </div>
                     )}
                 </div>
+                {saveButton(step.id)}
+                {opts.pending && !step.feedback && noteButton(step.id)}
                 {opts.keep && (
                     <button
                         type="button"
                         className={`${styles.btn} ${styles.keep}`}
                         onClick={(e) => {
                             e.stopPropagation()
-                            onRollback(step.idx + 1)
+                            onRollback(step.id)
                         }}
                         title={String(t('ui.tempMode.keepToHereTip'))}
                     >
@@ -440,6 +538,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                             viewing === START ? styles.stepSelected : ''
                         }`}
                         onClick={() => viewTo(START)}
+                        onContextMenu={(e) => openMenu(e, START)}
                         title={String(t('ui.history.startTip'))}
                         data-testid="history-start"
                     >
@@ -447,6 +546,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         <span className={styles.stepLabel}>
                             {t('ui.history.start')}
                         </span>
+                        {saveButton(START)}
                     </li>
                 )}
                 {entries.map((e, i) => {
@@ -512,11 +612,60 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         {pending.map((s) =>
                             row(s, 'pending', {
                                 keep: s.idx < pending.length - 1,
+                                pending: true,
                             })
                         )}
                     </ol>
                 </section>
             )}
+            <ContextMenu
+                open={menu !== null}
+                onClose={() => setMenu(null)}
+                anchorReference="anchorPosition"
+                anchorPosition={menu ? {top: menu.y, left: menu.x} : undefined}
+                data-testid="history-menu"
+            >
+                <ContextMenuItem
+                    icon={<VisibilityIcon />}
+                    onClick={() => {
+                        const id = menu!.id
+                        setMenu(null)
+                        void onView(id === head ? null : id)
+                    }}
+                >
+                    {t('ui.history.showVersion')}
+                </ContextMenuItem>
+                <ContextMenuItem
+                    icon={<SaveAsIcon />}
+                    onClick={() => {
+                        const id = menu!.id
+                        setMenu(null)
+                        void saveVersion(id)
+                    }}
+                    title={String(t('ui.history.saveVersionTip'))}
+                    data-testid="history-menu-save"
+                >
+                    {t('ui.history.saveVersion')}
+                </ContextMenuItem>
+                {menu !== null && pending.some((s) => s.id === menu.id) && (
+                    <ContextMenuItem
+                        icon={<NoteIcon />}
+                        onClick={() => {
+                            const id = menu.id
+                            setMenu(null)
+                            setNoteFor(id)
+                        }}
+                        title={String(t('ui.tempMode.note.addTip'))}
+                        data-testid="history-menu-note"
+                    >
+                        {t(
+                            pending.find((s) => s.id === menu.id)?.feedback
+                                ? 'ui.tempMode.note.edit'
+                                : 'ui.tempMode.note.add'
+                        )}
+                    </ContextMenuItem>
+                )}
+            </ContextMenu>
         </aside>
     )
 })
