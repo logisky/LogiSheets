@@ -17,6 +17,7 @@
  */
 
 import type {Client} from 'logisheets-web/pure'
+import type {DataConnections} from 'logisheets-core'
 import type {CraftInteractionsApi} from './craft-interactions-api.js'
 
 /**
@@ -104,7 +105,19 @@ export interface ToolContext {
      * rather than throwing.
      */
     craftInteractions?: CraftInteractionsApi
+    /**
+     * The user's saved database connections — the same API a craft's page
+     * gets as `window.dataConnections`, minus opening the host's manager
+     * (a tool runs with no UI to open it in). Present only on hosts with the
+     * `dataConnections` capability (the desktop app, and the MCP server when
+     * it has drivers); a tool that needs it must check, and should tell the
+     * model the host has no data connections rather than throw.
+     */
+    dataConnections?: ToolDataConnections
 }
+
+/** {@link DataConnections} as a tool sees it: no manager UI to open. */
+export type ToolDataConnections = Omit<DataConnections, 'openManager'>
 
 /** Structured result returned by a handler. */
 export interface ToolResult<T = unknown> {
