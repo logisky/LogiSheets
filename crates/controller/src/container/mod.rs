@@ -237,7 +237,9 @@ impl DataContainer {
 
 #[derive(Debug, Clone, Default)]
 pub struct SheetDataContainer {
-    pub cells: HashMap<CellId, Cell>,
+    // OrdMap, not HashMap: one entry per cell, and imbl's HashMap costs
+    // 6-9x the entry size (32-slot nodes allocated whole) against ~2x.
+    pub cells: imbl::OrdMap<CellId, Cell>,
     pub row_info: RowInfoManager,
     pub col_info: ColInfoManager,
 

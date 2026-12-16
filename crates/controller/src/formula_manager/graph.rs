@@ -1,24 +1,25 @@
-use imbl::hashmap::HashMap;
 use imbl::hashset::HashSet;
 use std::hash::Hash;
 
 #[derive(Debug, Clone, Default)]
 pub struct Graph<V>
 where
-    V: Hash + Eq + Clone,
+    V: Hash + Eq + Ord + Clone,
 {
-    pub deps: HashMap<V, HashSet<V>>,
-    pub rdeps: HashMap<V, HashSet<V>>,
+    // OrdMap outside: one entry per vertex, and imbl's HashMap costs 6-9x
+    // the entry size (32-slot nodes allocated whole) against ~2x.
+    pub deps: imbl::OrdMap<V, HashSet<V>>,
+    pub rdeps: imbl::OrdMap<V, HashSet<V>>,
 }
 
 impl<V> Graph<V>
 where
-    V: Hash + Eq + Clone,
+    V: Hash + Eq + Ord + Clone,
 {
     pub fn new() -> Self {
         Graph {
-            deps: HashMap::new(),
-            rdeps: HashMap::new(),
+            deps: imbl::OrdMap::new(),
+            rdeps: imbl::OrdMap::new(),
         }
     }
 

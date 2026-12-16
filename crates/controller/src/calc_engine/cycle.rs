@@ -19,7 +19,7 @@ where
     pub iter_limit: u16,
     pub connector: &'a mut C,
     pub _names: &'a HashMap<NameId, ast::Node>,
-    pub formulas: &'a HashMap<(SheetId, CellId), ast::Node>,
+    pub formulas: &'a imbl::OrdMap<(SheetId, CellId), ast::Node>,
 }
 
 impl<'a, C> CycleCalculator<'a, C>

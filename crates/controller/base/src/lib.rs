@@ -25,7 +25,7 @@ use std::hash::Hash;
 /// A cell's stable identity. It does not change when rows or columns are
 /// inserted or deleted around the cell; ask the worksheet for its current
 /// position.
-#[derive(Clone, Hash, Debug, Eq, PartialEq, Copy, TS)]
+#[derive(Clone, Hash, Debug, Eq, PartialEq, PartialOrd, Ord, Copy, TS)]
 #[ts(file_name = "cell_id.ts", tag = "type")]
 pub enum CellId {
     /// An ordinary grid cell, keyed by its sheet-scoped row and column ids.
@@ -42,7 +42,7 @@ pub enum CellId {
     EphemeralCell(EphemeralId),
 }
 
-#[derive(Clone, Hash, Debug, Eq, PartialEq, Copy, TS)]
+#[derive(Clone, Hash, Debug, Eq, PartialEq, PartialOrd, Ord, Copy, TS)]
 /// Row and column ids of a grid cell. Both are scoped to one sheet.
 #[ts(file_name = "normal_cell_id.ts")]
 pub struct NormalCellId {
@@ -96,7 +96,7 @@ impl RefAbs {
     }
 }
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NormalRange {
     Single(NormalCellId),
     RowRange(RowId, RowId),
@@ -172,7 +172,7 @@ pub struct ExtRef {
     pub cross: CubeCross,
 }
 
-#[derive(Clone, Hash, Debug, Eq, PartialEq, Copy, TS)]
+#[derive(Clone, Hash, Debug, Eq, PartialEq, PartialOrd, Ord, Copy, TS)]
 /// A cell inside a block. `row`/`col` are the BLOCK's own line ids, not the
 /// sheet's, so they stay valid when the block moves or its lines reorder.
 #[ts(file_name = "block_cell_id.ts", rename_all = "camelCase")]

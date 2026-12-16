@@ -89,8 +89,11 @@ impl RangeManager {
 pub struct SheetRangeManager {
     /// Change normal ranges only through `set_normal_range` /
     /// `remove_normal_range`, which keep `multi_normal_ranges` in step.
-    pub id_to_normal_range: HashMap<RangeId, NormalRange>,
-    pub normal_range_to_id: HashMap<NormalRange, RangeId>,
+    ///
+    /// OrdMap, not HashMap: one entry per cell typed in, and imbl's HashMap
+    /// costs 6-9x the entry size (32-slot nodes allocated whole) against ~2x.
+    pub id_to_normal_range: imbl::OrdMap<RangeId, NormalRange>,
+    pub normal_range_to_id: imbl::OrdMap<NormalRange, RangeId>,
     /// The multi-cell entries of `id_to_normal_range`. Every input registers
     /// a single-cell range for its own cell, so those are nearly all of them;
     /// an input only has to test whether it falls inside the multi-cell ones,
@@ -114,8 +117,8 @@ pub struct SheetRangeManager {
 impl SheetRangeManager {
     pub fn new() -> Self {
         SheetRangeManager {
-            id_to_normal_range: HashMap::new(),
-            normal_range_to_id: HashMap::new(),
+            id_to_normal_range: imbl::OrdMap::new(),
+            normal_range_to_id: imbl::OrdMap::new(),
             multi_normal_ranges: HashMap::new(),
             id_to_block_range: HashMap::new(),
             block_range_to_id: HashMap::new(),

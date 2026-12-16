@@ -16,7 +16,9 @@ pub use executors::FormulaExecutor;
 #[derive(Debug, Clone)]
 pub struct FormulaManager {
     pub graph: Graph<Vertex>,
-    pub formulas: HashMap<(SheetId, CellId), ast::Node>,
+    // OrdMap, not HashMap: one entry per cell, and imbl's HashMap costs
+    // 6-9x the entry size (32-slot nodes allocated whole) against ~2x.
+    pub formulas: imbl::OrdMap<(SheetId, CellId), ast::Node>,
     pub names: HashMap<NameId, ast::Node>,
 }
 
@@ -24,7 +26,7 @@ impl FormulaManager {
     pub fn new() -> Self {
         FormulaManager {
             graph: Graph::<Vertex>::new(),
-            formulas: HashMap::new(),
+            formulas: imbl::OrdMap::new(),
             names: HashMap::new(),
         }
     }
@@ -130,7 +132,11 @@ fn collect_names(ast: &ast::Node, out: &mut Vec<NameId>) {
 /// `executors/mod.rs::execute`), because the set of cells in a block can
 /// change dynamically and we don't want to maintain explicit graph edges for
 /// each block-cell.
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+// Ord is derived, so it agrees with Eq: vertices key OrdMaps in the graph.
+// A hand-written order once ignored the sheet of `Range` and tied every
+// block variant, which as a map key merged different vertices (and is not a
+// total order, which `sort` may panic on).
+#[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Vertex {
     Range(SheetId, RangeId),
     Cube(CubeId),
@@ -149,23 +155,34 @@ pub enum Vertex {
     BlockAll(SheetId, BlockId),
 }
 
-impl Ord for Vertex {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        match (self, other) {
-            (Vertex::Range(_, r1), Vertex::Range(_, r2)) => r1.cmp(r2),
-            (Vertex::Cube(c1), Vertex::Cube(c2)) => c1.cmp(c2),
-            (Vertex::Ext(e1), Vertex::Ext(e2)) => e1.cmp(e2),
-            (Vertex::Name(n1), Vertex::Name(n2)) => n1.cmp(n2),
-            (Vertex::Range(_, _), _) => std::cmp::Ordering::Less,
-            (Vertex::Name(_), _) => std::cmp::Ordering::Less,
-            (Vertex::Cube(_), _) => std::cmp::Ordering::Greater,
-            _ => std::cmp::Ordering::Equal,
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::Vertex;
+    use std::cmp::Ordering;
 
-impl PartialOrd for Vertex {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
+    /// Vertices key the graph's OrdMaps, so Ord must agree with Eq: two
+    /// different vertices are never "equal". Range ids are numbered per
+    /// sheet, so `Range(0, 5)` and `Range(1, 5)` both exist.
+    #[test]
+    fn vertex_order_agrees_with_eq() {
+        let vs = [
+            Vertex::Range(0, 5),
+            Vertex::Range(1, 5),
+            Vertex::Range(0, 6),
+            Vertex::Cube(5),
+            Vertex::Ext(5),
+            Vertex::Name(5),
+            Vertex::Block(0, 1, 2),
+            Vertex::Block(0, 1, 3),
+            Vertex::BlockKey(0, 1),
+            Vertex::BlockAll(0, 1),
+            Vertex::BlockAll(1, 1),
+        ];
+        for a in &vs {
+            for b in &vs {
+                assert_eq!(a.cmp(b) == Ordering::Equal, a == b, "{a:?} vs {b:?}");
+                assert_eq!(a.cmp(b), b.cmp(a).reverse(), "{a:?} vs {b:?}");
+            }
+        }
     }
 }

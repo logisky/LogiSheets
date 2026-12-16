@@ -95,8 +95,10 @@ pub struct Cache {
     pub col_index: HashMap<ColId, usize>,
     pub col_id: HashMap<usize, ColId>,
 
-    pub cell_id: HashMap<(usize, usize), CellId>,
-    pub cell_idx: HashMap<CellId, (usize, usize)>,
+    // OrdMap, not HashMap: one entry per cell, and imbl's HashMap costs
+    // 6-9x the entry size (32-slot nodes allocated whole) against ~2x.
+    pub cell_id: imbl::OrdMap<(usize, usize), CellId>,
+    pub cell_idx: imbl::OrdMap<CellId, (usize, usize)>,
 }
 
 impl Cache {
