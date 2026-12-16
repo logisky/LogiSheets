@@ -114,10 +114,48 @@ export interface ToolContext {
      * model the host has no data connections rather than throw.
      */
     dataConnections?: ToolDataConnections
+    /**
+     * Workbooks a tool opens for itself, apart from the one the user and the
+     * agent share. Present only on hosts with the `scratchWorkbooks`
+     * capability (the MCP server); a tool that needs it must check.
+     */
+    scratchWorkbooks?: ScratchWorkbooks
 }
 
 /** {@link DataConnections} as a tool sees it: no manager UI to open. */
 export type ToolDataConnections = Omit<DataConnections, 'openManager'>
+
+/**
+ * Workbooks for work too big or too throwaway for the shared workbook — a
+ * trial computed in thousands of formulas, kept as a file only if it is worth
+ * keeping. Each one runs in an engine of its own (its own thread and its own
+ * memory, so one large workbook cannot crowd out another), and none of them is
+ * ever part of the shared workbook's history: a follower watching that
+ * workbook does not see them.
+ */
+export interface ScratchWorkbooks {
+    /**
+     * Open one: empty, or from xlsx bytes. Waits while every engine the host
+     * allows is in use, so close what you are done with.
+     */
+    open(from?: Uint8Array): Promise<ScratchWorkbook>
+}
+
+export interface ScratchWorkbook {
+    /** The same client as `ToolContext.workbook`, for this workbook. */
+    readonly workbook: WorkbookClient
+    /**
+     * Write it as an xlsx next to the shared workbook: `relPath` is relative
+     * to that workbook's folder (the host's working folder when it has not
+     * been saved yet), e.g. `trials/t017.xlsx`. Folders are created; an
+     * existing file is replaced. Resolves to the absolute path written.
+     */
+    save(relPath: string): Promise<{path: string; bytes: number}>
+    /** The workbook as xlsx bytes. */
+    bytes(): Promise<Uint8Array>
+    /** Stop its engine and free its memory. Calls after this reject. */
+    close(): Promise<void>
+}
 
 /** Structured result returned by a handler. */
 export interface ToolResult<T = unknown> {
