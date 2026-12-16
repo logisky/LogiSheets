@@ -4043,6 +4043,117 @@ mod history_tests {
         assert_eq!(a(&wb, 0), num(6.0));
     }
 
+    // Deleting a sheet drops its formulas and what they depend on, so a
+    // host that adds and deletes large sheets gets the memory back. Undo
+    // brings them back from the history's earlier version; a sheet that
+    // refers into the deleted one keeps its formula.
+    #[test]
+    fn deleting_a_sheet_forgets_its_formulas_and_undo_restores_them() {
+        use crate::edit_action::{CreateSheet, DeleteSheet};
+        use crate::formula_manager::Vertex;
+        let on = |sheet_idx: usize, row: usize, col: usize, content: &str| {
+            EditPayload::CellInput(CellInput {
+                sheet_idx,
+                row,
+                col,
+                content: content.to_string(),
+            })
+        };
+        let value = |wb: &Workbook, sheet: usize, row: usize, col: usize| {
+            format!(
+                "{:?}",
+                wb.get_sheet_by_idx(sheet)
+                    .unwrap()
+                    .get_value(row, col)
+                    .unwrap()
+            )
+        };
+        let sheet_of = |v: &Vertex| match v {
+            Vertex::Range(s, _)
+            | Vertex::Block(s, _, _)
+            | Vertex::BlockKey(s, _)
+            | Vertex::BlockAll(s, _) => Some(*s),
+            _ => None,
+        };
+        let held = |wb: &Workbook, sheet| {
+            let fm = &wb.controller.status.formula_manager;
+            let formulas = fm.formulas.keys().filter(|(s, _)| *s == sheet).count();
+            let edges = fm
+                .graph
+                .deps
+                .keys()
+                .filter(|v| sheet_of(v) == Some(sheet))
+                .count();
+            (formulas, edges)
+        };
+        let mut wb = Workbook::default();
+        let first = wb.get_sheet_name_by_idx(0).unwrap();
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![
+                on(0, 0, 0, "1"),
+                on(0, 1, 0, "2"),
+                EditPayload::CreateSheet(CreateSheet {
+                    idx: 1,
+                    new_name: "T".into(),
+                }),
+                EditPayload::CreateSheet(CreateSheet {
+                    idx: 2,
+                    new_name: "U".into(),
+                }),
+            ],
+        );
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![
+                on(1, 0, 1, &format!("={first}!A1*10")),
+                on(1, 1, 1, &format!("=SUM({first}!A1:A2)")),
+                on(2, 0, 0, "=T!B1+1"),
+            ],
+        );
+        assert_eq!(value(&wb, 1, 0, 1), num(10.0));
+        assert_eq!(value(&wb, 1, 1, 1), num(3.0));
+        assert_eq!(value(&wb, 2, 0, 0), num(11.0));
+        let t = wb
+            .controller
+            .status
+            .sheet_info_manager
+            .get_sheet_id(1)
+            .unwrap();
+        let u = wb
+            .controller
+            .status
+            .sheet_info_manager
+            .get_sheet_id(2)
+            .unwrap();
+        assert_eq!(held(&wb, t).0, 2);
+
+        let delete = EditPayload::DeleteSheet(DeleteSheet { idx: 1 });
+        write(&mut wb, true, "user", vec![delete]);
+        assert_eq!(held(&wb, t), (0, 0));
+        // U still holds its formula over the deleted sheet.
+        assert_eq!(held(&wb, u).0, 1);
+        // Editing what T referred to is harmless now that T is gone.
+        write(&mut wb, true, "user", vec![on(0, 0, 0, "5")]);
+
+        assert!(wb.undo());
+        assert!(wb.undo());
+        assert_eq!(held(&wb, t).0, 2);
+        assert_eq!(value(&wb, 1, 0, 1), num(10.0));
+        assert!(wb.redo());
+        assert_eq!(held(&wb, t), (0, 0));
+        assert!(wb.undo());
+        // Restored with its edges: an edit recomputes T, and U through it.
+        write(&mut wb, true, "user", vec![on(0, 0, 0, "3")]);
+        assert_eq!(value(&wb, 1, 0, 1), num(30.0));
+        assert_eq!(value(&wb, 1, 1, 1), num(5.0));
+        assert_eq!(value(&wb, 2, 0, 0), num(31.0));
+    }
+
     // Range formulas register their edges through Graph::add_dep, which edits
     // the live graph in place. Undo and redo must still land on graphs that
     // recompute correctly: each version's edges, no more, no fewer.

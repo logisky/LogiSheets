@@ -57,6 +57,27 @@ where
         }
     }
 
+    /// Forget what `v` depends on: its own entry and its place in each
+    /// dependency's reverse set, which goes too once it is empty. Whatever
+    /// depends on `v` keeps its edges.
+    pub fn remove_out_edges(&mut self, v: &V) {
+        let Some(deps) = self.deps.remove(v) else {
+            return;
+        };
+        for d in deps.iter() {
+            let now_empty = match self.rdeps.get_mut(d) {
+                Some(rdeps) => {
+                    rdeps.remove(v);
+                    rdeps.is_empty()
+                }
+                None => false,
+            };
+            if now_empty {
+                self.rdeps.remove(d);
+            }
+        }
+    }
+
     pub fn get_deps(&self, v: &V) -> Option<&HashSet<V>> {
         self.deps.get(v)
     }

@@ -132,6 +132,53 @@ fn collect_names(ast: &ast::Node, out: &mut Vec<NameId>) {
 /// `executors/mod.rs::execute`), because the set of cells in a block can
 /// change dynamically and we don't want to maintain explicit graph edges for
 /// each block-cell.
+impl FormulaManager {
+    /// Forget a deleted sheet's formulas and what they depend on. Formulas
+    /// elsewhere that refer into the sheet keep their edges, as they do for
+    /// any deleted cell. Undo is unaffected: the history holds the earlier
+    /// version, which still has them.
+    ///
+    /// Without this, a deleted sheet's formulas and edges stayed for good: a
+    /// host that adds and deletes large sheets (factor-lab's trials) ran the
+    /// engine out of memory. Vertices order by variant, then sheet, so each
+    /// sheet's are a contiguous key range and only they are visited.
+    pub fn remove_sheet(&mut self, sheet: SheetId) {
+        use logisheets_base::{NormalCellId, RangeId};
+        let mut vertices: Vec<Vertex> = vec![];
+        let ranges: [(Vertex, Vertex); 4] = [
+            (Vertex::Range(sheet, 0), Vertex::Range(sheet, RangeId::MAX)),
+            (
+                Vertex::Block(sheet, 0, 0),
+                Vertex::Block(sheet, BlockId::MAX, BlockFieldId::MAX),
+            ),
+            (
+                Vertex::BlockKey(sheet, 0),
+                Vertex::BlockKey(sheet, BlockId::MAX),
+            ),
+            (
+                Vertex::BlockAll(sheet, 0),
+                Vertex::BlockAll(sheet, BlockId::MAX),
+            ),
+        ];
+        for (lo, hi) in ranges {
+            vertices.extend(self.graph.deps.range(lo..=hi).map(|(v, _)| v.clone()));
+        }
+        for v in &vertices {
+            self.graph.remove_out_edges(v);
+        }
+        let first = (sheet, CellId::NormalCell(NormalCellId { row: 0, col: 0 }));
+        let cells: Vec<(SheetId, CellId)> = self
+            .formulas
+            .range(first..)
+            .take_while(|((s, _), _)| *s == sheet)
+            .map(|(k, _)| *k)
+            .collect();
+        for k in cells {
+            self.formulas.remove(&k);
+        }
+    }
+}
+
 // Ord is derived, so it agrees with Eq: vertices key OrdMaps in the graph.
 // A hand-written order once ignored the sheet of `Range` and tied every
 // block variant, which as a map key merged different vertices (and is not a

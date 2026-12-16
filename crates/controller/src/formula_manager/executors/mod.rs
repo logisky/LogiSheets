@@ -331,6 +331,16 @@ impl FormulaExecutor {
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
                 remove_block_formulas(self, sheet, p.id, ctx)
             }
+            EditPayload::DeleteSheet(p) => {
+                // Runs before the sheet list drops the sheet, so the index
+                // still names it.
+                let sheet = ctx
+                    .fetch_sheet_id_by_index(p.idx)
+                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
+                let mut exec = self;
+                exec.manager.remove_sheet(sheet);
+                Ok(exec)
+            }
             EditPayload::CreateLink(_) => {
                 // Creating a link remaps existing formulas' ranges to the block
                 // (in the range executor). Their dependency edges were built

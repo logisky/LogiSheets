@@ -190,3 +190,64 @@ fn entry_sizes_and_map_overhead() {
     per_entry::<64>();
     per_entry::<128>();
 }
+
+/// factor-lab's loop: a base stays, each trial adds sheets and deletes them.
+/// Live bytes after each delete should come back to the base's.
+#[test]
+#[ignore]
+fn trial_sheets_give_their_memory_back() {
+    use logisheets_controller::edit_action::DeleteSheet;
+    let mut wb = Workbook::default();
+    let live = || NOW.load(Relaxed) >> 20;
+    grid(&mut wb, 1, "num", &|d, s| {
+        format!("{}", 10.0 + ((d * 7 + s * 13) % 97) as f64 / 7.0)
+    });
+    grid(&mut wb, 2, "ret", &|d, s| {
+        if d < 1 {
+            "=\"\"".into()
+        } else {
+            format!(
+                "=IFERROR({}/{}-1,\"\")",
+                at("num", d, s),
+                at("num", d - 1, s)
+            )
+        }
+    });
+    println!("base live {} MB", live());
+    for round in 0..3 {
+        grid(&mut wb, 3, "f", &|d, s| {
+            if d < 4 {
+                return "=\"\"".into();
+            }
+            format!(
+                "=IFERROR(-({}/{}-1),\"\")",
+                at("num", d, s),
+                at("num", d - 4, s)
+            )
+        });
+        grid(&mut wb, 4, "fr", &|d, s| {
+            format!(
+                "=IFERROR((RANK.EQ({},{},1)-1)/(COUNT({})-1),\"\")",
+                at("f", d, s),
+                row("f", d),
+                row("f", d)
+            )
+        });
+        let with = live();
+        for idx in [4, 3] {
+            wb.handle_action(EditAction::Payloads(PayloadsAction {
+                payloads: vec![EditPayload::DeleteSheet(DeleteSheet { idx })],
+                undoable: false,
+                init: false,
+            }));
+        }
+        println!(
+            "round {round}: with trial {with} MB, after delete {} MB",
+            live()
+        );
+    }
+    if let Ok(secs) = std::env::var("MEM_PROBE_HOLD") {
+        println!("pid {} holding", std::process::id());
+        std::thread::sleep(std::time::Duration::from_secs(secs.parse().unwrap()));
+    }
+}
