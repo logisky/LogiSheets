@@ -139,6 +139,11 @@ export interface ScratchWorkbooks {
      * allows is in use, so close what you are done with.
      */
     open(from?: Uint8Array): Promise<ScratchWorkbook>
+    /**
+     * Open a workbook a scratch workbook's `save` wrote, by the same path
+     * relative to the shared workbook's folder. Waits like `open`.
+     */
+    openFile(relPath: string): Promise<ScratchWorkbook>
 }
 
 export interface ScratchWorkbook {
