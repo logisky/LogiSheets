@@ -27,12 +27,24 @@ use tauri::{AppHandle, Manager};
 /// stopped. Keeps one poll of a long log from crossing the bridge whole.
 const MAX_READ: u64 = 8 * 1024 * 1024;
 
+/// The base app's identifier (tauri.conf.json). Each distribution is its own
+/// app with its own data directory (the Chinese build is `….zh`), but the MCP
+/// server cannot know which one the user runs, so it always writes under the
+/// base one, and every build reads from there.
+const BASE_IDENTIFIER: &str = "com.logisheets.desktop";
+
 fn follow_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("follow"))
+    let own = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(shared_follow_dir(&own))
+}
+
+/// `<app-data parent>/com.logisheets.desktop/follow`, whichever build `own`
+/// belongs to: every platform keeps app data as `<root>/<identifier>`.
+fn shared_follow_dir(own: &std::path::Path) -> PathBuf {
+    own.parent()
+        .unwrap_or(own)
+        .join(BASE_IDENTIFIER)
+        .join("follow")
 }
 
 /// `randomUUID()` in follow.ts: 8-4-4-4-12 lowercase hex.
@@ -144,6 +156,20 @@ pub fn follow_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_build_reads_the_base_apps_follow_folder() {
+        let root = std::path::Path::new("/data");
+        let expected = root.join("com.logisheets.desktop").join("follow");
+        assert_eq!(
+            shared_follow_dir(&root.join("com.logisheets.desktop")),
+            expected
+        );
+        assert_eq!(
+            shared_follow_dir(&root.join("com.logisheets.desktop.zh")),
+            expected
+        );
+    }
 
     #[test]
     fn only_session_ids_and_session_files_pass() {
