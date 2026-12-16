@@ -59,7 +59,7 @@ where
 {
     let sum_func = |a: f64, b: f64| -> f64 { a + b };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
-    calc_ifs(args, fetcher, &result, &sum_func)
+    calc_ifs(args, fetcher, &result, &sum_func, Take::Numbers)
 }
 
 pub fn calc_averageifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
@@ -86,7 +86,7 @@ where
             CalcVertex::from_number(sum / cnt)
         }
     };
-    calc_ifs(args, fetcher, &result, &sum_func)
+    calc_ifs(args, fetcher, &result, &sum_func, Take::Numbers)
 }
 
 pub fn calc_maxifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
@@ -102,7 +102,7 @@ where
 {
     let sum_func = |a: f64, b: f64| -> f64 { if a > b { a } else { b } };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
-    calc_ifs(args, fetcher, &result, &sum_func)
+    calc_ifs(args, fetcher, &result, &sum_func, Take::Numbers)
 }
 
 pub fn calc_minifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
@@ -118,7 +118,7 @@ where
 {
     let sum_func = |a: f64, b: f64| -> f64 { if a > b { b } else { a } };
     let result = |sum: f64, _: f64| CalcVertex::from_number(sum);
-    calc_ifs(args, fetcher, &result, &sum_func)
+    calc_ifs(args, fetcher, &result, &sum_func, Take::Numbers)
 }
 
 pub fn calc_countifs<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
@@ -152,10 +152,27 @@ where
 
     let func = |_, _| -> f64 { 0. };
     let result = |_: f64, cnt: f64| CalcVertex::from_number(cnt);
-    calc_ifs(with_domain, fetcher, &result, &func)
+    calc_ifs(with_domain, fetcher, &result, &func, Take::Rows)
 }
 
-fn calc_ifs<C, F, SF>(args: Vec<CalcVertex>, fetcher: &mut C, f: &F, sum_func: &SF) -> CalcVertex
+/// What a matching row of the leading range contributes. SUMIFS, AVERAGEIFS,
+/// MAXIFS and MINIFS take its numbers only: text, logicals and blanks are
+/// skipped, not read as 0 (AVERAGEIFS counted them, so text lowered the
+/// average), and an error is the result. COUNTIFS walks the range only to
+/// count rows, so every matching row counts.
+#[derive(Clone, Copy, PartialEq)]
+enum Take {
+    Numbers,
+    Rows,
+}
+
+fn calc_ifs<C, F, SF>(
+    args: Vec<CalcVertex>,
+    fetcher: &mut C,
+    f: &F,
+    sum_func: &SF,
+    take: Take,
+) -> CalcVertex
 where
     C: Connector,
     F: Fn(f64, f64) -> CalcVertex,
@@ -230,12 +247,19 @@ where
             }
         }
         if all_true {
-            let v = get_num_from_value(curr_value.unwrap());
-            acc = Some(match acc {
-                Some(prev) => sum_func(prev, v),
-                None => v,
-            });
-            cnt += 1.;
+            let v = match (take, curr_value.unwrap()) {
+                (Take::Rows, _) => Some(0.),
+                (Take::Numbers, Value::Number(n)) => Some(n),
+                (Take::Numbers, Value::Error(e)) => return CalcVertex::from_error(e),
+                (Take::Numbers, _) => None,
+            };
+            if let Some(v) = v {
+                acc = Some(match acc {
+                    Some(prev) => sum_func(prev, v),
+                    None => v,
+                });
+                cnt += 1.;
+            }
         }
         curr_value = calc_range.next();
     }
@@ -287,30 +311,31 @@ where
     if let Some(third) = args_iter.next() {
         let sum_range = fetcher.get_calc_value(third);
         assert_range_from_calc_value!(sum_range, sum_range);
-        sum_range
-            .into_iter()
-            .zip(range.into_iter())
-            .for_each(|(c, s)| {
-                if match_condition(&condition, &s) {
-                    sum = sum_func(sum, get_num_from_value(c));
-                    cnt += 1.;
+        for (c, s) in sum_range.into_iter().zip(range.into_iter()) {
+            if match_condition(&condition, &s) {
+                match c {
+                    Value::Number(n) => {
+                        sum = sum_func(sum, n);
+                        cnt += 1.;
+                    }
+                    Value::Error(e) => return CalcVertex::from_error(e),
+                    _ => {}
                 }
-            })
-    } else {
-        range.into_iter().for_each(|v| {
-            if match_condition(&condition, &v) {
-                sum = sum_func(sum, get_num_from_value(v));
-                cnt += 1.;
             }
-        })
+        }
+    } else {
+        for v in range.into_iter() {
+            if match_condition(&condition, &v) {
+                match v {
+                    Value::Number(n) => {
+                        sum = sum_func(sum, n);
+                        cnt += 1.;
+                    }
+                    Value::Error(e) => return CalcVertex::from_error(e),
+                    _ => {}
+                }
+            }
+        }
     };
     f(sum, cnt)
-}
-
-#[inline]
-fn get_num_from_value(v: Value) -> f64 {
-    match v {
-        Value::Number(n) => n,
-        _ => 0.,
-    }
 }

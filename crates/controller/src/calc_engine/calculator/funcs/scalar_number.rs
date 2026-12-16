@@ -42,17 +42,22 @@ fn call<F>(value: &Value, func: &F) -> Value
 where
     F: Fn(f64) -> f64,
 {
-    match value {
-        Value::Blank => Value::Number(func(0_f64)),
-        Value::Number(n) => Value::Number(func(n.clone())),
-        Value::Text(_) => Value::Error(ast::Error::Value),
-        Value::Boolean(b) => {
-            if *b {
-                Value::Number(func(1_f64))
-            } else {
-                Value::Number(func(0_f64))
-            }
+    // A result outside the reals (LN(-1) is NaN, LN(0) is -inf, EXP(1000)
+    // overflows) is #NUM!, as in Excel: a cell never holds NaN or infinity,
+    // and a NaN passed on compares false with everything downstream.
+    let apply = |x: f64| {
+        let r = func(x);
+        if r.is_finite() {
+            Value::Number(r)
+        } else {
+            Value::Error(ast::Error::Num)
         }
+    };
+    match value {
+        Value::Blank => apply(0_f64),
+        Value::Number(n) => apply(*n),
+        Value::Text(_) => Value::Error(ast::Error::Value),
+        Value::Boolean(b) => apply(if *b { 1_f64 } else { 0_f64 }),
         Value::Error(e) => Value::Error(e.clone()),
     }
 }
