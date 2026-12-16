@@ -110,7 +110,7 @@ impl NormalRange {
     }
 }
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockRange {
     Single(BlockCellId),
     AddrRange(BlockCellId, BlockCellId),

@@ -101,8 +101,12 @@ pub struct SheetRangeManager {
     pub multi_normal_ranges: HashMap<RangeId, NormalRange>,
     /// Change block ranges only through `set_block_range` /
     /// `remove_block_range`, which keep `multi_block_ranges` in step.
-    pub id_to_block_range: HashMap<RangeId, BlockRange>,
-    pub block_range_to_id: HashMap<BlockRange, RangeId>,
+    ///
+    /// OrdMap for the same reason as the normal ranges: a block of formulas
+    /// registers a range per cell, and as HashMaps these two cost a block
+    /// grid ~1.4 KB a cell more than the same grid in plain cells.
+    pub id_to_block_range: imbl::OrdMap<RangeId, BlockRange>,
+    pub block_range_to_id: imbl::OrdMap<BlockRange, RangeId>,
     /// The multi-cell entries of `id_to_block_range`, for the same reason as
     /// `multi_normal_ranges`: a block of n formulas registers n single-cell
     /// ranges, and testing each input against all of them made filling the
@@ -127,8 +131,8 @@ impl SheetRangeManager {
             id_to_normal_range: imbl::OrdMap::new(),
             normal_range_to_id: imbl::OrdMap::new(),
             multi_normal_ranges: HashMap::new(),
-            id_to_block_range: HashMap::new(),
-            block_range_to_id: HashMap::new(),
+            id_to_block_range: imbl::OrdMap::new(),
+            block_range_to_id: imbl::OrdMap::new(),
             multi_block_ranges: HashMap::new(),
             id_to_ephemeral_range: HashMap::new(),
             ephemeral_range_to_id: HashMap::new(),

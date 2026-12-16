@@ -1,6 +1,172 @@
 use imbl::hashset::HashSet;
 use std::hash::Hash;
 
+/// How many edges a vertex keeps inline.
+const INLINE: usize = 3;
+/// How many it keeps in a shared slice before its set becomes a HashSet.
+const FEW: usize = 16;
+
+/// One vertex's edges. Nearly every vertex has a few (a formula cell reads a
+/// handful of cells and ranges; a data cell is read by a few formulas), and an
+/// imbl HashSet costs ~900 bytes even for one entry: a block of 220k formulas
+/// spent ~2 KB a cell on these alone. So up to `INLINE` edges live inline (no
+/// allocation), up to `FEW` in a shared slice (one allocation of their size),
+/// and only a vertex with more gets a HashSet. All three clone cheaply, which
+/// matters: undo history shares the graph's nodes, and a write copies the
+/// entries of the node it touches.
+#[derive(Debug, Clone)]
+pub enum EdgeSet<V: Hash + Eq + Clone> {
+    /// `items[..len]` are the edges; the rest repeat `items[0]` to fill.
+    Inline {
+        len: u8,
+        items: [V; INLINE],
+    },
+    /// More than `INLINE`, at most `FEW`. Changed by copying: never long.
+    Few(std::sync::Arc<[V]>),
+    Set(HashSet<V>),
+}
+
+impl<V: Hash + Eq + Clone> Default for EdgeSet<V> {
+    fn default() -> Self {
+        EdgeSet::Set(HashSet::new())
+    }
+}
+
+impl<V: Hash + Eq + Clone> EdgeSet<V> {
+    pub fn unit(v: V) -> Self {
+        EdgeSet::Inline {
+            len: 1,
+            items: std::array::from_fn(|_| v.clone()),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            EdgeSet::Inline { len, .. } => *len as usize,
+            EdgeSet::Few(f) => f.len(),
+            EdgeSet::Set(s) => s.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn contains(&self, v: &V) -> bool {
+        match self {
+            EdgeSet::Inline { len, items } => items[..*len as usize].contains(v),
+            EdgeSet::Few(f) => f.contains(v),
+            EdgeSet::Set(s) => s.contains(v),
+        }
+    }
+
+    pub fn iter(&self) -> Iter<'_, V> {
+        match self {
+            EdgeSet::Inline { len, items } => Iter::Inline(items[..*len as usize].iter()),
+            EdgeSet::Few(f) => Iter::Inline(f.iter()),
+            EdgeSet::Set(s) => Iter::Set(s.iter()),
+        }
+    }
+
+    pub fn insert(&mut self, v: V) {
+        if self.contains(&v) {
+            return;
+        }
+        match self {
+            EdgeSet::Inline { len, items } if (*len as usize) < INLINE => {
+                items[*len as usize] = v;
+                *len += 1;
+            }
+            EdgeSet::Inline { items, .. } => {
+                *self = EdgeSet::Few(items.iter().cloned().chain([v]).collect());
+            }
+            EdgeSet::Few(f) if f.len() < FEW => {
+                *self = EdgeSet::Few(f.iter().cloned().chain([v]).collect());
+            }
+            EdgeSet::Few(f) => {
+                *self = EdgeSet::Set(f.iter().cloned().chain([v]).collect());
+            }
+            EdgeSet::Set(s) if s.is_empty() => *self = EdgeSet::unit(v),
+            EdgeSet::Set(s) => {
+                s.insert(v);
+            }
+        }
+    }
+
+    pub fn remove(&mut self, v: &V) {
+        match self {
+            EdgeSet::Inline { len, items } => {
+                let n = *len as usize;
+                let Some(i) = items[..n].iter().position(|x| x == v) else {
+                    return;
+                };
+                if n == 1 {
+                    *self = EdgeSet::default();
+                    return;
+                }
+                items.swap(i, n - 1);
+                items[n - 1] = items[0].clone();
+                *len -= 1;
+            }
+            EdgeSet::Few(f) => {
+                if !f.contains(v) {
+                    return;
+                }
+                let rest: Vec<V> = f.iter().filter(|x| *x != v).cloned().collect();
+                *self = if rest.len() <= INLINE {
+                    let first = rest[0].clone();
+                    EdgeSet::Inline {
+                        len: rest.len() as u8,
+                        items: std::array::from_fn(|i| rest.get(i).unwrap_or(&first).clone()),
+                    }
+                } else {
+                    EdgeSet::Few(rest.into())
+                };
+            }
+            EdgeSet::Set(s) => {
+                s.remove(v);
+            }
+        }
+    }
+
+    pub fn without(&self, v: &V) -> Self {
+        let mut out = self.clone();
+        out.remove(v);
+        out
+    }
+}
+
+pub enum Iter<'a, V> {
+    Inline(std::slice::Iter<'a, V>),
+    Set(imbl::hashset::Iter<'a, V, imbl::shared_ptr::DefaultSharedPtr>),
+}
+
+impl<'a, V> Iterator for Iter<'a, V> {
+    type Item = &'a V;
+    fn next(&mut self) -> Option<&'a V> {
+        match self {
+            Iter::Inline(i) => i.next(),
+            Iter::Set(i) => i.next(),
+        }
+    }
+}
+
+impl<'a, V: Hash + Eq + Clone> IntoIterator for &'a EdgeSet<V> {
+    type Item = &'a V;
+    type IntoIter = Iter<'a, V>;
+    fn into_iter(self) -> Iter<'a, V> {
+        self.iter()
+    }
+}
+
+impl<V: Hash + Eq + Clone> IntoIterator for EdgeSet<V> {
+    type Item = V;
+    type IntoIter = std::vec::IntoIter<V>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter().cloned().collect::<Vec<_>>().into_iter()
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Graph<V>
 where
@@ -8,8 +174,8 @@ where
 {
     // OrdMap outside: one entry per vertex, and imbl's HashMap costs 6-9x
     // the entry size (32-slot nodes allocated whole) against ~2x.
-    pub deps: imbl::OrdMap<V, HashSet<V>>,
-    pub rdeps: imbl::OrdMap<V, HashSet<V>>,
+    pub deps: imbl::OrdMap<V, EdgeSet<V>>,
+    pub rdeps: imbl::OrdMap<V, EdgeSet<V>>,
 }
 
 impl<V> Graph<V>
@@ -35,7 +201,7 @@ where
                 deps.insert(dep.clone());
             }
             None => {
-                self.deps.insert(v.clone(), HashSet::unit(dep.clone()));
+                self.deps.insert(v.clone(), EdgeSet::unit(dep.clone()));
             }
         }
         match self.rdeps.get_mut(&dep) {
@@ -43,7 +209,7 @@ where
                 rdeps.insert(v);
             }
             None => {
-                self.rdeps.insert(dep, HashSet::unit(v));
+                self.rdeps.insert(dep, EdgeSet::unit(v));
             }
         }
     }
@@ -78,11 +244,11 @@ where
         }
     }
 
-    pub fn get_deps(&self, v: &V) -> Option<&HashSet<V>> {
+    pub fn get_deps(&self, v: &V) -> Option<&EdgeSet<V>> {
         self.deps.get(v)
     }
 
-    pub fn get_rdeps(&self, v: &V) -> Option<&HashSet<V>> {
+    pub fn get_rdeps(&self, v: &V) -> Option<&EdgeSet<V>> {
         self.rdeps.get(v)
     }
 
@@ -92,7 +258,7 @@ where
             if let Some(deps) = self.deps.clone().get(vertex) {
                 deps.iter().for_each(|d| {
                     if let Some(drdep) = new_rdeps.get(d) {
-                        let new_drdep = drdep.clone().without(vertex);
+                        let new_drdep = drdep.without(vertex);
                         new_rdeps.insert(d.clone(), new_drdep);
                     }
                 })
@@ -104,7 +270,7 @@ where
             if let Some(rdeps) = self.rdeps.clone().get(vertex) {
                 rdeps.iter().for_each(|r| {
                     if let Some(rdepd) = new_deps.get(r) {
-                        let new_rdepd = rdepd.clone().without(vertex);
+                        let new_rdepd = rdepd.without(vertex);
                         new_deps.insert(r.clone(), new_rdepd);
                     }
                 })
@@ -145,6 +311,59 @@ mod tests {
         assert!(before.get_deps(&3).is_none());
         assert_eq!(before.get_rdeps(&10).unwrap().len(), 1);
         assert!(before.get_rdeps(&5).is_none());
+    }
+
+    // Inline and HashSet forms must agree, through growth, removal from
+    // either end, and a clone taken partway that must not move.
+    #[test]
+    fn edge_set_matches_a_plain_set() {
+        use super::EdgeSet;
+        use std::collections::BTreeSet;
+        let mut e = EdgeSet::<u32>::default();
+        let mut want = BTreeSet::new();
+        let mut ops: Vec<(bool, u32)> = vec![
+            (true, 5),
+            (true, 5),
+            (true, 7),
+            (false, 5),
+            (true, 9),
+            (true, 1),
+            (true, 2),
+            (false, 9),
+            (false, 1),
+            (false, 2),
+            (false, 7),
+            (true, 3),
+            (false, 4),
+            (true, 4),
+            (true, 6),
+            (false, 3),
+        ];
+        // Through every tier and back: inline, shared slice, HashSet.
+        ops.extend((10..30).map(|v| (true, v)));
+        ops.extend((10..28).map(|v| (false, v)));
+        ops.extend((10..14).map(|v| (true, v)));
+        let mut snap = None;
+        for (i, (add, v)) in ops.into_iter().enumerate() {
+            if add {
+                e.insert(v);
+                want.insert(v);
+            } else {
+                e.remove(&v);
+                want.remove(&v);
+            }
+            let got: BTreeSet<u32> = e.iter().copied().collect();
+            assert_eq!(got, want, "after op {i}");
+            assert_eq!(e.len(), want.len());
+            for x in 0..32 {
+                assert_eq!(e.contains(&x), want.contains(&x));
+            }
+            if i == 6 {
+                snap = Some((e.clone(), want.clone()));
+            }
+        }
+        let (s, w) = snap.unwrap();
+        assert_eq!(s.iter().copied().collect::<BTreeSet<u32>>(), w);
     }
 
     #[test]

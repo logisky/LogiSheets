@@ -1,11 +1,39 @@
-//! Ignored timing probe: formulas in and over a block, against the same
-//! formulas in plain cells. Run with
+//! Ignored probe: time and retained memory of formulas in and over a block,
+//! against the same formulas in plain cells. Run with
 //! `cargo test -p logisheets_controller --release --test block_perf_probe -- --ignored --nocapture`.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use logisheets_controller::Workbook;
 use logisheets_controller::edit_action::{
     BlockInput, CellInput, CreateBlock, CreateSheet, EditAction, EditPayload, PayloadsAction,
 };
+
+struct Counting;
+static NOW: AtomicUsize = AtomicUsize::new(0);
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        NOW.fetch_add(l.size(), Relaxed);
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        NOW.fetch_sub(l.size(), Relaxed);
+        unsafe { System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        if new > l.size() {
+            NOW.fetch_add(new - l.size(), Relaxed);
+        } else {
+            NOW.fetch_sub(l.size() - new, Relaxed);
+        }
+        unsafe { System.realloc(p, l, new) }
+    }
+}
+
+#[global_allocator]
+static A: Counting = Counting;
 
 fn col(mut c: usize) -> String {
     let mut s = String::new();
@@ -19,12 +47,17 @@ fn col(mut c: usize) -> String {
 
 fn run(wb: &mut Workbook, ps: Vec<EditPayload>, what: &str) {
     let t = std::time::Instant::now();
+    let m0 = NOW.load(Relaxed);
     wb.handle_action(EditAction::Payloads(PayloadsAction {
         payloads: ps,
         undoable: false,
         init: false,
     }));
-    println!("  {what:<12} {:>8.0} ms", t.elapsed().as_secs_f64() * 1e3);
+    let mb = (NOW.load(Relaxed) as f64 - m0 as f64) / 1e6;
+    println!(
+        "  {what:<12} {:>8.0} ms  {mb:>8.1} MB retained",
+        t.elapsed().as_secs_f64() * 1e3
+    );
 }
 
 fn probe(s_cnt: usize, d_cnt: usize, as_block: bool) {
@@ -101,6 +134,17 @@ fn probe(s_cnt: usize, d_cnt: usize, as_block: bool) {
         }
     }
     run(&mut wb, ps, "rank grid");
+    // PROBE_HOLD=<secs>: pause here, on the block run, so a heap tool can
+    // look (MallocStackLogging=1, then `malloc_history <pid> -allBySize`).
+    if as_block {
+        if let Some(secs) = std::env::var("PROBE_HOLD")
+            .ok()
+            .and_then(|s| s.parse().ok())
+        {
+            println!("  holding {secs} s, pid {}", std::process::id());
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+        }
+    }
 
     let mut ps = vec![EditPayload::CreateSheet(CreateSheet {
         idx: 3,
@@ -115,9 +159,6 @@ fn probe(s_cnt: usize, d_cnt: usize, as_block: bool) {
         ));
     }
     run(&mut wb, ps, "reader");
-    if let Ok(secs) = std::env::var("PROBE_HOLD") {
-        let _ = secs;
-    }
 }
 
 #[test]

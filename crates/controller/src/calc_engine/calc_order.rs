@@ -156,7 +156,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -195,7 +195,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -230,7 +230,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -264,7 +264,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -298,7 +298,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -329,7 +329,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -373,7 +373,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -420,7 +420,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
@@ -494,7 +494,7 @@ mod tests {
         let rdeps_fetcher = |r: &u32| -> Vec<u32> {
             let set = match graph.get_rdeps(r) {
                 Some(s) => s.clone(),
-                None => HashSet::new().into(),
+                None => Default::default(),
             };
             let mut v = set.into_iter().collect_vec();
             v.sort();
