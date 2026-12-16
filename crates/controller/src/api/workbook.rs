@@ -3947,6 +3947,60 @@ mod history_tests {
         matches!(effect.status, StatusCode::Ok(_))
     }
 
+    // A sheet part above ~416 KB used to come back cut off mid-row: the
+    // writer called `Write::write` and ignored how much of the buffer the
+    // deflating zip writer took. Everything past the cut was lost, silently.
+    #[test]
+    fn a_large_sheet_saves_whole() {
+        fn col(mut c: usize) -> String {
+            let mut s = String::new();
+            c += 1;
+            while c > 0 {
+                s.insert(0, (b'A' + ((c - 1) % 26) as u8) as char);
+                c = (c - 1) / 26;
+            }
+            s
+        }
+        let (syms, days) = (150usize, 40usize);
+        let mut wb = Workbook::default();
+        let mut ps = vec![];
+        for d in 0..days {
+            for s in 0..syms {
+                ps.push(input(d, s, &format!("{}", 10 + d)));
+            }
+        }
+        write(&mut wb, false, "user", ps);
+        let mut ps = vec![];
+        for d in 0..days - 1 {
+            for s in 0..syms {
+                let c = col(s);
+                ps.push(input(
+                    d,
+                    syms + 1 + s,
+                    &format!("={}{}/{}{}-1", c, d + 2, c, d + 1),
+                ));
+            }
+        }
+        let n = ps.len();
+        write(&mut wb, false, "user", ps);
+        let bytes = wb.save().unwrap();
+        let back = Workbook::from_file(&bytes, "x".into()).unwrap();
+        let ws = back.get_sheet_by_idx(0).unwrap();
+        let mut kept = 0;
+        for d in 0..days - 1 {
+            for s in 0..syms {
+                if ws
+                    .get_formula(d, syms + 1 + s)
+                    .map(|f| !f.is_empty())
+                    .unwrap_or(false)
+                {
+                    kept += 1;
+                }
+            }
+        }
+        assert_eq!(kept, n, "formulas kept across save/load");
+    }
+
     #[test]
     fn a_write_locked_workbook_takes_only_writes_with_its_key() {
         let mut wb = Workbook::default();
