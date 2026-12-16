@@ -988,7 +988,7 @@ impl<'a> Worksheet<'a> {
                 .get_string(t)
                 .unwrap_or_default(),
             logisheets_base::CellValue::InlineStr(rst) => rst.plain_text(),
-            logisheets_base::CellValue::FormulaStr(t) => t.clone(),
+            logisheets_base::CellValue::FormulaStr(t) => t.as_ref().clone(),
             logisheets_base::CellValue::Number(n) => {
                 let fmt = self
                     .controller

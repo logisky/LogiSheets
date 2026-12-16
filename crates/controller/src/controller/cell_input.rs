@@ -171,6 +171,6 @@ pub(crate) fn read_display_value(
         },
         logisheets_base::CellValue::Number(n) => DisplayValue::Number(n),
         logisheets_base::CellValue::InlineStr(ref rst) => DisplayValue::Str(rst.plain_text()),
-        logisheets_base::CellValue::FormulaStr(ref s) => DisplayValue::Str(s.clone()),
+        logisheets_base::CellValue::FormulaStr(ref s) => DisplayValue::Str(s.as_ref().clone()),
     }
 }

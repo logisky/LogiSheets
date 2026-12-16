@@ -111,7 +111,7 @@ impl Value {
             // inline strings never loaded; the moment they did, any formula
             // reading a label written that way brought the process down.
             CellValue::InlineStr(rst) => Value::Text(rst.plain_text()),
-            CellValue::FormulaStr(s) => Value::Text(s),
+            CellValue::FormulaStr(s) => Value::Text(*s),
         }
     }
 }
