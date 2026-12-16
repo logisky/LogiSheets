@@ -630,7 +630,25 @@ impl<'a> FormulaExecCtx for FormulaConnector<'a> {
                     })
                     .collect()
             }
+            // As for a normal cell: nothing inside but itself. The scan below
+            // found nothing for a single cell either (`cell_in_block_range`
+            // answers false), but only after placing every block cell on the
+            // sheet, so entering a block of n formulas was O(n²).
+            Range::Block(BlockRange::Single(_)) => Vec::new(),
             Range::Block(ref block_range) => {
+                // A rectangle smaller than the sheet's set of single block
+                // cell references: look its own cells up instead.
+                if let BlockRange::AddrRange(start, end) = block_range {
+                    if let Some(mut deps) = self.single_block_cells_in_rect(
+                        sheet_id,
+                        start,
+                        end,
+                        sheet_mgr.block_range_to_id.len(),
+                    ) {
+                        deps.extend(self.block_field_deps(*sheet_id, block_range));
+                        return deps;
+                    }
+                }
                 let mut deps: Vec<Vertex> = sheet_mgr
                     .block_range_to_id
                     .iter()
@@ -656,6 +674,43 @@ impl<'a> FormulaExecCtx for FormulaConnector<'a> {
 }
 
 impl<'a> FormulaConnector<'a> {
+    /// [`Self::single_cells_in_rect`] for a block range: the single block cell
+    /// references inside `start:end`, which lie in one block. `None` when the
+    /// rectangle has more cells than `budget` or its corners cannot be placed.
+    fn single_block_cells_in_rect(
+        &self,
+        sheet_id: &SheetId,
+        start: &BlockCellId,
+        end: &BlockCellId,
+        budget: usize,
+    ) -> Option<Vec<Vertex>> {
+        let (sr, sc) = self.fetch_block_cell_index(sheet_id, start).ok()?;
+        let (er, ec) = self.fetch_block_cell_index(sheet_id, end).ok()?;
+        if er < sr || ec < sc {
+            return Some(Vec::new());
+        }
+        let area = (er - sr + 1).checked_mul(ec - sc + 1)?;
+        if area > budget {
+            return None;
+        }
+        let ranges = &self
+            .range_manager
+            .get_sheet_manager_assert(sheet_id)?
+            .block_range_to_id;
+        let mut deps = Vec::new();
+        for row in sr..=er {
+            for col in sc..=ec {
+                let Ok(cell) = self.fetch_block_cell_id(sheet_id, &start.block_id, row, col) else {
+                    continue;
+                };
+                if let Some(id) = ranges.get(&BlockRange::Single(cell)) {
+                    deps.push(Vertex::Range(*sheet_id, *id));
+                }
+            }
+        }
+        Some(deps)
+    }
+
     /// The single-cell references inside the rectangle `start:end`, found by
     /// looking up each of its cells. `None` when the rectangle has more cells
     /// than `budget` (the sheet's count of references, which the caller then

@@ -31,6 +31,14 @@ fn test_convert_block() {
     test_script("tests/block/convert_block.script");
 }
 
+// Formulas inside a block and an A1 range over it: entering them is linear
+// (block ranges are looked up, not scanned), and the dependencies still carry
+// a change through both layers.
+#[test]
+fn test_formulas_over_block() {
+    test_script("tests/block/formulas_over_block.script");
+}
+
 #[test]
 fn test_bind_block_schema() {
     let mut workbook = load_script("tests/block/create_block.script");

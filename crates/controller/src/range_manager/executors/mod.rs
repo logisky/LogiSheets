@@ -442,7 +442,32 @@ impl RangeExecutor {
         })
     }
 
-    pub fn block_range_update<F>(mut self, sheet_id: &SheetId, func: &mut F) -> Result<Self, Error>
+    pub fn block_range_update<F>(self, sheet_id: &SheetId, func: &mut F) -> Result<Self, Error>
+    where
+        F: FnMut(&BlockRange, &RangeId) -> Result<RangeUpdateType, Error>,
+    {
+        self.update_block_ranges(sheet_id, func, false)
+    }
+
+    /// [`Self::block_range_update`] over the multi-cell block ranges only, for
+    /// a `func` that leaves every single-cell range alone.
+    pub fn multi_block_range_update<F>(
+        self,
+        sheet_id: &SheetId,
+        func: &mut F,
+    ) -> Result<Self, Error>
+    where
+        F: FnMut(&BlockRange, &RangeId) -> Result<RangeUpdateType, Error>,
+    {
+        self.update_block_ranges(sheet_id, func, true)
+    }
+
+    fn update_block_ranges<F>(
+        mut self,
+        sheet_id: &SheetId,
+        func: &mut F,
+        only_multi: bool,
+    ) -> Result<Self, Error>
     where
         F: FnMut(&BlockRange, &RangeId) -> Result<RangeUpdateType, Error>,
     {
@@ -451,7 +476,12 @@ impl RangeExecutor {
         let mut to_update = HashSet::new();
         let mut to_remove = HashSet::new();
         let manager = self.manager.get_sheet_range_manager(sheet_id);
-        for (range, range_id) in manager.block_range_to_id.iter() {
+        let ranges: Box<dyn Iterator<Item = (&BlockRange, &RangeId)>> = if only_multi {
+            Box::new(manager.multi_block_ranges.iter().map(|(id, r)| (r, id)))
+        } else {
+            Box::new(manager.block_range_to_id.iter())
+        };
+        for (range, range_id) in ranges {
             match func(range, range_id)? {
                 RangeUpdateType::Dirty => {
                     dirty_ranges.insert((*sheet_id, *range_id));
@@ -469,19 +499,14 @@ impl RangeExecutor {
         }
         to_update.into_iter().for_each(|new_range| {
             if let Range::Block(range) = new_range.range {
-                manager
-                    .id_to_block_range
-                    .insert(new_range.id, range.clone());
-                manager.block_range_to_id.insert(range, new_range.id);
+                manager.set_block_range(new_range.id, range);
             }
         });
         to_remove.into_iter().for_each(|range_id| {
             if manager.remove_normal_range(&range_id).is_some() {
                 removed_ranges.insert((*sheet_id, range_id));
             } else {
-                if let Some(data) = manager.id_to_block_range.get(&range_id) {
-                    manager.block_range_to_id.remove(data);
-                    manager.id_to_block_range.remove(&range_id);
+                if manager.remove_block_range(&range_id).is_some() {
                     removed_ranges.insert((*sheet_id, range_id));
                 }
             }

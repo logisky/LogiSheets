@@ -92,7 +92,7 @@ where
             }
         })
     };
-    let mut result = exec_ctx.block_range_update(&sheet, &mut block_range_func)?;
+    let mut result = exec_ctx.multi_block_range_update(&sheet, &mut block_range_func)?;
     let this_cell_id = ctx.fetch_cell_id(&sheet, row, col)?;
     let range_id = result
         .manager
