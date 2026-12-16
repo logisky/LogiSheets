@@ -2,46 +2,55 @@ use super::{CalcValue, CalcVertex, Value};
 use crate::calc_engine::{calculator::funcs::utils::get_nums_from_value, connector::Connector};
 use logisheets_parser::ast;
 
+/// RANK and RANK.EQ: one plus the count of numbers that come before `n` in
+/// the chosen order. Numbers compare exactly, as in Excel: two values that
+/// differ in their last digits are two ranks, not a tie. (A tolerance here
+/// once tied values 1e-6 apart, which reshuffled rankings of small numbers
+/// such as daily returns.)
 pub fn calc_rank<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
     let handler = |n: f64, array: &mut [f64], descending: bool| {
-        if descending {
-            array.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        let (before, equal) = before_and_equal(n, array, descending);
+        if equal == 0 {
+            None
         } else {
-            array.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        }
-        let pos = array.iter().position(|x| (*x - n).abs() < 10e-7);
-        match pos {
-            Some(f) => Some(1. + f as f64),
-            None => None,
+            Some(1. + before as f64)
         }
     };
     calc(args, fetcher, handler)
 }
 
+/// RANK.AVG: the mean of the ranks the ties of `n` occupy.
 pub fn calc_rank_avg<C>(args: Vec<CalcVertex>, fetcher: &mut C) -> CalcVertex
 where
     C: Connector,
 {
     let handler = |n: f64, array: &mut [f64], descending: bool| {
-        if descending {
-            array.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        let (before, equal) = before_and_equal(n, array, descending);
+        if equal == 0 {
+            None
         } else {
-            array.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            Some(before as f64 + (equal as f64 + 1.) / 2.)
         }
-        let mut sum = 0_f64;
-        let mut cnt = 0_f64;
-        array.into_iter().enumerate().for_each(|(idx, curr)| {
-            if (*curr - n).abs() < 10e-7 {
-                cnt += 1.;
-                sum += idx as f64 + 1.;
-            }
-        });
-        if cnt == 0. { None } else { Some(sum / cnt) }
     };
     calc(args, fetcher, handler)
+}
+
+/// How many numbers come before `n` (greater, if descending) and how many
+/// equal it. One pass, no sort.
+fn before_and_equal(n: f64, array: &[f64], descending: bool) -> (usize, usize) {
+    let mut before = 0;
+    let mut equal = 0;
+    for &x in array {
+        if x == n {
+            equal += 1;
+        } else if (descending && x > n) || (!descending && x < n) {
+            before += 1;
+        }
+    }
+    (before, equal)
 }
 
 fn calc<C, F>(args: Vec<CalcVertex>, fetcher: &mut C, func: F) -> CalcVertex
@@ -74,9 +83,9 @@ where
         }
         None => true,
     };
-    if let Some(r) = func(num, &mut collection, descending) {
-        CalcVertex::from_number(r)
-    } else {
-        CalcVertex::from_error(ast::Error::Value)
+    // A number that is not in the list has no rank: #N/A, as in Excel.
+    match func(num, &mut collection, descending) {
+        Some(r) => CalcVertex::from_number(r),
+        None => CalcVertex::from_error(ast::Error::Na),
     }
 }
