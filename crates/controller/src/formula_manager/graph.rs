@@ -22,13 +22,29 @@ where
         }
     }
 
+    /// Idempotent. Re-adding an edge is common (every formula over one range
+    /// re-adds that range's member edges) and stays a lookup: an insert into
+    /// these persistent maps copies nodes even when nothing changes.
     pub fn add_dep(&mut self, v: V, dep: V) {
-        let deps = self.deps.get(&v).map_or(HashSet::new(), |d| d.clone());
-        let new_deps = deps.update(dep.clone());
-        let rdeps = self.rdeps.get(&dep).map_or(HashSet::new(), |r| r.clone());
-        let new_rdeps = rdeps.update(v.clone());
-        self.deps.insert(v.clone(), new_deps);
-        self.rdeps.insert(dep.clone(), new_rdeps);
+        if self.deps.get(&v).is_some_and(|d| d.contains(&dep)) {
+            return;
+        }
+        match self.deps.get_mut(&v) {
+            Some(deps) => {
+                deps.insert(dep.clone());
+            }
+            None => {
+                self.deps.insert(v.clone(), HashSet::unit(dep.clone()));
+            }
+        }
+        match self.rdeps.get_mut(&dep) {
+            Some(rdeps) => {
+                rdeps.insert(v);
+            }
+            None => {
+                self.rdeps.insert(dep, HashSet::unit(v));
+            }
+        }
     }
 
     pub fn remove_dep(&mut self, v: &V, dep: &V) {
@@ -84,6 +100,30 @@ where
 mod tests {
 
     use super::Graph;
+
+    // Undo keeps earlier versions of the graph as clones that share nodes
+    // with the live one. Adding an edge (to a vertex that has deps, and to
+    // one that has none) must not reach into a clone.
+    #[test]
+    fn add_dep_leaves_an_earlier_clone_alone() {
+        let mut graph = Graph::<u32>::new();
+        for d in 0..200 {
+            graph.add_dep(1, d + 10);
+        }
+        let before = graph.clone();
+        graph.add_dep(1, 5);
+        graph.add_dep(3, 10);
+        graph.add_dep(1, 10); // already there: no change at all
+        assert!(graph.get_deps(&1).unwrap().contains(&5));
+        assert!(graph.get_rdeps(&10).unwrap().contains(&3));
+        assert_eq!(graph.get_deps(&1).unwrap().len(), 201);
+
+        assert_eq!(before.get_deps(&1).unwrap().len(), 200);
+        assert!(!before.get_deps(&1).unwrap().contains(&5));
+        assert!(before.get_deps(&3).is_none());
+        assert_eq!(before.get_rdeps(&10).unwrap().len(), 1);
+        assert!(before.get_rdeps(&5).is_none());
+    }
 
     #[test]
     fn remove_dep() {

@@ -3989,6 +3989,51 @@ mod history_tests {
         assert_eq!(a(&wb, 0), num(6.0));
     }
 
+    // Range formulas register their edges through Graph::add_dep, which edits
+    // the live graph in place. Undo and redo must still land on graphs that
+    // recompute correctly: each version's edges, no more, no fewer.
+    #[test]
+    fn range_formula_edges_survive_undo_and_redo() {
+        let mut wb = Workbook::default();
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![input(0, 0, "1"), input(1, 0, "2"), input(2, 0, "3")],
+        );
+        // Two formulas over the same range: the second re-adds its edges.
+        write(&mut wb, true, "user", vec![input(4, 0, "=SUM(A1:A3)")]);
+        write(&mut wb, true, "user", vec![input(5, 0, "=SUM(A1:A3)*10")]);
+        assert_eq!(a(&wb, 5), num(60.0));
+
+        // Back to before the second formula; the first still follows A2.
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 5), format!("{:?}", crate::Value::Empty));
+        write(&mut wb, true, "user", vec![input(1, 0, "20")]);
+        assert_eq!(a(&wb, 4), num(24.0));
+
+        // Undo the edit and the first formula; redo both; it still follows
+        // every cell of the range.
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 4), num(6.0));
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 4), format!("{:?}", crate::Value::Empty));
+        assert!(wb.redo());
+        assert_eq!(a(&wb, 4), num(6.0));
+        write(&mut wb, true, "user", vec![input(0, 0, "100")]);
+        assert_eq!(a(&wb, 4), num(105.0));
+
+        // Then a second formula over the same range re-adds those edges.
+        write(&mut wb, true, "user", vec![input(5, 0, "=SUM(A1:A3)*10")]);
+        assert_eq!(a(&wb, 5), num(1050.0));
+        write(&mut wb, true, "user", vec![input(2, 0, "0")]);
+        assert_eq!(a(&wb, 4), num(102.0));
+        assert_eq!(a(&wb, 5), num(1020.0));
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 4), num(105.0));
+        assert_eq!(a(&wb, 5), num(1050.0));
+    }
+
     #[test]
     fn undo_and_redo_move_the_cursor_and_a_new_write_drops_the_rest() {
         let mut wb = Workbook::default();

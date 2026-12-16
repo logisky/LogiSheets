@@ -594,20 +594,42 @@ impl<'a> FormulaExecCtx for FormulaConnector<'a> {
             // reference is a `#VALUE!` at calc time and has no block deps.
         }
 
+        // Both shortcuts below give the same answer as the sheet-wide scan at
+        // the bottom, which costs one position lookup per single-cell
+        // reference on the sheet. Run once per reference a new formula
+        // makes, that scan made entering n formulas O(n²): 13k formulas took
+        // half a minute.
         match range {
-            Range::Normal(ref normal_range) => sheet_mgr
-                .normal_range_to_id
-                .iter()
-                .filter_map(|(r, id)| match r {
-                    NormalRange::Single(cell) => {
-                        match cell_in_normal_range(self, sheet_id, cell, normal_range) {
-                            Ok(true) => Some(Vertex::Range(*sheet_id, *id)),
-                            _ => None,
-                        }
+            // A single cell has no member cells but itself, and the formula
+            // already depends on that vertex.
+            Range::Normal(NormalRange::Single(_)) => Vec::new(),
+            Range::Normal(ref normal_range) => {
+                // A rectangle smaller than the sheet's set of single-cell
+                // references: look its own cells up instead.
+                if let NormalRange::AddrRange(start, end) = normal_range {
+                    if let Some(deps) = self.single_cells_in_rect(
+                        sheet_id,
+                        start,
+                        end,
+                        sheet_mgr.normal_range_to_id.len(),
+                    ) {
+                        return deps;
                     }
-                    _ => None,
-                })
-                .collect(),
+                }
+                sheet_mgr
+                    .normal_range_to_id
+                    .iter()
+                    .filter_map(|(r, id)| match r {
+                        NormalRange::Single(cell) => {
+                            match cell_in_normal_range(self, sheet_id, cell, normal_range) {
+                                Ok(true) => Some(Vertex::Range(*sheet_id, *id)),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            }
             Range::Block(ref block_range) => {
                 let mut deps: Vec<Vertex> = sheet_mgr
                     .block_range_to_id
@@ -630,6 +652,52 @@ impl<'a> FormulaExecCtx for FormulaConnector<'a> {
             }
             Range::Ephemeral(_) => Vec::new(),
         }
+    }
+}
+
+impl<'a> FormulaConnector<'a> {
+    /// The single-cell references inside the rectangle `start:end`, found by
+    /// looking up each of its cells. `None` when the rectangle has more cells
+    /// than `budget` (the sheet's count of references, which the caller then
+    /// scans instead) or its corners cannot be placed.
+    fn single_cells_in_rect(
+        &self,
+        sheet_id: &SheetId,
+        start: &NormalCellId,
+        end: &NormalCellId,
+        budget: usize,
+    ) -> Option<Vec<Vertex>> {
+        let (sr, sc) = self
+            .idx_navigator
+            .fetch_normal_cell_idx(sheet_id, start)
+            .ok()?;
+        let (er, ec) = self
+            .idx_navigator
+            .fetch_normal_cell_idx(sheet_id, end)
+            .ok()?;
+        if er < sr || ec < sc {
+            return Some(Vec::new());
+        }
+        let area = (er - sr + 1).checked_mul(ec - sc + 1)?;
+        if area > budget {
+            return None;
+        }
+        let ranges = &self
+            .range_manager
+            .get_sheet_manager_assert(sheet_id)?
+            .normal_range_to_id;
+        let mut deps = Vec::new();
+        for row in sr..=er {
+            for col in sc..=ec {
+                let Ok(cell) = self.idx_navigator.fetch_norm_cell_id(sheet_id, row, col) else {
+                    continue;
+                };
+                if let Some(id) = ranges.get(&NormalRange::Single(cell)) {
+                    deps.push(Vertex::Range(*sheet_id, *id));
+                }
+            }
+        }
+        Some(deps)
     }
 }
 
