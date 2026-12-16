@@ -2289,6 +2289,33 @@
             "insideGroup": "这一步属于一次已提交的审阅，整次审阅是一步：只能从它之前或之后接着改。",
             "viewTip": "查看这一步之后的工作簿（只读）",
             "colon": "："
+        },
+        "follow": {
+            "menu": "跟随 AI 会话…",
+            "dialog": {
+                "title": "跟随 AI 会话",
+                "body": "看着 AI 干活：它的每一处修改都会在这里实时重放，每次工具调用是一个历史步骤。跟随期间工作簿只读。",
+                "empty": "还没有会话。用 --follow 启动 LogiSheets MCP 服务器，它的会话就会出现在这里。",
+                "started": "开始于 {{time}}",
+                "active": "最近修改 {{time}}",
+                "noChanges": "尚无修改",
+                "follow": "跟随",
+                "refresh": "刷新",
+                "replaceNote": "跟随会替换当前打开的工作簿。",
+                "loadError": "无法列出会话：{{reason}}"
+            },
+            "bar": {
+                "following": "正在跟随 {{who}}",
+                "lastStep": "上一步：{{tool}} — {{intent}}",
+                "waiting": "有新进展待显示：{{count}} 步",
+                "ended": "{{who}} 已完成",
+                "stopped": "已停止跟随",
+                "stop": "停止跟随"
+            },
+            "toast": {
+                "stoppedForOpen": "已停止跟随：你打开了另一个工作簿。",
+                "readOnly": "跟随 AI 会话期间工作簿只读。停止跟随后即可编辑。"
+            }
         }
     }
 }

@@ -25,3 +25,6 @@ declare const __SHOW_UNLISTED_CRAFTS__: boolean
 // It is the DEFAULT only: a language the user picked explicitly outranks it.
 // See src/core/i18n/i18n.tsx.
 declare const __APP_LOCALE__: string
+
+/** logisheets-web's version: the engine this build runs. */
+declare const __ENGINE_VERSION__: string

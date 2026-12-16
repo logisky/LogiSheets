@@ -2289,6 +2289,33 @@
             "insideGroup": "This step is inside a committed review, which is one step: edit from before or after the whole review.",
             "viewTip": "Show the workbook as it was right after this step (read-only)",
             "colon": ":"
+        },
+        "follow": {
+            "menu": "Follow an AI session…",
+            "dialog": {
+                "title": "Follow an AI session",
+                "body": "Watch an agent work: its edits replay here as it makes them, one history step per tool call. The workbook stays read-only while you follow.",
+                "empty": "No sessions yet. Start the LogiSheets MCP server with --follow and its sessions appear here.",
+                "started": "Started {{time}}",
+                "active": "last change {{time}}",
+                "noChanges": "no changes yet",
+                "follow": "Follow",
+                "refresh": "Refresh",
+                "replaceNote": "Following replaces the open workbook.",
+                "loadError": "Could not list the sessions: {{reason}}"
+            },
+            "bar": {
+                "following": "Following {{who}}",
+                "lastStep": "Last step: {{tool}} — {{intent}}",
+                "waiting": "New steps waiting: {{count}}",
+                "ended": "{{who}} has finished",
+                "stopped": "Stopped following",
+                "stop": "Stop following"
+            },
+            "toast": {
+                "stoppedForOpen": "Stopped following: you opened another workbook.",
+                "readOnly": "This workbook is read-only while you follow the agent's session. Stop following to edit it."
+            }
         }
     }
 }

@@ -68,6 +68,10 @@ pub enum Message {
     GetRowHeight(GetRowHeightParams),
     GetColWidth(GetColWidthParams),
     HandleTransaction(HandleTransactionParams),
+    HandleTransactionWithKey(HandleTransactionWithKeyParams),
+    SetWriteLock(SetWriteLockParams),
+    UndoWithKey(WriteLockKeyParams),
+    RedoWithKey(WriteLockKeyParams),
     ToggleStatus(ToggleStatusParams),
     BatchGetCellInfoById(BatchGetCellInfoByIdParams),
     BatchGetCellCoordinateWithSheetById(BatchGetCellCoordinateWithSheetByIdParams),
@@ -605,6 +609,40 @@ pub struct SetStepFeedbackParams {
 pub struct GetHistoryChangesParams {
     pub from: u32,
     pub to: u32,
+}
+
+/// Lock the workbook against writes with `key`, or lift the lock (`key`
+/// absent). While it is locked every write is refused — transactions, undo
+/// and redo, the temp branch, resuming from an earlier version — except the
+/// ones sent with the key (`handleTransactionWithKey`, `undoWithKey`,
+/// `redoWithKey`). Reading, browsing the history and evaluating formulas stay
+/// open. For a host that follows a session running elsewhere: its own UI
+/// cannot edit, and its replay of that session can. Not saved with the file.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_set_write_lock_params.ts", rename_all = "camelCase")]
+pub struct SetWriteLockParams {
+    pub key: Option<String>,
+}
+
+/// `handleTransaction` past the write lock (see `setWriteLock`). A key that
+/// does not open the lock is an `ErrorMessage`; any other refusal (an earlier
+/// version on show) arrives in the `ActionEffect` as usual. On an unlocked
+/// workbook any key works.
+#[derive(Debug, Clone, TS)]
+#[ts(
+    file_name = "rpc_handle_transaction_with_key_params.ts",
+    rename_all = "camelCase"
+)]
+pub struct HandleTransactionWithKeyParams {
+    pub key: String,
+    pub transaction: Transaction,
+}
+
+/// `undo` / `redo` past the write lock (see `setWriteLock`).
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_write_lock_key_params.ts", rename_all = "camelCase")]
+pub struct WriteLockKeyParams {
+    pub key: String,
 }
 
 /// Show the workbook as it was right after step `step` (an id from
@@ -1360,6 +1398,12 @@ pub struct WorkbookMethods {
     pub undo: fn(book_id: Option<usize>) -> Result<bool, ErrorMessage>,
     pub redo: fn(book_id: Option<usize>) -> Result<bool, ErrorMessage>,
     pub clean_history: fn(book_id: Option<usize>) -> Result<(), ErrorMessage>,
+    pub set_write_lock:
+        fn(params: SetWriteLockParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
+    pub undo_with_key:
+        fn(params: WriteLockKeyParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
+    pub redo_with_key:
+        fn(params: WriteLockKeyParams, book_id: Option<usize>) -> Result<bool, ErrorMessage>,
     /// A no-op; see [`ToggleStatusParams`].
     pub toggle_status:
         fn(params: ToggleStatusParams, book_id: Option<usize>) -> Result<(), ErrorMessage>,
@@ -1437,6 +1481,10 @@ pub struct WorkbookMethods {
 
     pub handle_transaction: fn(
         params: HandleTransactionParams,
+        book_id: Option<usize>,
+    ) -> Result<ActionEffect, ErrorMessage>,
+    pub handle_transaction_with_key: fn(
+        params: HandleTransactionWithKeyParams,
         book_id: Option<usize>,
     ) -> Result<ActionEffect, ErrorMessage>,
 }

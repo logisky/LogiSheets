@@ -28,6 +28,9 @@ pub enum Error {
     /// A version was asked for by a step id the history does not hold.
     #[error("no step {0} in the history")]
     UnknownHistoryStep(u32),
+    /// A write while the workbook is write-locked (`set_write_lock`).
+    #[error("{}", crate::controller::WRITE_LOCK_REFUSAL)]
+    WriteLocked,
     /// A write would have given two records of one block the same row key.
     /// `(block, key, field)` is the addressing scheme, so a repeat makes one
     /// record unreachable and every aggregate over the block wrong — and does
@@ -97,6 +100,7 @@ impl Error {
             Error::DuplicateBlockKey { .. } => 7,
             Error::BlockSchemaAxisMissing { .. } => 8,
             Error::UnknownHistoryStep(_) => 9,
+            Error::WriteLocked => 10,
             Error::PayloadFailed { source, .. } => source.code(),
             Error::While { source, .. } => source.code(),
         }

@@ -494,6 +494,34 @@ export class WorkbookClient implements Client {
         return this._call(MethodName.Undo) as Resp<boolean>
     }
 
+    /**
+     * handleTransaction past the write lock (see {@link setWriteLock}). Not
+     * shown to payload observers: a replayed step is someone else's write,
+     * already made, not this host's.
+     */
+    handleTransactionWithKey(params: {
+        key: string
+        transaction: any
+    }): Resp<ActionEffect> {
+        return this._call(
+            MethodName.HandleTransactionWithKey,
+            params
+        ) as Resp<ActionEffect>
+    }
+
+    /** Lock the workbook against writes with `key`, or lift the lock. */
+    setWriteLock(params: {key?: string}): Resp<void> {
+        return this._call(MethodName.SetWriteLock, params) as Resp<void>
+    }
+
+    undoWithKey(params: {key: string}): Resp<boolean> {
+        return this._call(MethodName.UndoWithKey, params) as Resp<boolean>
+    }
+
+    redoWithKey(params: {key: string}): Resp<boolean> {
+        return this._call(MethodName.RedoWithKey, params) as Resp<boolean>
+    }
+
     redo(): Resp<boolean> {
         return this._call(MethodName.Redo) as Resp<boolean>
     }

@@ -2,6 +2,7 @@
 mod commands;
 mod crafts;
 mod db;
+mod follow;
 mod net;
 mod storage;
 
@@ -200,6 +201,8 @@ pub fn run() {
             crafts::craft_pkg_install,
             crafts::craft_pkg_remove,
             crafts::craft_pkg_read,
+            follow::follow_list,
+            follow::follow_read,
             db::db_conn_list,
             db::db_conn_save,
             db::db_conn_delete,
@@ -224,6 +227,8 @@ pub fn run() {
         crafts::craft_pkg_install,
         crafts::craft_pkg_remove,
         crafts::craft_pkg_read,
+        follow::follow_list,
+        follow::follow_read,
         db::db_conn_list,
         db::db_conn_save,
         db::db_conn_delete,

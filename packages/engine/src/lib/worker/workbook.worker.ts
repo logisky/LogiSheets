@@ -2,7 +2,7 @@
  * Workbook worker service - handles all workbook-related operations in a Web Worker.
  */
 
-import {initWasm, Workbook, Worksheet} from 'logisheets-web'
+import {initWasm, isErrorMessage, Workbook, Worksheet} from 'logisheets-web'
 
 import type {
     BlockInfo,
@@ -592,7 +592,37 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         transaction: any
         temp: boolean
     }): Result<ActionEffect> {
-        const result = this.workbook.execTransaction(params.transaction)
+        return this._postEffect(
+            this.workbook.execTransaction(params.transaction)
+        )
+    }
+
+    /** handleTransaction past the write lock; see `setWriteLock`. */
+    public handleTransactionWithKey(params: {
+        key: string
+        transaction: any
+    }): Result<ActionEffect> {
+        const result = this.workbook.execTransactionWithKey(
+            params.key,
+            params.transaction
+        )
+        if (isErrorMessage(result)) return result
+        return this._postEffect(result)
+    }
+
+    public setWriteLock(params: {key?: string}): Result<void> {
+        return this.workbook.setWriteLock(params.key)
+    }
+
+    public undoWithKey(params: {key: string}): Result<boolean> {
+        return this.workbook.undoWithKey(params.key)
+    }
+
+    public redoWithKey(params: {key: string}): Result<boolean> {
+        return this.workbook.redoWithKey(params.key)
+    }
+
+    private _postEffect(result: ActionEffect): ActionEffect {
         result.valueChanged.forEach((cellId: any) => {
             this._ctx.postMessage({
                 id: WorkerUpdate.CellValueChanged,
@@ -880,6 +910,18 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.HandleTransactionWithoutEvents:
                     result = this.handleTransactionWithoutEvents(args)
+                    break
+                case MethodName.HandleTransactionWithKey:
+                    result = this.handleTransactionWithKey(args)
+                    break
+                case MethodName.SetWriteLock:
+                    result = this.setWriteLock(args)
+                    break
+                case MethodName.UndoWithKey:
+                    result = this.undoWithKey(args)
+                    break
+                case MethodName.RedoWithKey:
+                    result = this.redoWithKey(args)
                     break
                 case MethodName.GetAllSheetInfo:
                     result = this.getAllSheetInfo()

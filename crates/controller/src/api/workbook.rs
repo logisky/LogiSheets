@@ -935,6 +935,33 @@ impl Workbook {
         self.controller.save_version(step, format)
     }
 
+    /// Lock the workbook against writes, or lift the lock (`None`). See
+    /// `Controller::set_write_lock`.
+    pub fn set_write_lock(&mut self, key: Option<String>) {
+        self.controller.set_write_lock(key)
+    }
+
+    /// Whether a write made now would be refused for the write lock.
+    pub fn write_locked(&self) -> bool {
+        self.controller.write_locked()
+    }
+
+    /// Run `f` past the write lock when `key` opens it; `Err` when it does
+    /// not. See `Controller::with_write_lock_key`.
+    pub fn with_write_lock_key<R>(
+        &mut self,
+        key: &str,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> std::result::Result<R, String> {
+        // The check runs on the controller; the work runs on `self`, so the
+        // wrapper's own bookkeeping (shadows, positioners) happens too.
+        self.controller.with_write_lock_key(key, |_| ())?;
+        let was = self.controller.open_write_lock();
+        let out = f(self);
+        self.controller.restore_write_lock(was);
+        Ok(out)
+    }
+
     /// Like `handle_action(EditAction::Undo)` but without the
     /// conditional-formatting re-sync that path does. Returns whether
     /// anything changed.
@@ -3906,6 +3933,60 @@ mod history_tests {
         write(&mut wb, true, "user", vec![input(0, 0, "5")]);
         let last = wb.get_history().entries[2].step.clone();
         assert_eq!((last.cell_count, last.recalculated_count), (1, 1));
+    }
+
+    fn try_write(wb: &mut Workbook, payloads: Vec<EditPayload>) -> bool {
+        let effect = wb.handle_action_with(
+            PayloadsAction {
+                payloads,
+                undoable: true,
+                init: false,
+            },
+            meta("user", "edit"),
+        );
+        matches!(effect.status, StatusCode::Ok(_))
+    }
+
+    #[test]
+    fn a_write_locked_workbook_takes_only_writes_with_its_key() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        wb.set_write_lock(Some("k".into()));
+
+        // Every way in is closed: a step, undo, redo, the temp branch.
+        assert!(!try_write(&mut wb, vec![input(0, 0, "2")]));
+        assert!(!wb.undo());
+        temp(&mut wb, "ai", vec![input(1, 0, "x")]);
+        assert!(!wb.is_in_temp_mode());
+        assert!(wb.resume_from(0).is_err());
+        assert_eq!(a(&wb, 0), num(1.0));
+
+        // The key opens it, for that call only.
+        assert!(
+            wb.with_write_lock_key("k", |wb| try_write(wb, vec![input(0, 0, "3")]))
+                .unwrap()
+        );
+        assert_eq!(a(&wb, 0), num(3.0));
+        assert!(wb.with_write_lock_key("k", |wb| wb.undo()).unwrap());
+        assert_eq!(a(&wb, 0), num(1.0));
+        assert!(wb.with_write_lock_key("k", |wb| wb.redo()).unwrap());
+        assert!(!try_write(&mut wb, vec![input(0, 0, "4")]));
+        // Another key does not.
+        assert!(wb.with_write_lock_key("other", |_| ()).is_err());
+
+        // Browsing is open, and a keyed write still waits for the latest
+        // version — the follower queues instead.
+        let first = wb.get_history().entries[0].step.id;
+        assert!(wb.view_version(Some(first)).unwrap());
+        assert!(
+            !wb.with_write_lock_key("k", |wb| try_write(wb, vec![input(0, 0, "5")]))
+                .unwrap()
+        );
+        assert!(wb.view_version(None).unwrap());
+
+        wb.set_write_lock(None);
+        assert!(try_write(&mut wb, vec![input(0, 0, "6")]));
+        assert_eq!(a(&wb, 0), num(6.0));
     }
 
     #[test]
