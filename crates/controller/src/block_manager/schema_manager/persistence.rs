@@ -160,6 +160,11 @@ pub fn schemas_to_xml(
             }),
         }
     }
+    // `schemas` is a hash map: walk order follows its history, so the same
+    // workbook could save to different bytes. Block id order fixes it.
+    rows.sort_by_key(|x| x.block_id);
+    cols.sort_by_key(|x| x.block_id);
+    randoms.sort_by_key(|x| x.block_id);
     (rows, cols, randoms)
 }
 

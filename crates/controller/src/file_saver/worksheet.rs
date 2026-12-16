@@ -194,6 +194,12 @@ pub fn save_sheets<S: SaverTrait>(
             }
         })
         .collect::<Vec<_>>();
+    // `blocks` is a hash map, whose order depends on the map's history, not
+    // its contents. Two engines holding the same workbook must write the same
+    // file — a follower replaying an agent's edits is checked byte for byte —
+    // and table ids are handed out in this order, so it is fixed here.
+    let mut block_ranges = block_ranges;
+    block_ranges.sort_by_key(|r| r.block_id);
     Ok((pos, ct_sheet, worksheet, block_ranges))
 }
 
