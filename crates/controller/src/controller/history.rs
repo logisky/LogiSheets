@@ -86,6 +86,11 @@ impl Step {
     /// moved to the later one's, cells judged again.
     pub fn absorb(&mut self, later: Step) {
         self.payloads.extend(later.payloads);
+        self.cells.judge_again(
+            &self.status_before,
+            &later.status_after,
+            &later.updated_cells,
+        );
         self.updated_cells.extend(later.updated_cells);
         self.style_updated.extend(later.style_updated);
         self.lines.extend(later.lines);
@@ -97,15 +102,15 @@ impl Step {
         if later.meta.at.is_some() {
             self.meta.at = later.meta.at;
         }
-        self.rejudge();
     }
 
     /// The state moved on without a step of its own (an amend, an async
     /// result, derived bookkeeping): carry it, and the cells it changed.
     pub fn touch(&mut self, status: Status, cells: impl IntoIterator<Item = (SheetId, CellId)>) {
+        let cells: HashSet<(SheetId, CellId)> = cells.into_iter().collect();
+        self.cells.judge_again(&self.status_before, &status, &cells);
         self.updated_cells.extend(cells);
         self.status_after = status;
-        self.rejudge();
     }
 
     pub fn rejudge(&mut self) {

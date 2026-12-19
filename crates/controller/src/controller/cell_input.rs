@@ -20,6 +20,9 @@ pub struct StepCells {
     /// dependents). A cell the step merely touched — a block row operation
     /// marks every cell of the block — is neither.
     pub recalculated: usize,
+    /// The cells `recalculated` counts, so a later judgement of one of them
+    /// can take it back.
+    recalculated_cells: HashSet<(SheetId, CellId)>,
 }
 
 /// What a block held when a step removed it, so the review can say what went
@@ -66,16 +69,39 @@ impl BlockHeld {
 impl StepCells {
     pub fn judge(before: &Status, after: &Status, cells: &HashSet<(SheetId, CellId)>) -> StepCells {
         let mut out = StepCells::default();
+        out.judge_again(before, after, cells);
+        out
+    }
+
+    /// Judge `cells` again, for a step that now runs from `before` to `after`;
+    /// every other cell keeps its verdict.
+    ///
+    /// What a step that grows (`Step::absorb`, `Step::touch`) needs: a cell
+    /// the growth did not touch has the same input and value at the new end
+    /// as at the old one, so its verdict stands. Judging only the new cells
+    /// matters — a judgement writes formulas out as text, and a run of
+    /// non-undoable writes is ONE step that keeps growing, so judging every
+    /// cell each time made the n-th write of a run cost all n-1 before it.
+    pub fn judge_again<'a>(
+        &mut self,
+        before: &Status,
+        after: &Status,
+        cells: impl IntoIterator<Item = &'a (SheetId, CellId)>,
+    ) {
         for key @ (sheet_id, cell_id) in cells {
+            self.written.remove(key);
+            if self.recalculated_cells.remove(key) {
+                self.recalculated -= 1;
+            }
             if input_changed(before, after, *sheet_id, cell_id) {
-                out.written.insert(*key);
+                self.written.insert(*key);
             } else if read_display_value(before, *sheet_id, cell_id)
                 != read_display_value(after, *sheet_id, cell_id)
             {
-                out.recalculated += 1;
+                self.recalculated_cells.insert(*key);
+                self.recalculated += 1;
             }
         }
-        out
     }
 }
 

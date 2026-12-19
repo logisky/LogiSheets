@@ -4511,6 +4511,42 @@ mod history_tests {
         wb.handle_action(EditAction::Redo);
         assert_eq!(a(&wb, 0), num(1.0));
     }
+
+    /// A run of non-undoable writes is one step that grows; each write judges
+    /// only its own cells. The verdict must be the one judging the whole run
+    /// at once gives — including cells a later write puts back.
+    #[test]
+    fn a_growing_step_judges_only_new_cells_and_agrees_with_judging_it_whole() {
+        use crate::controller::cell_input::StepCells;
+        let mut wb = Workbook::default();
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![input(0, 0, "1"), input(0, 1, "=A1*2")],
+        );
+        let run: Vec<Vec<EditPayload>> = vec![
+            vec![input(0, 0, "5")],                   // A1 written, B1 recalculated
+            vec![input(0, 2, "7")],                   // C1 written
+            vec![input(0, 3, "=B1+1")],               // D1 written
+            vec![input(0, 0, "1")],                   // A1 back: neither A1 nor B1
+            vec![input(0, 2, "8"), input(0, 4, "x")], // C1 again, E1 new
+        ];
+        for ps in run {
+            write(&mut wb, false, "craft", ps);
+            let h = &wb.controller.history;
+            let s = h.steps.last().unwrap();
+            let whole = StepCells::judge(&s.status_before, &s.status_after, &s.updated_cells);
+            assert_eq!(s.cells.written, whole.written);
+            assert_eq!(s.cells.recalculated, whole.recalculated);
+        }
+        let h = wb.get_history();
+        assert_eq!(h.entries.len(), 2, "the run is one step");
+        let s = &h.entries[1].step;
+        // C1, D1, E1 written; A1 put back; B1 back to its value; D1 is new so
+        // written, not recalculated.
+        assert_eq!((s.cell_count, s.recalculated_count), (3, 0));
+    }
 }
 
 /// A review saved with the workbook: the cells are the state the branch
