@@ -28,6 +28,9 @@ pub trait FormulaExecCtx:
     /// block-cell write and translate it into the right virtual node dirty.
     fn lookup_range(&self, sheet_id: SheetId, range_id: RangeId) -> Option<Range>;
 
+    /// The id `range` is registered under, without registering it.
+    fn lookup_range_id(&self, sheet_id: SheetId, range: &Range) -> Option<RangeId>;
+
     /// Classify a block-cell against the schema bound to its block, so the
     /// caller can dirty the right virtual node.
     fn block_cell_role(&self, sheet_id: SheetId, cell: &BlockCellId) -> BlockCellRole;

@@ -32,7 +32,11 @@ pub struct RangeExecutor {
     pub manager: RangeManager,
     pub dirty_ranges: HashSet<(SheetId, RangeId)>,
     pub removed_ranges: HashSet<(SheetId, RangeId)>,
-    pub trigger: Option<(SheetId, RangeId)>,
+    /// The cell an input wrote, as a range. Not registered here: a cell
+    /// nothing reads needs no range id, and registering one for every cell
+    /// typed in cost a value grid ~120-220 B a cell. The formula executor
+    /// registers it only when an edge has to start from it.
+    pub trigger: Option<(SheetId, Range)>,
 }
 
 impl RangeExecutor {

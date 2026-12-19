@@ -897,7 +897,7 @@ impl<'a> Executor<'a> {
         dirty_ranges: HashSet<(SheetId, RangeId)>,
         dirty_blocks: HashSet<(SheetId, BlockId)>,
         dirty_cubes: HashSet<CubeId>,
-        trigger: Option<(SheetId, RangeId)>,
+        trigger: Option<(SheetId, Range)>,
     ) -> Result<FormulaExecutor, Error> {
         let mut ctx = FormulaConnector {
             book_name: self.book_name,

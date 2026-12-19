@@ -399,6 +399,10 @@ impl<'a> FormulaExecCtx for FormulaConnector<'a> {
         self.range_manager.get_range(&sheet_id, &range_id)
     }
 
+    fn lookup_range_id(&self, sheet_id: SheetId, range: &Range) -> Option<RangeId> {
+        self.range_manager.get_range_id_assert(&sheet_id, range)
+    }
+
     fn block_cell_role(&self, sheet_id: SheetId, cell: &BlockCellId) -> BlockCellRole {
         self.block_schema_manager.cell_role(sheet_id, cell)
     }

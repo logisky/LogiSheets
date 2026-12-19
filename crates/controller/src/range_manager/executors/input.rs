@@ -94,11 +94,7 @@ where
     };
     let mut result = exec_ctx.multi_block_range_update(&sheet, &mut block_range_func)?;
     let this_cell_id = ctx.fetch_cell_id(&sheet, row, col)?;
-    let range_id = result
-        .manager
-        .get_range_id(&sheet, &Range::from(this_cell_id));
-    result.trigger = Some((sheet, range_id));
-    // result.dirty_ranges.insert((sheet, range_id));
+    result.trigger = Some((sheet, Range::from(this_cell_id)));
     Ok(result)
 }
 
@@ -108,8 +104,6 @@ pub fn input_ephemeral(
     id: EphemeralId,
 ) -> Result<RangeExecutor, BasicError> {
     let mut result = exec_ctx;
-    let range_id = result.manager.get_range_id(&sheet, &Range::Ephemeral(id));
-    result.trigger = Some((sheet, range_id));
-    // result.dirty_ranges.insert((sheet, range_id));
+    result.trigger = Some((sheet, Range::Ephemeral(id)));
     Ok(result)
 }
