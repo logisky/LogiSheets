@@ -88,6 +88,20 @@ pub trait NameFetcherTrait {
     /// Only the statically-decidable shape is expected: an all-rows key filter
     /// and a literal field name. Anything else returns `None` and keeps the
     /// BLOCKREFS form.
+    /// Resolve a `BLOCKWINDOW` to the rectangle its records cover, for the same
+    /// coordinate-only readers. Only a literal key and a literal count name
+    /// one window; anything else returns `None` and keeps the BLOCKWINDOW form.
+    fn resolve_block_window(
+        &self,
+        _sheet_id: SheetId,
+        _block_id: BlockId,
+        _field_id: BlockFieldId,
+        _key: &str,
+        _count: &str,
+    ) -> Option<((usize, usize), (usize, usize))> {
+        None
+    }
+
     fn resolve_block_refs_range(
         &self,
         _sheet_id: SheetId,

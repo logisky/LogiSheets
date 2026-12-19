@@ -400,6 +400,43 @@ impl<'a> NameFetcherTrait for Saver<'a> {
         Some(((f0, f1), (k0, k1)))
     }
 
+    fn resolve_block_window(
+        &self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+        field_id: BlockFieldId,
+        key: &str,
+        count: &str,
+    ) -> Option<((usize, usize), (usize, usize))> {
+        if !self.resolve_block_refs {
+            return None;
+        }
+        // A literal key and a literal count name one run of records; the
+        // field's cells over them are a plain range.
+        let key = key.strip_prefix('"')?.strip_suffix('"')?;
+        let count = count.trim().parse::<f64>().ok().filter(|n| *n >= 1.)? as usize;
+        let (_, key_cell) = self.resolve_key(sheet_id, block_id, key)?;
+        let bp = self
+            .navigator
+            .get_block_place(&sheet_id, &block_id)
+            .ok()?
+            .clone();
+        let keys = self
+            .block_schema_manager
+            .get_all_key_cell_ids_by_block(sheet_id, block_id, &bp)?;
+        let end = keys.iter().position(|k| *k == key_cell)?;
+        let start = (end + 1).saturating_sub(count);
+        let at = |k: logisheets_base::BlockCellId| -> Option<(usize, usize)> {
+            let c = self
+                .block_schema_manager
+                .partially_resolve_by_field_id(sheet_id, block_id, k, field_id)?;
+            self.navigator
+                .fetch_cell_idx(&sheet_id, &CellId::BlockCell(c))
+                .ok()
+        };
+        Some((at(keys[start])?, at(keys[end])?))
+    }
+
     fn resolve_block_refs_range(
         &self,
         sheet_id: SheetId,

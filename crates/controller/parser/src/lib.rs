@@ -436,6 +436,11 @@ impl Parser {
                     return node;
                 }
             }
+            "BLOCKWINDOW" => {
+                if let Some(node) = build_blockwindow(&args, context) {
+                    return node;
+                }
+            }
             _ => {}
         }
 
@@ -603,6 +608,28 @@ where
         field_id,
         by_block: false,
         key: Box::new(key),
+    }))
+}
+
+/// BLOCKWINDOW(ref, key, field, count). Like BLOCKREF, the ref name and the
+/// field must be literals: they become ids here.
+fn build_blockwindow<T>(args: &[ast::Node], context: &T) -> Option<ast::PureNode>
+where
+    T: ContextTrait,
+{
+    if args.len() != 4 {
+        return None;
+    }
+    let ref_name = extract_string_literal(args.get(0)?)?;
+    let field = extract_string_literal(args.get(2)?)?;
+    let (sheet_id, block_id) = context.resolve_block_ref_name(&ref_name)?;
+    let field_id = context.resolve_block_field(sheet_id, block_id, &field)?;
+    Some(ast::PureNode::BlockRef(ast::BlockRefNode::Window {
+        sheet_id,
+        block_id,
+        field_id,
+        key: Box::new(args.get(1)?.clone()),
+        count: Box::new(args.get(3)?.clone()),
     }))
 }
 

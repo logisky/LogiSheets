@@ -251,3 +251,123 @@ fn trial_sheets_give_their_memory_back() {
         std::thread::sleep(std::time::Duration::from_secs(secs.parse().unwrap()));
     }
 }
+
+/// The same grids as plain cells and as blocks (key `date`, a field per
+/// symbol, header row), and a 20-day window as a range and as BLOCKWINDOW.
+#[test]
+#[ignore]
+fn blocks_against_plain_cells() {
+    use logisheets_controller::edit_action::{
+        BindFormSchema, BlockInput, CreateBlock, SchemaFieldSpec,
+    };
+    let mut wb = Workbook::default();
+    let mut i = 1;
+    let mut g =
+        |wb: &mut Workbook, name: &str, block: bool, f: &dyn Fn(usize, usize) -> String| {
+            let idx = i;
+            i += 1;
+            if std::env::var("MEM_PROBE_HOLD_BEFORE").ok().as_deref() == Some(name) {
+                println!("pid {} holding", std::process::id());
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                std::process::exit(0);
+            }
+            if !block {
+                return grid(wb, idx, name, f);
+            }
+            let put = |row, c, input: String| {
+                EditPayload::BlockInput(BlockInput {
+                    sheet_idx: idx,
+                    block_id: 1,
+                    row,
+                    col: c,
+                    input,
+                })
+            };
+            let mut ps = vec![
+                EditPayload::CreateSheet(CreateSheet {
+                    idx,
+                    new_name: name.into(),
+                }),
+                EditPayload::CreateBlock(CreateBlock {
+                    sheet_idx: idx,
+                    id: 1,
+                    master_row: 0,
+                    master_col: 0,
+                    row_cnt: D + 1,
+                    col_cnt: S + 1,
+                    owner: None,
+                    modify_policy: None,
+                    permissions: None,
+                    description: None,
+                    analyzes: None,
+                    pivot: None,
+                }),
+            ];
+            ps.push(put(0, 0, "date".into()));
+            for s in 0..S {
+                ps.push(put(0, s + 1, format!("=\"{}\"", 600000 + s)));
+            }
+            for d in 0..D {
+                ps.push(put(d + 1, 0, format!("k{d:04}")));
+                for s in 0..S {
+                    ps.push(put(d + 1, s + 1, f(d, s)));
+                }
+            }
+            let mut fields = vec![SchemaFieldSpec::new("date", format!("{name}0"))];
+            fields.extend((0..S).map(|s| {
+                SchemaFieldSpec::new(format!("{}", 600000 + s), format!("{name}{}", s + 1))
+            }));
+            ps.push(EditPayload::BindFormSchema(BindFormSchema {
+                ref_name: name.into(),
+                sheet_idx: idx,
+                block_id: 1,
+                field_from: 0,
+                key_idx: 0,
+                fields,
+                row: true,
+                header_idx: Some(0),
+                unique_together: None,
+            }));
+            let before = NOW.load(Relaxed);
+            PEAK.store(before, Relaxed);
+            let t0 = std::time::Instant::now();
+            wb.handle_action(EditAction::Payloads(PayloadsAction {
+                payloads: ps,
+                undoable: false,
+                init: false,
+            }));
+            let after = NOW.load(Relaxed);
+            let cells = (S * D) as f64;
+            println!(
+                "{:<8} retained {:>6.0} B/cell  peak {:>6.0} B/cell  total {:>5} MB  {:.1} s",
+                name,
+                (after as f64 - before as f64) / cells,
+                (PEAK.load(Relaxed) - before) as f64 / cells,
+                after >> 20,
+                t0.elapsed().as_secs_f64()
+            );
+        };
+    let num = |d: usize, s: usize| format!("{}", 10.0 + ((d * 7 + s * 13) % 97) as f64 / 7.0);
+    g(&mut wb, "num", false, &num);
+    g(&mut wb, "bnum", true, &num);
+    g(&mut wb, "ref", false, &|d, s| {
+        format!("=IFERROR({}*1,\"\")", at("num", d, s))
+    });
+    g(&mut wb, "bref", true, &|d, s| {
+        format!("=IFERROR({}*1,\"\")", at("num", d, s))
+    });
+    g(&mut wb, "win20", false, &|d, s| {
+        if d < 19 {
+            return "=\"\"".into();
+        }
+        let r = format!("num!{c}{}:{c}{}", d - 17, d + 2, c = col(s + 1));
+        format!("=IFERROR(IF(COUNT({r})<20,NA(),AVERAGE({r})),\"\")")
+    });
+    g(&mut wb, "bwin20", false, &|d, s| {
+        if d < 19 {
+            return "=\"\"".into();
+        }
+        let r = format!("BLOCKWINDOW(\"bnum\",\"k{d:04}\",\"{}\",20)", 600000 + s);
+        format!("=IFERROR(IF(COUNT({r})<20,NA(),AVERAGE({r})),\"\")")
+    });
+}

@@ -2629,6 +2629,10 @@ fn collect_func_ids(node: &ast::Node, out: &mut BTreeSet<FuncId>) {
         }
         ast::PureNode::BlockRef(b) => match b {
             ast::BlockRefNode::Single { key, .. } => collect_func_ids(key, out),
+            ast::BlockRefNode::Window { key, count, .. } => {
+                collect_func_ids(key, out);
+                collect_func_ids(count, out);
+            }
             ast::BlockRefNode::Multi {
                 key_condition,
                 field_condition,

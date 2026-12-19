@@ -165,6 +165,21 @@ pub enum BlockRefNode {
         by_block: bool,
         key: Box<Node>,
     },
+    /// Window (BLOCKWINDOW): one field over the `count` records that end at
+    /// the record keyed `key`, oldest first, in the block's record order.
+    ///
+    /// What a rolling window is in a block: records in order, read by key
+    /// and field, never by position. It depends on the field, the key column
+    /// and the block's structure — a handful of graph edges however long the
+    /// window — where `AVERAGE(B5:B24)` makes a range of its own per cell
+    /// and links every cell in it.
+    Window {
+        sheet_id: SheetId,
+        block_id: BlockId,
+        field_id: BlockFieldId,
+        key: Box<Node>,
+        count: Box<Node>,
+    },
     /// Multi (BLOCKREFS / BLOCKREFSB): scan a block under filters.
     Multi {
         sheet_id: SheetId,
@@ -215,6 +230,22 @@ impl Node {
                     field_id,
                     by_block,
                     key: Box::new((*key).accept(visitor)),
+                }),
+                bracket: self.bracket,
+            },
+            PureNode::BlockRef(BlockRefNode::Window {
+                sheet_id,
+                block_id,
+                field_id,
+                key,
+                count,
+            }) => Node {
+                pure: PureNode::BlockRef(BlockRefNode::Window {
+                    sheet_id,
+                    block_id,
+                    field_id,
+                    key: Box::new((*key).accept(visitor)),
+                    count: Box::new((*count).accept(visitor)),
                 }),
                 bracket: self.bracket,
             },

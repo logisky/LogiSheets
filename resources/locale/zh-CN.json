@@ -299,6 +299,9 @@
         "blockref": {
             "description": "通过键和字段获取块单元格的值。"
         },
+        "blockwindow": {
+            "description": "返回某字段在截至指定键（含）的若干条记录上的值，按块中记录的顺序，从早到晚排列。"
+        },
         "blockrefs": {
             "description": "获取键和字段满足条件的块单元格的值。"
         },
@@ -1101,6 +1104,7 @@
             "range_lookup": "匹配条件",
             "rate": "利率",
             "real_num": "实部系数",
+            "records": "记录数",
             "redemption": "清偿价值",
             "ref": "引用",
             "ref_text": "引用文本",

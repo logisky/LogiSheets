@@ -76,6 +76,22 @@ pub struct CalcConnector<'a> {
     /// Sheet ranges read more than once during this pass (see
     /// `RangeValueCache`).
     pub range_value_cache: RangeValueCache,
+    /// Where each key sits among a block's records, for `BLOCKWINDOW` (see
+    /// `BlockKeyIndex`).
+    pub block_key_index: BlockKeyIndex,
+}
+
+/// A block's records in order, and the position of each key among them,
+/// built the first time a pass asks for a window over that block.
+///
+/// Finding a record by key otherwise renders every key of the block and
+/// compares: fine for one BLOCKREF, but a grid of windows asks it once per
+/// cell. A pass writing a KEY cell of the block drops its index (field cells
+/// leave it alone: they move no record), and nothing else moves a record
+/// within a pass.
+#[derive(Default)]
+pub struct BlockKeyIndex {
+    blocks: HashMap<(SheetId, BlockId), (HashMap<String, usize>, Vec<BlockCellId>)>,
 }
 
 /// A range's top-left and bottom-right `(row, col)`, inclusive.
@@ -551,6 +567,44 @@ impl<'a> Connector for CalcConnector<'a> {
         self.block_range_cache.insert(key, matrix);
     }
 
+    fn block_window(
+        &mut self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+        field_id: logisheets_base::BlockFieldId,
+        key: &str,
+        count: usize,
+    ) -> Option<Vec<BlockCellId>> {
+        if !self
+            .block_key_index
+            .blocks
+            .contains_key(&(sheet_id, block_id))
+        {
+            // Same records, same order and same key text as BLOCKREF reads;
+            // the first record wins a duplicated key, as it does there.
+            let keys = self.get_all_keys_by_block(sheet_id, block_id);
+            let mut at = HashMap::with_capacity(keys.len());
+            let mut rows = Vec::with_capacity(keys.len());
+            for (i, (text, _, id)) in keys.into_iter().enumerate() {
+                at.entry(text).or_insert(i);
+                rows.push(id);
+            }
+            self.block_key_index
+                .blocks
+                .insert((sheet_id, block_id), (at, rows));
+        }
+        let (at, rows) = self.block_key_index.blocks.get(&(sheet_id, block_id))?;
+        let end = *at.get(key)?;
+        let start = (end + 1).saturating_sub(count);
+        rows[start..=end]
+            .iter()
+            .map(|k| {
+                self.block_schema_manager
+                    .partially_resolve_by_field_id(sheet_id, block_id, *k, field_id)
+            })
+            .collect()
+    }
+
     fn commit_calc_values(&mut self, vertex: (SheetId, CellId), result: CalcValue) {
         self.calc_cells.insert(vertex);
 
@@ -835,6 +889,18 @@ impl<'a> CalcConnector<'a> {
             self.range_value_cache.written(sheet_id, at);
         }
         if let CellId::BlockCell(b) = cell_id {
+            if !self.block_key_index.blocks.is_empty()
+                && self
+                    .block_key_index
+                    .blocks
+                    .contains_key(&(sheet_id, b.block_id))
+                && matches!(
+                    self.block_schema_manager.cell_role(sheet_id, &b),
+                    crate::block_manager::schema_manager::schema::BlockCellRole::Key
+                )
+            {
+                self.block_key_index.blocks.remove(&(sheet_id, b.block_id));
+            }
             if !self.block_range_cache.is_empty() {
                 self.block_range_cache
                     .retain(|(s, blk, _, _), _| !(*s == sheet_id && *blk == b.block_id));

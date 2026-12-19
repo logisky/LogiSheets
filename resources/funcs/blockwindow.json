@@ -1,0 +1,11 @@
+{
+    "name": "BLOCKWINDOW",
+    "description": "functions.blockwindow.description",
+    "argCount": {"eq": 4},
+    "args": [
+        {"argName": "ref"},
+        {"argName": "key"},
+        {"argName": "field"},
+        {"argName": "records"}
+    ]
+}

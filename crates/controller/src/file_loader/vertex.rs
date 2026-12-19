@@ -172,6 +172,18 @@ fn shift_pure_node<'a, 'b>(
                         connector,
                     );
                 }
+                ast::BlockRefNode::Window { key, count, .. } => {
+                    for n in [key, count] {
+                        shift_pure_node(
+                            formula_manager,
+                            &mut n.pure,
+                            sheet_id,
+                            row_shift,
+                            col_shift,
+                            connector,
+                        );
+                    }
+                }
                 ast::BlockRefNode::Multi {
                     key_condition,
                     field_condition,

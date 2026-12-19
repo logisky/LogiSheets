@@ -4456,6 +4456,27 @@
     ]
   },
   {
+    "name": "BLOCKWINDOW",
+    "description": "Returns a field's values over the given number of records ending at a key, oldest first, in the block's record order",
+    "argCount": {
+      "eq": 4
+    },
+    "args": [
+      {
+        "argName": "ref"
+      },
+      {
+        "argName": "key"
+      },
+      {
+        "argName": "field"
+      },
+      {
+        "argName": "records"
+      }
+    ]
+  },
+  {
     "name": "BLOCKREFS",
     "description": "Fetches block cell values whose key and field matches conditions",
     "argCount": {

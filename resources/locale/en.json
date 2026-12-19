@@ -299,6 +299,9 @@
         "blockref": {
             "description": "Fetches a block cell value through its key and field"
         },
+        "blockwindow": {
+            "description": "Returns a field's values over the given number of records ending at a key, oldest first, in the block's record order"
+        },
         "blockrefs": {
             "description": "Fetches block cell values whose key and field matches conditions"
         },
@@ -1101,6 +1104,7 @@
             "range_lookup": "range_lookup",
             "rate": "rate",
             "real_num": "real_num",
+            "records": "records",
             "redemption": "redemption",
             "ref": "ref",
             "ref_text": "ref_text",

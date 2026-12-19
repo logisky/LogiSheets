@@ -111,6 +111,10 @@ fn collect_names(ast: &ast::Node, out: &mut Vec<NameId>) {
         ast::PureNode::Func(func) => func.args.iter().for_each(|a| collect_names(a, out)),
         ast::PureNode::Reference(ast::CellReference::Name(n)) => out.push(*n),
         ast::PureNode::BlockRef(ast::BlockRefNode::Single { key, .. }) => collect_names(key, out),
+        ast::PureNode::BlockRef(ast::BlockRefNode::Window { key, count, .. }) => {
+            collect_names(key, out);
+            collect_names(count, out);
+        }
         ast::PureNode::BlockRef(ast::BlockRefNode::Multi {
             key_condition,
             field_condition,
