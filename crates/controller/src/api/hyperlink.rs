@@ -186,6 +186,7 @@ impl Workbook {
             dirty_cells_in_next_run: &mut dirty_next,
             calc_cells: &mut calc_cells,
             block_range_cache: Default::default(),
+            range_value_cache: Default::default(),
             block_schema_manager: &status.block_schema_manager,
             formula_manager: &status.formula_manager,
             name_id_manager: &status.name_id_manager,
