@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use logisheets_base::{BlockCellId, BlockId, CellId, SheetId};
 use logisheets_parser::unparse;
 
+use super::cell_set::CellSet;
 use super::display::Value as DisplayValue;
 use super::status::Status;
 use crate::connectors::NameFetcher;
@@ -15,14 +16,14 @@ use crate::connectors::NameFetcher;
 #[derive(Debug, Clone, Default)]
 pub struct StepCells {
     /// Cells someone wrote: their input changed.
-    pub written: HashSet<(SheetId, CellId)>,
+    pub written: CellSet,
     /// Cells whose value moved without their input changing (formula
     /// dependents). A cell the step merely touched — a block row operation
     /// marks every cell of the block — is neither.
     pub recalculated: usize,
     /// The cells `recalculated` counts, so a later judgement of one of them
     /// can take it back.
-    recalculated_cells: HashSet<(SheetId, CellId)>,
+    recalculated_cells: CellSet,
 }
 
 /// What a block held when a step removed it, so the review can say what went
@@ -67,7 +68,11 @@ impl BlockHeld {
 }
 
 impl StepCells {
-    pub fn judge(before: &Status, after: &Status, cells: &HashSet<(SheetId, CellId)>) -> StepCells {
+    pub fn judge<'a>(
+        before: &Status,
+        after: &Status,
+        cells: impl IntoIterator<Item = &'a (SheetId, CellId)>,
+    ) -> StepCells {
         let mut out = StepCells::default();
         out.judge_again(before, after, cells);
         out
@@ -88,20 +93,29 @@ impl StepCells {
         after: &Status,
         cells: impl IntoIterator<Item = &'a (SheetId, CellId)>,
     ) {
+        // Collected first and applied as one merge each: a step that keeps
+        // growing must not pay a pass over its packed sets per cell.
+        let first = self.written.is_empty() && self.recalculated_cells.is_empty();
+        let mut judged = HashSet::new();
+        let mut written = vec![];
+        let mut recalculated = vec![];
         for key @ (sheet_id, cell_id) in cells {
-            self.written.remove(key);
-            if self.recalculated_cells.remove(key) {
-                self.recalculated -= 1;
+            if !first && !judged.insert(*key) {
+                continue;
             }
             if input_changed(before, after, *sheet_id, cell_id) {
-                self.written.insert(*key);
+                written.push(*key);
             } else if read_display_value(before, *sheet_id, cell_id)
                 != read_display_value(after, *sheet_id, cell_id)
             {
-                self.recalculated_cells.insert(*key);
-                self.recalculated += 1;
+                recalculated.push(*key);
             }
         }
+        self.written.remove_all(&judged);
+        self.recalculated_cells.remove_all(&judged);
+        self.written.extend(written);
+        self.recalculated_cells.extend(recalculated);
+        self.recalculated = self.recalculated_cells.len();
     }
 }
 

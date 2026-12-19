@@ -27,6 +27,7 @@ use logisheets_workbook::logisheets::AppData;
 use logisheets_workbook::prelude::{read, write};
 pub mod block_key_guard;
 pub(crate) mod cell_input;
+pub mod cell_set;
 mod defined_names;
 pub(crate) use defined_names::is_valid_name as is_valid_defined_name;
 pub mod display;
@@ -270,24 +271,6 @@ pub struct TempStatus {
 pub struct View {
     pub step: StepId,
     head: Status,
-}
-
-impl TempStatus {
-    /// Every payload of the live steps, in order — what a commit records.
-    pub fn payloads(&self) -> Vec<crate::edit_action::EditPayload> {
-        self.steps
-            .iter()
-            .flat_map(|s| s.payloads.iter().cloned())
-            .collect()
-    }
-
-    /// Every cell any live step changed.
-    pub fn updated_cells(&self) -> HashSet<(SheetId, CellId)> {
-        self.steps
-            .iter()
-            .flat_map(|s| s.updated_cells.iter().copied())
-            .collect()
-    }
 }
 
 /// What `run_main` does with the action's result.
@@ -539,13 +522,7 @@ impl Controller {
             if temp.steps.is_empty() {
                 return;
             }
-            let merged_payloads = PayloadsAction {
-                payloads: temp.payloads(),
-                undoable: true,
-                init: false,
-            };
-            self.version_manager
-                .record(self.status.clone(), merged_payloads, temp.updated_cells());
+            self.version_manager.record(self.status.clone());
             let id = self.new_step_id();
             self.history
                 .record(Step::group(id, meta, temp.steps, temp.fork_status));
@@ -566,15 +543,8 @@ impl Controller {
             return;
         };
         for mut step in temp.steps {
-            self.version_manager.record(
-                step.status_after.clone(),
-                PayloadsAction {
-                    payloads: std::mem::take(&mut step.payloads),
-                    undoable: true,
-                    init: false,
-                },
-                step.updated_cells.clone(),
-            );
+            self.version_manager.record(step.status_after.clone());
+            step.payloads = vec![];
             // A temp step is always undoable; on the main history it is an
             // ordinary step, with no payloads kept (see `Step::payloads`).
             step.undoable = true;
@@ -615,8 +585,7 @@ impl Controller {
         let fork = temp.fork_status.clone();
         temp.version_manager.set_init_status(fork);
         for step in &temp.steps {
-            temp.version_manager
-                .add_status(step.status_after.clone(), Default::default());
+            temp.version_manager.add_status(step.status_after.clone());
         }
         self.status = temp.steps[keep - 1].status_after.clone();
         true
@@ -756,7 +725,7 @@ impl Controller {
         for step in &self.history.steps[..self.history.cursor] {
             if step.undoable {
                 vm.current_status = step.status_before.clone();
-                vm.add_status(step.status_after.clone(), Default::default());
+                vm.add_status(step.status_after.clone());
             }
         }
         vm.current_status = self.status.clone();
@@ -1102,8 +1071,8 @@ impl Controller {
             merged: 1,
             payloads,
             cells: cell_input::StepCells::judge(&before, &status_after, &result.updated_cells),
-            updated_cells: result.updated_cells.clone(),
-            style_updated: result.style_updated.clone(),
+            updated_cells: result.updated_cells.iter().collect(),
+            style_updated: result.style_updated.iter().collect(),
             lines,
             blocks,
             held,
@@ -1196,9 +1165,7 @@ impl Controller {
             .collect();
         let status = result.status.clone();
         if let MainRecord::Amend = record {
-            result
-                .version_manager
-                .amend(status.clone(), action, result.updated_cells.clone());
+            result.version_manager.amend(status.clone());
         }
         // Committed write — bump the revision unless nothing actually changed,
         // so readers can detect concurrent edits. A scratch write is put back
@@ -1373,16 +1340,8 @@ impl Controller {
                 };
 
                 match &record {
-                    TempRecord::Step(_) => result.version_manager.record(
-                        result.status.clone(),
-                        action.clone(),
-                        result.updated_cells.clone(),
-                    ),
-                    TempRecord::Amend => result.version_manager.amend(
-                        result.status.clone(),
-                        action.clone(),
-                        result.updated_cells.clone(),
-                    ),
+                    TempRecord::Step(_) => result.version_manager.record(result.status.clone()),
+                    TempRecord::Amend => result.version_manager.amend(result.status.clone()),
                     // Not a step, but undo must not resurrect the pre-shadow
                     // head as if it were current, so the history's notion of
                     // "now" moves with it.
@@ -2495,13 +2454,12 @@ mod tests {
         assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
         assert!(value_at(&wb, 1).is_none());
         // The undone step's payload used to ride along in the merged log.
-        let sheet_id = wb.get_sheet_id_by_idx(0).unwrap();
-        let diff = wb
-            .version_manager
-            .current_diffs
-            .get(&sheet_id)
-            .expect("the committed step's diff");
-        assert_eq!(diff.data.len(), 1, "only the live step is recorded");
+        let step = wb.history.steps.last().expect("the committed step");
+        assert_eq!(
+            step.updated_cells.len(),
+            1,
+            "only the live step is recorded"
+        );
     }
 
     #[test]

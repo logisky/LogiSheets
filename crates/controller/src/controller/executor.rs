@@ -105,11 +105,7 @@ impl<'a> Executor<'a> {
                 .version_manager
                 .set_init_status(result.status.clone());
         } else if payload_action.undoable {
-            result.version_manager.record(
-                result.status.clone(),
-                payload_action,
-                result.updated_cells.clone(),
-            );
+            result.version_manager.record(result.status.clone());
         }
         Ok(result)
     }
