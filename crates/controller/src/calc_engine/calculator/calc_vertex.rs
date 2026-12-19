@@ -91,7 +91,7 @@ impl Value {
         match v {
             ast::Value::Blank => Value::Blank,
             ast::Value::Number(f) => Value::Number(f.clone()),
-            ast::Value::Text(s) => Value::Text(s.clone()),
+            ast::Value::Text(s) => Value::Text(s.to_string()),
             ast::Value::Boolean(b) => Value::Boolean(b.clone()),
             ast::Value::Error(e) => Value::Error(e.clone()),
         }

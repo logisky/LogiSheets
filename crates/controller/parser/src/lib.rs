@@ -210,7 +210,8 @@ impl Parser {
             ast::PureNode::Value(ast::Value::Error(error)) => match error {
                 ast::Error::Placeholder => resolver(PlaceholderKind::Placeholder).unwrap_or(node),
                 ast::Error::Key => resolver(PlaceholderKind::Key).unwrap_or(node),
-                ast::Error::FieldRef(name, key) => {
+                ast::Error::FieldRef(b) => {
+                    let (name, key) = &**b;
                     resolver(PlaceholderKind::FieldRef(name, key.as_deref())).unwrap_or(node)
                 }
                 _ => node,
@@ -253,7 +254,10 @@ impl Parser {
                 };
                 let op = ast::Operator::Infix(infix_op);
                 let args = vec![lhs, rhs];
-                let pure = ast::PureNode::Func(ast::Func { op, args });
+                let pure = ast::PureNode::Func(ast::Func {
+                    op,
+                    args: args.into(),
+                });
                 ast::Node { pure, bracket }
             },
             |pair: Pair<Rule>, rhs: ast::Node| -> ast::Node {
@@ -265,7 +269,10 @@ impl Parser {
                             _ => ast::Operator::Prefix(ast::PrefixOperator::Minus),
                         };
                         let args = vec![rhs];
-                        let func = ast::Func { op, args };
+                        let func = ast::Func {
+                            op,
+                            args: args.into(),
+                        };
                         let pure = ast::PureNode::Func(func);
                         ast::Node { pure, bracket }
                     }
@@ -277,7 +284,10 @@ impl Parser {
                     Rule::postfix_op => {
                         let op = ast::Operator::Postfix(ast::PostfixOperator::Percent);
                         let args = vec![lhs];
-                        let func = ast::Func { op, args };
+                        let func = ast::Func {
+                            op,
+                            args: args.into(),
+                        };
                         let pure = ast::PureNode::Func(func);
                         ast::Node { pure, bracket }
                     }
@@ -333,7 +343,9 @@ impl Parser {
                 let name = args.next().unwrap_or_default();
                 let key = args.next();
                 ast::Node {
-                    pure: ast::PureNode::Value(ast::Value::Error(ast::Error::FieldRef(name, key))),
+                    pure: ast::PureNode::Value(ast::Value::Error(ast::Error::FieldRef(Box::new(
+                        (name, key),
+                    )))),
                     bracket: false,
                 }
             }
@@ -445,7 +457,10 @@ impl Parser {
         }
 
         let op = ast::Operator::Function(context.fetch_func_id(&func_name));
-        let func = ast::Func { op, args };
+        let func = ast::Func {
+            op,
+            args: args.into(),
+        };
         ast::PureNode::Func(func)
     }
 
@@ -469,7 +484,10 @@ impl Parser {
                     _ => {}
                 });
                 let op = ast::Operator::Comma;
-                let func = ast::Func { op, args };
+                let func = ast::Func {
+                    op,
+                    args: args.into(),
+                };
                 ast::Node {
                     pure: ast::PureNode::Func(func),
                     bracket: false,
@@ -561,7 +579,7 @@ fn build_error(pair: Pair<Rule>) -> ast::PureNode {
 
 fn build_string_constant(pair: Pair<Rule>) -> ast::PureNode {
     let v = pair.as_str().trim_matches('"').to_string();
-    ast::PureNode::Value(ast::Value::Text(v))
+    ast::PureNode::Value(ast::Value::Text(v.into()))
 }
 
 // Below: BlockRef parse-time helpers. They take the already-parsed argument
@@ -574,7 +592,7 @@ fn build_string_constant(pair: Pair<Rule>) -> ast::PureNode {
 
 fn extract_string_literal(node: &ast::Node) -> Option<String> {
     match &node.pure {
-        ast::PureNode::Value(ast::Value::Text(s)) => Some(s.clone()),
+        ast::PureNode::Value(ast::Value::Text(s)) => Some(s.to_string()),
         _ => None,
     }
 }
@@ -602,13 +620,15 @@ where
     let (sheet_id, block_id) = context.resolve_block_ref_name(&ref_name)?;
     let field_id = context.resolve_block_field(sheet_id, block_id, &field)?;
     let key = args.get(1)?.clone();
-    Some(ast::PureNode::BlockRef(ast::BlockRefNode::Single {
-        sheet_id,
-        block_id,
-        field_id,
-        by_block: false,
-        key: Box::new(key),
-    }))
+    Some(ast::PureNode::BlockRef(Box::new(
+        ast::BlockRefNode::Single {
+            sheet_id,
+            block_id,
+            field_id,
+            by_block: false,
+            key: Box::new(key),
+        },
+    )))
 }
 
 /// BLOCKWINDOW(ref, key, field, count). Like BLOCKREF, the ref name and the
@@ -624,13 +644,15 @@ where
     let field = extract_string_literal(args.get(2)?)?;
     let (sheet_id, block_id) = context.resolve_block_ref_name(&ref_name)?;
     let field_id = context.resolve_block_field(sheet_id, block_id, &field)?;
-    Some(ast::PureNode::BlockRef(ast::BlockRefNode::Window {
-        sheet_id,
-        block_id,
-        field_id,
-        key: Box::new(args.get(1)?.clone()),
-        count: Box::new(args.get(3)?.clone()),
-    }))
+    Some(ast::PureNode::BlockRef(Box::new(
+        ast::BlockRefNode::Window {
+            sheet_id,
+            block_id,
+            field_id,
+            key: Box::new(args.get(1)?.clone()),
+            count: Box::new(args.get(3)?.clone()),
+        },
+    )))
 }
 
 fn build_blockref_by_id<T>(args: &[ast::Node], context: &T) -> Option<ast::PureNode>
@@ -647,13 +669,15 @@ where
     let field = extract_string_literal(args.get(3)?)?;
     let field_id = context.resolve_block_field(sheet_id, block_id, &field)?;
     let key = args.get(2)?.clone();
-    Some(ast::PureNode::BlockRef(ast::BlockRefNode::Single {
-        sheet_id,
-        block_id,
-        field_id,
-        by_block: true,
-        key: Box::new(key),
-    }))
+    Some(ast::PureNode::BlockRef(Box::new(
+        ast::BlockRefNode::Single {
+            sheet_id,
+            block_id,
+            field_id,
+            by_block: true,
+            key: Box::new(key),
+        },
+    )))
 }
 
 fn build_blockrefs_by_name<T>(args: Vec<ast::Node>, context: &T) -> Option<ast::PureNode>
@@ -669,13 +693,15 @@ where
     let field_condition = iter.next()?;
     let ref_name = extract_string_literal(&ref_node)?;
     let (sheet_id, block_id) = context.resolve_block_ref_name(&ref_name)?;
-    Some(ast::PureNode::BlockRef(ast::BlockRefNode::Multi {
-        sheet_id,
-        block_id,
-        by_block: false,
-        key_condition: Box::new(key_condition),
-        field_condition: Box::new(field_condition),
-    }))
+    Some(ast::PureNode::BlockRef(Box::new(
+        ast::BlockRefNode::Multi {
+            sheet_id,
+            block_id,
+            by_block: false,
+            key_condition: Box::new(key_condition),
+            field_condition: Box::new(field_condition),
+        },
+    )))
 }
 
 fn build_blockrefs_by_id<T>(args: Vec<ast::Node>, _context: &T) -> Option<ast::PureNode>
@@ -692,13 +718,15 @@ where
     let field_condition = iter.next()?;
     let sheet_id = extract_number_literal(&sheet_node)? as logisheets_base::SheetId;
     let block_id = extract_number_literal(&block_node)? as logisheets_base::BlockId;
-    Some(ast::PureNode::BlockRef(ast::BlockRefNode::Multi {
-        sheet_id,
-        block_id,
-        by_block: true,
-        key_condition: Box::new(key_condition),
-        field_condition: Box::new(field_condition),
-    }))
+    Some(ast::PureNode::BlockRef(Box::new(
+        ast::BlockRefNode::Multi {
+            sheet_id,
+            block_id,
+            by_block: true,
+            key_condition: Box::new(key_condition),
+            field_condition: Box::new(field_condition),
+        },
+    )))
 }
 
 /// Build `{1,2;3,4}` into a row-major matrix of literal values.

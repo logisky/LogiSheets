@@ -85,7 +85,7 @@ pub fn input_ephemeral_formula<C: FormulaExecCtx>(
                 let siblings: std::collections::HashMap<String, BlockCellId> =
                     row_ctx.siblings.into_iter().collect();
                 let key_node = ast::Node {
-                    pure: ast::PureNode::Value(ast::Value::Text(row_ctx.key_value)),
+                    pure: ast::PureNode::Value(ast::Value::Text(row_ctx.key_value.into())),
                     bracket: false,
                 };
                 return input_with_resolver(
@@ -605,7 +605,7 @@ pub fn input_block_cell_template<C: FormulaExecCtx>(
 
     let siblings: HashMap<String, BlockCellId> = tpl.siblings.into_iter().collect();
     let key_node = ast::Node {
-        pure: ast::PureNode::Value(ast::Value::Text(tpl.key_value)),
+        pure: ast::PureNode::Value(ast::Value::Text(tpl.key_value.into())),
         bracket: false,
     };
 
@@ -744,7 +744,7 @@ pub fn input_block_cell_shadow_template<C: FormulaExecCtx>(
     };
     let siblings: HashMap<String, BlockCellId> = row_ctx.siblings.into_iter().collect();
     let key_node = ast::Node {
-        pure: ast::PureNode::Value(ast::Value::Text(row_ctx.key_value)),
+        pure: ast::PureNode::Value(ast::Value::Text(row_ctx.key_value.into())),
         bracket: false,
     };
 
@@ -859,7 +859,7 @@ fn find_self_block_ref(
         ast::PureNode::Value(_) => None,
         ast::PureNode::ArrayConstant(_) => None,
         ast::PureNode::Reference(_) => None,
-        ast::PureNode::BlockRef(node) => match node {
+        ast::PureNode::BlockRef(node) => match &**node {
             ast::BlockRefNode::Single {
                 sheet_id,
                 block_id,
@@ -924,7 +924,7 @@ fn collect_ref_ranges(ast: &ast::Node, out: &mut Vec<(SheetId, RangeId)>) {
             | ast::CellReference::Name(_)
             | ast::CellReference::RefErr => {}
         },
-        ast::PureNode::BlockRef(node) => match node {
+        ast::PureNode::BlockRef(node) => match &**node {
             ast::BlockRefNode::Single { key, .. } => collect_ref_ranges(key, out),
             ast::BlockRefNode::Window { key, count, .. } => {
                 collect_ref_ranges(key, out);
@@ -973,7 +973,7 @@ pub(crate) fn get_all_vertices_from_ast(ast: &ast::Node, vertices: &mut HashSet<
             }
             ast::CellReference::RefErr => {}
         },
-        ast::PureNode::BlockRef(node) => match node {
+        ast::PureNode::BlockRef(node) => match &**node {
             ast::BlockRefNode::Single {
                 sheet_id,
                 block_id,
@@ -1046,7 +1046,7 @@ mod tests {
         let sum = ast::Node {
             pure: ast::PureNode::Func(ast::Func {
                 op: ast::Operator::Infix(ast::InfixOperator::Plus),
-                args: vec![
+                args: Box::new([
                     ast::Node {
                         pure: ast::PureNode::Value(ast::Value::Number(1.0)),
                         bracket: false,
@@ -1061,14 +1061,14 @@ mod tests {
                         )),
                         bracket: false,
                     },
-                ],
+                ]),
             }),
             bracket: false,
         };
         let ast = ast::Node {
             pure: ast::PureNode::Func(ast::Func {
                 op: ast::Operator::Infix(ast::InfixOperator::Multiply),
-                args: vec![
+                args: Box::new([
                     sum,
                     ast::Node {
                         pure: ast::PureNode::Reference(ast::CellReference::Mut(
@@ -1080,7 +1080,7 @@ mod tests {
                         )),
                         bracket: false,
                     },
-                ],
+                ]),
             }),
             bracket: false,
         };

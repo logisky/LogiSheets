@@ -160,7 +160,7 @@ pub struct FuncCheckError {
     pub break_args: Option<(usize, ArgDef)>,
 }
 
-fn args_check(sign: &FuncSignature, args: &Vec<Node>) -> Result<(), FuncCheckError> {
+fn args_check(sign: &FuncSignature, args: &[Node]) -> Result<(), FuncCheckError> {
     let count_rule = &sign.arg_count;
     let count = args.len() as u8;
     if !arg_count_check(count_rule, count) {

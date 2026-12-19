@@ -2627,7 +2627,7 @@ fn collect_func_ids(node: &ast::Node, out: &mut BTreeSet<FuncId>) {
                 collect_func_ids(arg, out);
             }
         }
-        ast::PureNode::BlockRef(b) => match b {
+        ast::PureNode::BlockRef(b) => match &**b {
             ast::BlockRefNode::Single { key, .. } => collect_func_ids(key, out),
             ast::BlockRefNode::Window { key, count, .. } => {
                 collect_func_ids(key, out);

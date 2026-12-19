@@ -623,7 +623,8 @@ impl Stringify for Error {
             // escape the inner strings per Excel rules (doubled `"`).
             // The key is emitted only when present, so same-row rules
             // written before keys existed come back byte-identical.
-            Error::FieldRef(name, key) => {
+            Error::FieldRef(b) => {
+                let (name, key) = &**b;
                 let escape = |s: &str| s.replace('"', "\"\"");
                 match key {
                     Some(k) => {

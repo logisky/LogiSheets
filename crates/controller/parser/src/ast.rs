@@ -34,7 +34,10 @@ pub enum Error {
     ///
     /// Carries both through `unparse`; surfaces as `#NAME?` at eval time
     /// if unsubstituted (same fallback as `Key`).
-    FieldRef(String, Option<String>),
+    ///
+    /// Boxed: two Strings inline would make every `Value`, and so every AST
+    /// node, 48 bytes for a variant almost no formula holds.
+    FieldRef(Box<(String, Option<String>)>),
 }
 
 impl Error {
@@ -107,7 +110,8 @@ pub enum PostfixOperator {
 pub enum Value {
     Blank,
     Number(f64),
-    Text(String),
+    /// `Box<str>`, not `String`: no capacity word, so a `Node` stays small.
+    Text(Box<str>),
     Boolean(bool),
     Error(Error),
 }
@@ -124,7 +128,9 @@ pub enum Operator {
 #[derive(Debug, Clone)]
 pub struct Func {
     pub op: Operator,
-    pub args: Vec<Node>,
+    /// A boxed slice, not a `Vec`: arguments never grow after parsing, and
+    /// the capacity word would be paid in every function node.
+    pub args: Box<[Node]>,
 }
 
 #[derive(Debug, Clone)]
@@ -132,7 +138,8 @@ pub enum PureNode {
     Func(Func),
     Value(Value),
     Reference(CellReference),
-    BlockRef(BlockRefNode),
+    /// Boxed: the BLOCKREF family is rare and its node is the largest.
+    BlockRef(Box<BlockRefNode>),
     /// An inline array constant: `{1,2;3,4}`.
     ///
     /// Row-major, so the outer vec is rows and the inner one columns —
@@ -217,52 +224,48 @@ impl Node {
                 pure: PureNode::Value(v),
                 bracket: self.bracket,
             }),
-            PureNode::BlockRef(BlockRefNode::Single {
-                sheet_id,
-                block_id,
-                field_id,
-                by_block,
-                key,
-            }) => Node {
-                pure: PureNode::BlockRef(BlockRefNode::Single {
-                    sheet_id,
-                    block_id,
-                    field_id,
-                    by_block,
-                    key: Box::new((*key).accept(visitor)),
-                }),
-                bracket: self.bracket,
-            },
-            PureNode::BlockRef(BlockRefNode::Window {
-                sheet_id,
-                block_id,
-                field_id,
-                key,
-                count,
-            }) => Node {
-                pure: PureNode::BlockRef(BlockRefNode::Window {
-                    sheet_id,
-                    block_id,
-                    field_id,
-                    key: Box::new((*key).accept(visitor)),
-                    count: Box::new((*count).accept(visitor)),
-                }),
-                bracket: self.bracket,
-            },
-            PureNode::BlockRef(BlockRefNode::Multi {
-                sheet_id,
-                block_id,
-                by_block,
-                key_condition,
-                field_condition,
-            }) => Node {
-                pure: PureNode::BlockRef(BlockRefNode::Multi {
-                    sheet_id,
-                    block_id,
-                    by_block,
-                    key_condition: Box::new((*key_condition).accept(visitor)),
-                    field_condition: Box::new((*field_condition).accept(visitor)),
-                }),
+            PureNode::BlockRef(b) => Node {
+                pure: PureNode::BlockRef(Box::new(match *b {
+                    BlockRefNode::Single {
+                        sheet_id,
+                        block_id,
+                        field_id,
+                        by_block,
+                        key,
+                    } => BlockRefNode::Single {
+                        sheet_id,
+                        block_id,
+                        field_id,
+                        by_block,
+                        key: Box::new((*key).accept(visitor)),
+                    },
+                    BlockRefNode::Window {
+                        sheet_id,
+                        block_id,
+                        field_id,
+                        key,
+                        count,
+                    } => BlockRefNode::Window {
+                        sheet_id,
+                        block_id,
+                        field_id,
+                        key: Box::new((*key).accept(visitor)),
+                        count: Box::new((*count).accept(visitor)),
+                    },
+                    BlockRefNode::Multi {
+                        sheet_id,
+                        block_id,
+                        by_block,
+                        key_condition,
+                        field_condition,
+                    } => BlockRefNode::Multi {
+                        sheet_id,
+                        block_id,
+                        by_block,
+                        key_condition: Box::new((*key_condition).accept(visitor)),
+                        field_condition: Box::new((*field_condition).accept(visitor)),
+                    },
+                })),
                 bracket: self.bracket,
             },
             _ => self,
