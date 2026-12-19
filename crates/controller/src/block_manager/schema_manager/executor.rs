@@ -544,6 +544,11 @@ impl BlockSchemaExecutor {
             EditPayload::DeleteColsInBlock(p) => {
                 Self::dirty_structural(self, ctx, p.sheet_idx, p.block_id)
             }
+            // Records keep their cells, but their order is what BLOCKREFS
+            // returns rows in and what a BLOCKWINDOW counts back through.
+            EditPayload::ReorderBlockLines(p) => {
+                Self::dirty_structural(self, ctx, p.sheet_idx, p.block_id)
+            }
             _ => Ok((self, false)),
         }
     }
