@@ -386,14 +386,19 @@ function_name = {
     function_call_start_char ~ function_call_char*
 }
 
+// Arguments are read once each. This used to be
+// `(argument_or_empty_with_comma+ ~ argument_or_empty) | argument`, which
+// parsed a call's last argument whole, failed on the comma it did not have,
+// and parsed it again — at every level of nesting, so the innermost of
+// `IFERROR(IF(…, AVERAGE(F(…, 20))), "")` was parsed 16 times. Same language:
+// one argument, or a list that starts empty (`F(,x)`), each then followed by
+// comma-separated, possibly empty, arguments.
 argument_list = _{
-    (argument_or_empty_with_comma+ ~ argument_or_empty)
-    | argument
+    (argument ~ (argument_separator ~ argument_or_empty)*)
+    | (empty_arg ~ (argument_separator ~ argument_or_empty)+)
 }
 
-argument_or_empty_with_comma = _{
-    argument_or_empty ~ ws* ~ "," ~ ws*
-}
+argument_separator = _{ws* ~ "," ~ ws*}
 
 argument = _{
     comma_node | expression
