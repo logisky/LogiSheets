@@ -24,6 +24,14 @@ export type CraftStateProvider = (craftId: string) => CraftStateAccess
 export interface CraftSkillToolsOptions {
     /** Wires ctx.craftState for dispatched craft tools, scoped per craft. */
     craftState?: CraftStateProvider
+    /**
+     * The name the model calls a tool by, when the host does not list tools
+     * by their id (`skills__use`): the MCP server lists `skills_use`. Every
+     * tool name these tools write for the model (their descriptions, the
+     * loaded list) goes through it, so the model never sees a name it cannot
+     * call. Defaults to the id.
+     */
+    toolName?: (tool: Pick<Tool, 'namespace' | 'name'>) => string
 }
 
 /** Anthropic tool names allow [A-Za-z0-9_-] only — no dots. */
@@ -77,15 +85,17 @@ export function craftToolFromManifest(
     }
 }
 
-const DISCOVER_DESCRIPTION =
+const discoverDescription = (use: string): string =>
     'List installed crafts and what each is good at. Call this FIRST when a task ' +
-    'might be handled by a craft/plugin, then call skills__use to load the ' +
+    `might be handled by a craft/plugin, then call ${use} to load the ` +
     "chosen craft's tools. Optional `query` filters by keyword."
 
-const USE_DESCRIPTION =
+const useDescription = (discover: string): string =>
     "Load an installed craft's tools into this conversation so you can call them. " +
-    'Pass the `craftId` from skills__discover. Returns the loaded tool names and ' +
-    "the craft's usage guidance; the tools become callable on your next step."
+    `Pass the \`craftId\` from ${discover}. Returns the loaded tool names and ` +
+    "the craft's usage guidance, which says how to use them: read it before " +
+    'calling any. Call it again for the guidance of a craft already loaded. The ' +
+    'tools become callable on your next step.'
 
 /**
  * The two discovery/loading meta-tools. Register these into the same registry
@@ -102,10 +112,13 @@ export function makeCraftSkillTools(
     registry: ToolRegistry,
     opts: CraftSkillToolsOptions = {}
 ): Tool[] {
+    const name = opts.toolName ?? toolId
+    const discoverName = name({namespace: 'skills', name: 'discover'})
+    const useName = name({namespace: 'skills', name: 'use'})
     const discover: Tool = {
         namespace: 'skills',
         name: 'discover',
-        description: DISCOVER_DESCRIPTION,
+        description: discoverDescription(useName),
         inputSchema: {
             type: 'object',
             properties: {
@@ -143,13 +156,13 @@ export function makeCraftSkillTools(
     const use: Tool = {
         namespace: 'skills',
         name: 'use',
-        description: USE_DESCRIPTION,
+        description: useDescription(discoverName),
         inputSchema: {
             type: 'object',
             properties: {
                 craftId: {
                     type: 'string',
-                    description: 'The craft to load, from skills__discover.',
+                    description: `The craft to load, from ${discoverName}.`,
                 },
             },
             required: ['craftId'],
@@ -172,7 +185,7 @@ export function makeCraftSkillTools(
                     opts.craftState
                 )
                 if (!registry.get(toolId(tool))) registry.register(tool)
-                loaded.push(toolId(tool))
+                loaded.push(name(tool))
             }
             return {
                 data: {
