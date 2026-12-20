@@ -161,7 +161,7 @@ fn shift_pure_node<'a, 'b>(
             // shift the inner runtime expressions (key / conditions) but
             // leave the resolved sheet/block/field ids alone — those are
             // intentionally position-independent.
-            match node {
+            match &mut **node {
                 ast::BlockRefNode::Single { key, .. } => {
                     shift_pure_node(
                         formula_manager,
@@ -171,6 +171,18 @@ fn shift_pure_node<'a, 'b>(
                         col_shift,
                         connector,
                     );
+                }
+                ast::BlockRefNode::Window { key, count, .. } => {
+                    for n in [key, count] {
+                        shift_pure_node(
+                            formula_manager,
+                            &mut n.pure,
+                            sheet_id,
+                            row_shift,
+                            col_shift,
+                            connector,
+                        );
+                    }
                 }
                 ast::BlockRefNode::Multi {
                     key_condition,

@@ -1,0 +1,87 @@
+// The follow bar: a hairline pill in the toolbar's top row, in the app's
+// neutral chrome. Its dot carries the state; the blue accent means live.
+$c-ink: #1f2937;
+$c-ink-muted: #5b6472;
+$c-line: #e4e7ec;
+$c-surface: #ffffff;
+$c-accent: #1d4ed8;
+$c-amber: #d99a1e;
+$c-red: #c2410c;
+$c-faint: #98a2b3;
+
+.bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 0 8px;
+    padding: 0 4px 0 10px;
+    height: 28px;
+    border: 1px solid $c-line;
+    border-radius: 14px;
+    background: $c-surface;
+    color: $c-ink;
+    font-size: 12px;
+
+    :global(.MuiButton-root) {
+        flex: none;
+        white-space: nowrap;
+        text-transform: none;
+        font-size: 12px;
+        min-width: 0;
+        padding: 0 8px;
+    }
+}
+
+.label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: $c-ink-muted;
+}
+
+.dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+}
+
+.live {
+    background: $c-accent;
+    animation: pulse 1.6s ease-in-out infinite;
+}
+
+.waiting {
+    background: $c-amber;
+}
+
+.ended {
+    background: $c-faint;
+}
+
+.stopped {
+    background: $c-red;
+}
+
+@keyframes pulse {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+.sessions {
+    margin: 12px 0 8px;
+    border: 1px solid $c-line;
+    border-radius: 8px;
+    max-height: 320px;
+    overflow: auto;
+}
+
+.grow {
+    flex: 1;
+}

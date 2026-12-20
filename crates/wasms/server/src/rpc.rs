@@ -218,8 +218,21 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
         Message::GetColWidth(params) => {
             res_to_js(ws::get_col_width(&mgr, id, params.sheet_id, params.col_idx))
         }
-        Message::HandleTransaction(params) => {
-            let result = controller::handle_transaction(&mut mgr, id, params.transaction);
+        Message::HandleTransaction(_) | Message::HandleTransactionWithKey(_) => {
+            let result = match msg {
+                Message::HandleTransaction(params) => {
+                    controller::handle_transaction(&mut mgr, id, params.transaction)
+                }
+                Message::HandleTransactionWithKey(params) => {
+                    controller::handle_transaction_with_key(
+                        &mut mgr,
+                        id,
+                        &params.key,
+                        params.transaction,
+                    )
+                }
+                _ => unreachable!("matched above"),
+            };
             // The reason already travels on the effect, so every host gets it;
             // mirror it to the console for whoever is watching. Drain
             // `take_last_error` either way so it cannot leak into the next
@@ -515,6 +528,11 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
             params.end_col,
         )),
         Message::Undo => res_to_js(controller::undo(&mut mgr, id)),
+        Message::UndoWithKey(p) => {
+            res_to_js(controller::step_with_key(&mut mgr, id, &p.key, false))
+        }
+        Message::RedoWithKey(p) => res_to_js(controller::step_with_key(&mut mgr, id, &p.key, true)),
+        Message::SetWriteLock(p) => res_to_js(controller::set_write_lock(&mut mgr, id, p.key)),
         Message::Redo => res_to_js(controller::redo(&mut mgr, id)),
         Message::CleanHistory => res_to_js(controller::clean_history(&mut mgr, id)),
         Message::GetAllBlockFields => res_to_js(controller::get_all_block_fields(&mut mgr, id)),

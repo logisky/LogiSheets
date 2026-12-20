@@ -107,12 +107,6 @@ impl<'a> Fetcher<'a> {
     }
 
     pub fn get_cell_id(&self, row: usize, col: usize) -> Result<CellId> {
-        let cache = locked_read(&self.cache);
-        if let Some(r) = cache.cell_id.get(&(row, col)) {
-            return Ok(r.clone());
-        }
-        drop(cache);
-        let mut res: Option<CellId> = None;
         for (id, bp) in self.data.blocks.iter() {
             let master = &bp.master;
             let (ridx, cidx) = self
@@ -120,32 +114,16 @@ impl<'a> Fetcher<'a> {
                 .context(|| format!("locating block {id}'s anchor cell, {master}"))?;
             if row < ridx || col < cidx {
                 continue;
-            } else {
-                match bp.get_inner_id(row - ridx, col - cidx) {
-                    Some((rid, cid)) => {
-                        let bid = BlockCellId {
-                            block_id: *id,
-                            row: rid,
-                            col: cid,
-                        };
-                        res = Some(CellId::BlockCell(bid));
-                        break;
-                    }
-                    None => {}
-                }
+            }
+            if let Some((rid, cid)) = bp.get_inner_id(row - ridx, col - cidx) {
+                return Ok(CellId::BlockCell(BlockCellId {
+                    block_id: *id,
+                    row: rid,
+                    col: cid,
+                }));
             }
         }
-        if let Some(res) = res {
-            let mut cache = locked_write(&self.cache);
-            cache.cell_id.insert((row, col), res);
-            drop(cache);
-            return Ok(res);
-        }
-        let res = CellId::NormalCell(self.get_norm_cell_id(row, col)?);
-        let mut cache = locked_write(&self.cache);
-        cache.cell_id.insert((row, col), res);
-        drop(cache);
-        Ok(res)
+        Ok(CellId::NormalCell(self.get_norm_cell_id(row, col)?))
     }
 
     pub fn get_norm_cell_id(&self, row: usize, col: usize) -> Result<NormalCellId> {
@@ -169,32 +147,55 @@ impl<'a> Fetcher<'a> {
         let (m_row, m_col) = self
             .get_norm_cell_idx(master)
             .context(|| format!("locating block {bid}'s anchor cell, {master}"))?;
-        let (row_idx, col_idx) = bp
-            .get_inner_idx(block_cell_id.row, block_cell_id.col)
-            .ok_or(BasicError::CannotFindIdxInBlock(
+        let not_found = || {
+            BasicError::CannotFindIdxInBlock(
                 self.sheet_id,
                 bid,
                 block_cell_id.row,
                 block_cell_id.col,
-            ))?;
+            )
+        };
+        let row_key = (bid, block_cell_id.row);
+        let col_key = (bid, block_cell_id.col);
+        let cache = locked_read(&self.cache);
+        let (cached_row, cached_col) = (
+            cache.block_row_index.get(&row_key).copied(),
+            cache.block_col_index.get(&col_key).copied(),
+        );
+        drop(cache);
+        let row_idx = match cached_row {
+            Some(r) => r,
+            None => {
+                let r = bp
+                    .rows
+                    .iter()
+                    .position(|r| *r == block_cell_id.row)
+                    .ok_or_else(not_found)?;
+                locked_write(&self.cache).block_row_index.insert(row_key, r);
+                r
+            }
+        };
+        let col_idx = match cached_col {
+            Some(c) => c,
+            None => {
+                let c = bp
+                    .cols
+                    .iter()
+                    .position(|c| *c == block_cell_id.col)
+                    .ok_or_else(not_found)?;
+                locked_write(&self.cache).block_col_index.insert(col_key, c);
+                c
+            }
+        };
         Ok((row_idx + m_row, col_idx + m_col))
     }
 
     pub fn get_cell_idx(&self, cell_id: &CellId) -> Result<(usize, usize)> {
-        let cache = locked_read(&self.cache);
-        if let Some(r) = cache.cell_idx.get(cell_id) {
-            return Ok(r.clone());
-        }
-        drop(cache);
-        let res = match cell_id {
+        match cell_id {
             CellId::NormalCell(c) => self.get_norm_cell_idx(c),
             CellId::BlockCell(b) => self.get_block_cell_idx(b),
             CellId::EphemeralCell(e) => Err(BasicError::EphemeralCellInReference(*e)),
-        }?;
-        let mut cache = locked_write(&self.cache);
-        cache.cell_idx.insert(cell_id.clone(), res);
-        drop(cache);
-        Ok(res)
+        }
     }
 
     pub fn get_norm_cell_idx(&self, cell_id: &NormalCellId) -> Result<(usize, usize)> {

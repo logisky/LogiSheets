@@ -105,11 +105,7 @@ impl<'a> Executor<'a> {
                 .version_manager
                 .set_init_status(result.status.clone());
         } else if payload_action.undoable {
-            result.version_manager.record(
-                result.status.clone(),
-                payload_action,
-                result.updated_cells.clone(),
-            );
+            result.version_manager.record(result.status.clone());
         }
         Ok(result)
     }
@@ -548,6 +544,8 @@ impl<'a> Executor<'a> {
             dirty_cells_in_next_run: &mut dirty_cells_in_next_run,
             calc_cells: &mut calc_cells,
             block_range_cache: Default::default(),
+            range_value_cache: Default::default(),
+            block_key_index: Default::default(),
             block_schema_manager: &status.block_schema_manager,
             formula_manager: &status.formula_manager,
             name_id_manager: &status.name_id_manager,
@@ -895,7 +893,7 @@ impl<'a> Executor<'a> {
         dirty_ranges: HashSet<(SheetId, RangeId)>,
         dirty_blocks: HashSet<(SheetId, BlockId)>,
         dirty_cubes: HashSet<CubeId>,
-        trigger: Option<(SheetId, RangeId)>,
+        trigger: Option<(SheetId, Range)>,
     ) -> Result<FormulaExecutor, Error> {
         let mut ctx = FormulaConnector {
             book_name: self.book_name,

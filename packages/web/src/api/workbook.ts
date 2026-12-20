@@ -34,6 +34,7 @@ import {
     CellInfo,
     CellCoordinateWithSheet,
     Transaction,
+    ErrorMessage,
     GetBlockValuesParams,
     GetCellIdParams,
     GetShadowCellIdParams,
@@ -739,7 +740,59 @@ export class Workbook {
             {transaction: tx},
             this._id
         ) as ActionEffect
+        return this._afterTransaction(result)
+    }
 
+    /**
+     * {@link execTransaction} past the write lock (see {@link setWriteLock}).
+     * An `ErrorMessage` when `key` does not open the lock; any other refusal
+     * comes back in the `ActionEffect` as usual.
+     */
+    public execTransactionWithKey(
+        key: string,
+        tx: Transaction
+    ): ActionEffect | ErrorMessage {
+        const result = rpc(
+            'handleTransactionWithKey',
+            {key, transaction: tx},
+            this._id
+        ) as ActionEffect | ErrorMessage
+        if (isErrorMessage(result)) return result
+        return this._afterTransaction(result)
+    }
+
+    /**
+     * Lock the workbook against writes with `key`, or lift the lock (no
+     * key). While locked every write is refused except the `…WithKey` ones;
+     * reading and browsing the history stay open. Not saved with the file.
+     */
+    public setWriteLock(key?: string): Result<void> {
+        return rpc('setWriteLock', {key}, this._id)
+    }
+
+    /** {@link undo} past the write lock. */
+    public undoWithKey(key: string): Result<boolean> {
+        return this._stepWithKey('undoWithKey', key)
+    }
+
+    /** {@link redo} past the write lock. */
+    public redoWithKey(key: string): Result<boolean> {
+        return this._stepWithKey('redoWithKey', key)
+    }
+
+    private _stepWithKey(
+        method: 'undoWithKey' | 'redoWithKey',
+        key: string
+    ): Result<boolean> {
+        const result = rpc(method, {key}, this._id) as Result<boolean>
+        if (result === true) {
+            this._onCellUpdate()
+            this._onSheetUpdate()
+        }
+        return result
+    }
+
+    private _afterTransaction(result: ActionEffect): ActionEffect {
         if (result.asyncTasks.length > 0) {
             const asyncResult = this._calculator.calc(result.asyncTasks)
             asyncResult.then((result) => {

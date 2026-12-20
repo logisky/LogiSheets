@@ -90,6 +90,7 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Switch from '@mui/material/Switch'
 import {
     FolderOpen as FolderOpenIcon,
+    Visibility as VisibilityIcon,
     Save as SaveIcon,
     Undo as UndoIcon,
     Redo as RedoIcon,
@@ -125,6 +126,8 @@ import {TextField} from '@mui/material'
 import Select, {SelectChangeEvent} from '@mui/material/Select'
 import {Dialog} from '@/ui/dialog'
 import {authorKind, authorText} from '@/components/temp-mode/step-text'
+import {FollowBar, FollowDialog, useFollow} from '@/components/follow'
+import {canFollow} from '@/core/follow'
 
 // Common, widely-available font families offered in the picker. If the current
 // cell's font isn't in the list it's shown as an extra option so the value is
@@ -295,6 +298,133 @@ export const Toolbar = observer(
         // File open
         const fileInputRef = useRef<HTMLInputElement>(null)
         const onOpenClick = () => fileInputRef.current?.click()
+        /**
+         * Open `.xlsx` bytes as the workbook, with everything a file-open
+         * does around the engine's load. False when nothing changed (the
+         * user declined the overwrite prompt, or the load failed). Shared by
+         * File → Open and by following a session.
+         */
+        const openBytes = async (
+            bytes: Uint8Array,
+            name: string
+        ): Promise<boolean> => {
+            // Use engine.loadFile, NOT DATA_SERVICE.loadWorkbook. The
+            // engine path delegates to the mounted Spreadsheet's own
+            // `loadWorkbook` (engine.ts:loadFile -> mounted.loadWorkbook),
+            // which calls its internal render() + updateDocumentDimensions
+            // and pushes the fresh grid through onGridChange — populating
+            // grid.blockInfos for React. Calling the data service directly
+            // refreshes the worker only; the Svelte side stays on stale
+            // dimensions/blocks and the host never sees blockInfos for the
+            // newly loaded workbook.
+            const grid = await engine.loadFile(bytes, name)
+            if (!grid) {
+                // No grid: the user declined the overwrite prompt, or the
+                // load failed (the engine surfaces failures via its own
+                // error event). Either way nothing changed — stay silent.
+                return false
+            }
+            let appData = await DATA_SERVICE.getWorkbook().getAppData()
+            if (isErrorMessage(appData)) appData = []
+            // Reset all host-held, AppData-backed state before applying the
+            // loaded workbook's. A workbook with no `logisheets` AppData
+            // entry would otherwise silently inherit the previously-open
+            // workbook's block fields, craft interactions, and craft state.
+            BLOCK_MANAGER.clear()
+            loadPersistentInteractions(undefined)
+            loadPersistentCraftStates(undefined)
+            const {unreadable} = applyHostAppData(appData, {
+                parseBlockManager: (data) => BLOCK_MANAGER.parseAppData(data),
+                loadInteractions: loadPersistentInteractions,
+                loadCraftStates: loadPersistentCraftStates,
+            })
+            if (unreadable) {
+                // The workbook itself loaded; only the app's side data
+                // (block colours, craft state) was dropped.
+                toast(String(t('toolbar.toast.appDataUnreadable')), {
+                    type: 'warning',
+                })
+            }
+            // The workbook's own enum sets win over whatever the host
+            // registry held: they are the thing that persists and the thing
+            // the engine's membership rule is generated from. The host
+            // contributes colour. Without this a workbook authored headless
+            // opens with correct validation and an empty dropdown.
+            try {
+                await hydrateEnumSetsFromWorkbook(
+                    engine.getWorkbook() as never,
+                    BLOCK_MANAGER.enumSetManager
+                )
+            } catch {
+                // The file still opens: the engine validates enum fields
+                // from its own sets either way, so the cost is a dropdown
+                // that lists nothing until the next open.
+                toast(String(t('toolbar.toast.optionListsUnreadable')), {
+                    type: 'warning',
+                })
+            }
+            // Force a new grid reference so BlockInterfaceComponent
+            // re-renders. During `engine.loadFile` the gridChange listener
+            // already called setGrid(grid), but that fired before the enum
+            // colours and options were merged, so dropdowns would render
+            // empty until something else moved. Passing the same object
+            // reference here would be a React no-op (Object.is bails out);
+            // spread forces a fresh identity.
+            //
+            // The block fields themselves no longer need this: they are
+            // projected from the schema the grid already carries, so there
+            // is no window in which a block renders without them.
+            setGrid({...grid})
+            // Reset to first sheet — host's previous active idx may not
+            // exist in the new workbook (engine.loadFile already rendered
+            // sheet 0 via the mounted component).
+            setActiveSheet(0)
+            setBookName(name.replace(/\.[^/.]+$/, ''))
+            // A file can carry a review (steps saved while temp mode was
+            // open): the engine reopens it as the temp branch. Follow it,
+            // and show what is waiting — or leave a previous file's temp
+            // mode, which this workbook does not have.
+            const pending = await DATA_SERVICE.getWorkbook().getTempSteps()
+            if (!isErrorMessage(pending) && pending.length > 0) {
+                globalStore.setTempMode(true, 'user')
+                globalStore.requestTempReview()
+                // A proposal someone else made (an agent through
+                // logisheets-mcp, Watson, a craft): say whose it is.
+                const theirs = pending.filter(
+                    (s) => authorKind(s.meta.author) !== 'user'
+                )
+                const who = new Set(
+                    theirs.map((s) => authorText(s.meta.author, t))
+                )
+                if (who.size === 1)
+                    toast.info(
+                        String(
+                            t('ui.tempMode.proposedBy', {
+                                who: [...who][0],
+                                count: theirs.length,
+                            })
+                        )
+                    )
+            } else if (globalStore.isTempMode) {
+                globalStore.setTempMode(false)
+            }
+            // Steps it could not replay are gone from the review; say
+            // which and why, and keep saying it until read.
+            const issue = await DATA_SERVICE.getWorkbook().getReviewIssue()
+            if (typeof issue === 'string')
+                toast(
+                    String(
+                        t('toolbar.toast.reviewIncomplete', {reason: issue})
+                    ),
+                    {type: 'warning', autoClose: false}
+                )
+            return true
+        }
+
+        // Following an agent's session (desktop only).
+        const follow = useFollow(openBytes)
+        const [followPicker, setFollowPicker] = useState(false)
+
         const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
             const file = e.target.files?.item(0)
             if (!file) return
@@ -303,123 +433,17 @@ export const Toolbar = observer(
             e.target.value = ''
             try {
                 const buf = await file.arrayBuffer()
-                // Use engine.loadFile, NOT DATA_SERVICE.loadWorkbook. The
-                // engine path delegates to the mounted Spreadsheet's own
-                // `loadWorkbook` (engine.ts:loadFile -> mounted.loadWorkbook),
-                // which calls its internal render() + updateDocumentDimensions
-                // and pushes the fresh grid through onGridChange — populating
-                // grid.blockInfos for React. Calling the data service directly
-                // refreshes the worker only; the Svelte side stays on stale
-                // dimensions/blocks and the host never sees blockInfos for the
-                // newly loaded workbook.
-                const grid = await engine.loadFile(
-                    new Uint8Array(buf),
-                    file.name
-                )
-                if (!grid) {
-                    // No grid: the user declined the overwrite prompt, or the
-                    // load failed (the engine surfaces failures via its own
-                    // error event). Either way nothing changed — stay silent.
-                    return
+                // Replaying onto the user's own file would edit the wrong
+                // workbook: stop first.
+                if (follow.view !== undefined) {
+                    await follow.stop()
+                    toast.info(String(t('ui.follow.toast.stoppedForOpen')))
                 }
-                let appData = await DATA_SERVICE.getWorkbook().getAppData()
-                if (isErrorMessage(appData)) appData = []
-                // Reset all host-held, AppData-backed state before applying the
-                // loaded workbook's. A workbook with no `logisheets` AppData
-                // entry would otherwise silently inherit the previously-open
-                // workbook's block fields, craft interactions, and craft state.
-                BLOCK_MANAGER.clear()
-                loadPersistentInteractions(undefined)
-                loadPersistentCraftStates(undefined)
-                const {unreadable} = applyHostAppData(appData, {
-                    parseBlockManager: (data) =>
-                        BLOCK_MANAGER.parseAppData(data),
-                    loadInteractions: loadPersistentInteractions,
-                    loadCraftStates: loadPersistentCraftStates,
-                })
-                if (unreadable) {
-                    // The workbook itself loaded; only the app's side data
-                    // (block colours, craft state) was dropped.
-                    toast(String(t('toolbar.toast.appDataUnreadable')), {
-                        type: 'warning',
-                    })
+                if (await openBytes(new Uint8Array(buf), file.name)) {
+                    toast.success(
+                        String(t('toolbar.toast.fileRead', {name: file.name}))
+                    )
                 }
-                // The workbook's own enum sets win over whatever the host
-                // registry held: they are the thing that persists and the thing
-                // the engine's membership rule is generated from. The host
-                // contributes colour. Without this a workbook authored headless
-                // opens with correct validation and an empty dropdown.
-                try {
-                    await hydrateEnumSetsFromWorkbook(
-                        engine.getWorkbook() as never,
-                        BLOCK_MANAGER.enumSetManager
-                    )
-                } catch {
-                    // The file still opens: the engine validates enum fields
-                    // from its own sets either way, so the cost is a dropdown
-                    // that lists nothing until the next open.
-                    toast(String(t('toolbar.toast.optionListsUnreadable')), {
-                        type: 'warning',
-                    })
-                }
-                // Force a new grid reference so BlockInterfaceComponent
-                // re-renders. During `engine.loadFile` the gridChange listener
-                // already called setGrid(grid), but that fired before the enum
-                // colours and options were merged, so dropdowns would render
-                // empty until something else moved. Passing the same object
-                // reference here would be a React no-op (Object.is bails out);
-                // spread forces a fresh identity.
-                //
-                // The block fields themselves no longer need this: they are
-                // projected from the schema the grid already carries, so there
-                // is no window in which a block renders without them.
-                setGrid({...grid})
-                // Reset to first sheet — host's previous active idx may not
-                // exist in the new workbook (engine.loadFile already rendered
-                // sheet 0 via the mounted component).
-                setActiveSheet(0)
-                setBookName(file.name.replace(/\.[^/.]+$/, ''))
-                // A file can carry a review (steps saved while temp mode was
-                // open): the engine reopens it as the temp branch. Follow it,
-                // and show what is waiting — or leave a previous file's temp
-                // mode, which this workbook does not have.
-                const pending = await DATA_SERVICE.getWorkbook().getTempSteps()
-                if (!isErrorMessage(pending) && pending.length > 0) {
-                    globalStore.setTempMode(true, 'user')
-                    globalStore.requestTempReview()
-                    // A proposal someone else made (an agent through
-                    // logisheets-mcp, Watson, a craft): say whose it is.
-                    const theirs = pending.filter(
-                        (s) => authorKind(s.meta.author) !== 'user'
-                    )
-                    const who = new Set(
-                        theirs.map((s) => authorText(s.meta.author, t))
-                    )
-                    if (who.size === 1)
-                        toast.info(
-                            String(
-                                t('ui.tempMode.proposedBy', {
-                                    who: [...who][0],
-                                    count: theirs.length,
-                                })
-                            )
-                        )
-                } else if (globalStore.isTempMode) {
-                    globalStore.setTempMode(false)
-                }
-                // Steps it could not replay are gone from the review; say
-                // which and why, and keep saying it until read.
-                const issue = await DATA_SERVICE.getWorkbook().getReviewIssue()
-                if (typeof issue === 'string')
-                    toast(
-                        String(
-                            t('toolbar.toast.reviewIncomplete', {reason: issue})
-                        ),
-                        {type: 'warning', autoClose: false}
-                    )
-                toast.success(
-                    String(t('toolbar.toast.fileRead', {name: file.name}))
-                )
             } catch {
                 toast.error(String(t('toolbar.toast.fileReadError')))
             }
@@ -1362,6 +1386,14 @@ export const Toolbar = observer(
         }
         return (
             <div className={styles.host}>
+                <FollowDialog
+                    open={followPicker}
+                    onClose={() => setFollowPicker(false)}
+                    onFollow={(session) => {
+                        setFollowPicker(false)
+                        void follow.start(session)
+                    }}
+                />
                 {/* Hidden file input */}
                 <input
                     ref={fileInputRef}
@@ -1446,6 +1478,22 @@ export const Toolbar = observer(
                             />
                             {t('toolbar.doc.open')}
                         </MenuItem>
+                        {canFollow() && (
+                            <MenuItem
+                                onClick={() => {
+                                    closeFileMenu()
+                                    setFollowPicker(true)
+                                }}
+                                sx={{fontSize: 12}}
+                                data-testid="follow-menu"
+                            >
+                                <VisibilityIcon
+                                    fontSize="small"
+                                    style={{marginRight: 8}}
+                                />
+                                {t('ui.follow.menu')}
+                            </MenuItem>
+                        )}
                         <MenuItem
                             onClick={() => {
                                 closeFileMenu()
@@ -1527,6 +1575,7 @@ export const Toolbar = observer(
                         grid's view (it steps through the grid's changes) and
                         portalled in here, out of the way of the cells. */}
                     <div ref={tempBarSlot} className={styles.tempBarSlot} />
+                    <FollowBar follow={follow} />
                     {/* Document-level actions. Saving lives here rather than
                         only in the File menu because it is the most-used one. */}
                     <Tooltip

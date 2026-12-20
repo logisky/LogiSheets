@@ -29,7 +29,7 @@ macro_rules! define_se_func {
         fn $func(obj: $t, writer: &mut Writer, path: FileLocation) -> ZipResult<WriteProof> {
             writer.start_file(path.clone(), options())?;
             let s = xml_serialize_with_decl(obj);
-            writer.write(s.as_bytes())?;
+            writer.write_all(s.as_bytes())?;
             Ok(WriteProof {
                 path,
                 rtype: $rtype,
@@ -358,7 +358,7 @@ fn write_xl(
                 continue;
             }
             writer.start_file(path, options())?;
-            writer.write(&media.data)?;
+            writer.write_all(&media.data)?;
         }
     }
 
@@ -520,7 +520,7 @@ fn write_logisheets_data(data: LogiSheetsData, writer: &mut Writer) -> ZipResult
     writer.add_directory("logisheets", options())?;
     writer.start_file("logisheets/data.xml", options()).unwrap();
     let s = xml_serialize_with_decl(data);
-    writer.write(s.as_bytes())?;
+    writer.write_all(s.as_bytes())?;
     Ok(WriteProof {
         path: FileLocation::from("logisheets/data.xml"),
         rtype: LOGISHEETS_APP_DATA,
@@ -646,7 +646,7 @@ fn write_worksheet<'a>(
         // resolving. Their content-type overrides come from the pushed proofs.
         for part in drawing.chart_parts {
             writer.start_file(part.path.clone(), options())?;
-            writer.write(&part.data)?;
+            writer.write_all(&part.data)?;
             if !part.rels.is_empty() {
                 write_relationships(
                     Relationships {
@@ -756,7 +756,7 @@ fn write_relationships(obj: Relationships, writer: &mut Writer, path: &str) -> Z
     }
     writer.start_file(path, options())?;
     let s = xml_serialize_with_decl(obj);
-    writer.write(s.as_bytes())?;
+    writer.write_all(s.as_bytes())?;
     Ok(())
 }
 
@@ -873,7 +873,7 @@ fn write_content_types(
     let content_types = ContentTypes { defaults, overides };
     let s = xml_serialize_with_decl(content_types);
     writer.start_file("[Content_Types].xml", options())?;
-    writer.write(s.as_bytes())?;
+    writer.write_all(s.as_bytes())?;
     Ok(())
 }
 

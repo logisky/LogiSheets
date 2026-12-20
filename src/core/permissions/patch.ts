@@ -1,3 +1,4 @@
+import {isFollowing} from '@/core/follow'
 import {
     BlockActor,
     BlockModifyInfo,
@@ -774,6 +775,16 @@ function applyPatch() {
             // and only then let the write through. The engine refuses the
             // write until then, so a declined edit changes nothing.
             const tx0 = params?.transaction as Transaction | undefined
+            // A followed session's workbook is the agent's: the engine's
+            // write lock refuses this anyway; say why, before anything below
+            // offers to carry on from an earlier version.
+            if (isFollowing() && tx0?.payloads.length) {
+                toast.warning(i18n.t('ui.follow.toast.readOnly'))
+                return Promise.resolve({
+                    msg: 'the workbook follows a session running elsewhere, read-only',
+                    ty: 10,
+                })
+            }
             const viewing = globalStore.historyViewing
             if (viewing !== null && tx0?.payloads.length) {
                 const refused = {

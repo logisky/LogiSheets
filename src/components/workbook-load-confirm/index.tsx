@@ -21,6 +21,26 @@ import {
  *
  * Mounted once at the app root so the gate is always registered.
  */
+/** Loads in flight that the user has already agreed to (see below). */
+let confirmedLoads = 0
+
+/**
+ * Run `load` without asking: for a load the user agreed to beforehand, once,
+ * for all of its kind — following an agent's session replaces the workbook
+ * at every restart the agent makes, and the user agreed to that when they
+ * chose to follow.
+ */
+export async function withoutLoadConfirm<T>(
+    load: () => Promise<T>
+): Promise<T> {
+    confirmedLoads++
+    try {
+        return await load()
+    } finally {
+        confirmedLoads--
+    }
+}
+
 export const WorkbookLoadConfirm: React.FC = () => {
     const {t} = useTranslation()
     const engine = useEngine()
@@ -29,15 +49,16 @@ export const WorkbookLoadConfirm: React.FC = () => {
     const resolveRef = useRef<((proceed: boolean) => void) | null>(null)
 
     useEffect(() => {
-        engine.setBeforeLoadWorkbook(
-            () =>
-                new Promise<boolean>((resolve) => {
-                    // Defensive: if a prior request is somehow still pending,
-                    // cancel it before taking over the dialog.
-                    resolveRef.current?.(false)
-                    resolveRef.current = resolve
-                    setOpen(true)
-                })
+        engine.setBeforeLoadWorkbook(() =>
+            confirmedLoads > 0
+                ? Promise.resolve(true)
+                : new Promise<boolean>((resolve) => {
+                      // Defensive: if a prior request is somehow still pending,
+                      // cancel it before taking over the dialog.
+                      resolveRef.current?.(false)
+                      resolveRef.current = resolve
+                      setOpen(true)
+                  })
         )
         return () => engine.setBeforeLoadWorkbook(undefined)
     }, [engine])

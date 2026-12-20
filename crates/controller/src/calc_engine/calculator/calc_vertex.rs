@@ -91,7 +91,7 @@ impl Value {
         match v {
             ast::Value::Blank => Value::Blank,
             ast::Value::Number(f) => Value::Number(f.clone()),
-            ast::Value::Text(s) => Value::Text(s.clone()),
+            ast::Value::Text(s) => Value::Text(s.to_string()),
             ast::Value::Boolean(b) => Value::Boolean(b.clone()),
             ast::Value::Error(e) => Value::Error(e.clone()),
         }
@@ -111,7 +111,7 @@ impl Value {
             // inline strings never loaded; the moment they did, any formula
             // reading a label written that way brought the process down.
             CellValue::InlineStr(rst) => Value::Text(rst.plain_text()),
-            CellValue::FormulaStr(s) => Value::Text(s),
+            CellValue::FormulaStr(s) => Value::Text(*s),
         }
     }
 }

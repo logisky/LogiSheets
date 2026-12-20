@@ -27,7 +27,8 @@ pub struct FormulaExecutor {
     /// These translate into `Vertex::BlockAll(sheet, block)` dirty entries.
     pub dirty_blocks: HashSet<(SheetId, BlockId)>,
     pub dirty_cubes: HashSet<CubeId>,
-    pub trigger: Option<(SheetId, RangeId)>,
+    /// The cell an input wrote (see `RangeExecutor::trigger`).
+    pub trigger: Option<(SheetId, Range)>,
     /// Ephemeral (shadow) cells whose formula was just removed — e.g. a
     /// per-field validation/editability rule cleared to `None`. Removing the
     /// formula only detaches it from the dep graph; the shadow's last computed
@@ -331,6 +332,16 @@ impl FormulaExecutor {
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
                 remove_block_formulas(self, sheet, p.id, ctx)
             }
+            EditPayload::DeleteSheet(p) => {
+                // Runs before the sheet list drops the sheet, so the index
+                // still names it.
+                let sheet = ctx
+                    .fetch_sheet_id_by_index(p.idx)
+                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
+                let mut exec = self;
+                exec.manager.remove_sheet(sheet);
+                Ok(exec)
+            }
             EditPayload::CreateLink(_) => {
                 // Creating a link remaps existing formulas' ranges to the block
                 // (in the range executor). Their dependency edges were built
@@ -353,10 +364,24 @@ impl FormulaExecutor {
             ephemeral_shadows_cleared,
         } = executor;
 
+        // The written cell's own vertex. Registered only when an edge has to
+        // start from it: when a multi-cell range or a cube around it was
+        // dirtied (they then depend on the cell, as before), or for a shadow
+        // cell. Otherwise it is looked up: a cell no formula reads and no
+        // formula sits in has no vertex, and nothing to dirty.
+        let trigger_vertex = trigger.and_then(|(sheet, range)| {
+            let needs_edge = !dirty_ranges.is_empty() || !dirty_cubes.is_empty();
+            let id = if needs_edge || matches!(range, Range::Ephemeral(_)) {
+                Some(ctx.fetch_range_id(&sheet, &range))
+            } else {
+                ctx.lookup_range_id(sheet, &range)
+            };
+            id.map(|id| Vertex::Range(sheet, id))
+        });
+        if let Some(v) = &trigger_vertex {
+            dirty_vertices.insert(v.clone());
+        }
         if let Some((sheet, range)) = trigger {
-            let trigger_vertex = Vertex::Range(sheet, range);
-            dirty_vertices.insert(trigger_vertex);
-
             // A block-cell write must also dirty the virtual node(s) for
             // that block — BlockRef formulas don't have edges into the
             // underlying single-cell range. We always dirty `BlockAll` on
@@ -367,7 +392,7 @@ impl FormulaExecutor {
             //     reach it via BlockAll.
             //   * Over-invalidation is fine; the topo sort still only
             //     re-runs formulas that subscribed.
-            if let Some(Range::Block(BlockRange::Single(bcid))) = ctx.lookup_range(sheet, range) {
+            if let Range::Block(BlockRange::Single(bcid)) = range {
                 match ctx.block_cell_role(sheet, &bcid) {
                     BlockCellRole::Field(field_id) => {
                         dirty_vertices.insert(Vertex::Block(sheet, bcid.block_id, field_id));
@@ -392,9 +417,8 @@ impl FormulaExecutor {
             .into_iter()
             .map(|(s, r)| Vertex::Range(s, r))
             .for_each(|v| {
-                if let Some((sheet, range)) = trigger {
-                    let trigger_vertex = Vertex::Range(sheet, range);
-                    manager.graph.add_dep(v, trigger_vertex);
+                if let Some(t) = &trigger_vertex {
+                    manager.graph.add_dep(v, t.clone());
                 } else {
                     dirty_vertices.insert(v);
                 }
@@ -403,9 +427,8 @@ impl FormulaExecutor {
             .into_iter()
             .map(|r| Vertex::Cube(r))
             .for_each(|v| {
-                if let Some((sheet, range)) = trigger {
-                    let trigger_vertex = Vertex::Range(sheet, range);
-                    manager.graph.add_dep(v, trigger_vertex);
+                if let Some(t) = &trigger_vertex {
+                    manager.graph.add_dep(v, t.clone());
                 } else {
                     dirty_vertices.insert(v);
                 }

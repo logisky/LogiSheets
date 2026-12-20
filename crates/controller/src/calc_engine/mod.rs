@@ -40,12 +40,9 @@ where
         let graph = &formula_manager.graph;
         let rdeps_fetcher = |v: &Vertex| {
             let mut result = vec![];
-            graph
-                .get_rdeps(v)
-                .cloned()
-                .unwrap_or_else(|| imbl::HashSet::new())
-                .into_iter()
-                .for_each(|e| result.push(e));
+            if let Some(set) = graph.get_rdeps(v) {
+                result.extend(set.iter().cloned());
+            }
             result
         };
         let order = calc_order(&rdeps_fetcher, dirty_vertices);

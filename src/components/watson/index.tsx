@@ -41,7 +41,12 @@ import {
     installCraftSkillTools,
     type ChatBubble,
 } from 'logisheets-logician'
-import {getCraftState, setCraftState} from 'logisheets-core'
+import {
+    getCraftState,
+    makeDataConnections,
+    setCraftState,
+} from 'logisheets-core'
+import {getDataConnectionsBackend} from '@/core/data-connections'
 import {injectCraftInteractionAPIs} from '@/components/craft-interaction'
 import {useTempModeControls} from '@/components/temp-mode'
 import {getLocale} from '@/core/i18n/i18n'
@@ -268,6 +273,17 @@ export const Watson = observer(function Watson({
     // user). Inject the host register* fns onto window, then adapt them to
     // logician's CraftInteractionsApi. Same in-process registry the craft panel
     // uses, so widgets render on the canvas overlay layer.
+    // The same connections a craft's page reaches as window.dataConnections,
+    // for craft tools the agent calls (a craft that fetches market data from
+    // the user's database). Desktop only; undefined on the web.
+    const dataConnections = useMemo(() => {
+        const backend = getDataConnectionsBackend()
+        if (!backend) return undefined
+        // Tools have no manager UI to open; the user adds a connection from
+        // the craft panel.
+        const {list, test, query} = makeDataConnections(backend, () => {})
+        return {list, test, query}
+    }, [])
     const craftInteractions = useMemo(() => {
         injectCraftInteractionAPIs(window)
         return makeCraftInteractionsApi(window)
@@ -347,6 +363,7 @@ export const Watson = observer(function Watson({
             ),
             confirm,
             craftInteractions,
+            dataConnections,
             // Read on every write, so flipping the toggle mid-turn applies to
             // the next edit.
             reviewEdits: () => globalStore.reviewAiEdits,
@@ -362,6 +379,7 @@ export const Watson = observer(function Watson({
         baseUrl,
         confirm,
         craftInteractions,
+        dataConnections,
         // A language switch re-issues the system prompt, so the next turn
         // answers in the new one.
         i18n.language,

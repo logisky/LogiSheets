@@ -73,6 +73,119 @@ pub struct CalcConnector<'a> {
     /// this never outlives the state it was built from; within the pass,
     /// `set_cell_value` drops a block's entries whenever it writes into it.
     pub block_range_cache: HashMap<BlockRangeKey, MatrixValue<Value>>,
+    /// Sheet ranges read more than once during this pass (see
+    /// `RangeValueCache`).
+    pub range_value_cache: RangeValueCache,
+    /// Where each key sits among a block's records, for `BLOCKWINDOW` (see
+    /// `BlockKeyIndex`).
+    pub block_key_index: BlockKeyIndex,
+}
+
+/// A block's records in order, and the position of each key among them,
+/// built the first time a pass asks for a window over that block.
+///
+/// Finding a record by key otherwise renders every key of the block and
+/// compares: fine for one BLOCKREF, but a grid of windows asks it once per
+/// cell. A pass writing a KEY cell of the block drops its index (field cells
+/// leave it alone: they move no record), and nothing else moves a record
+/// within a pass.
+#[derive(Default)]
+pub struct BlockKeyIndex {
+    blocks: HashMap<(SheetId, BlockId), (HashMap<String, usize>, Vec<BlockCellId>)>,
+}
+
+/// A range's top-left and bottom-right `(row, col)`, inclusive.
+type RangeBounds = (usize, usize, usize, usize);
+
+/// The values of sheet ranges that formulas read again and again within one
+/// calculation pass.
+///
+/// A column of `=RANK.EQ(B2, $B2:$OA2)` reads the same 380 cells for every
+/// one of its rows, and `COUNT`, `AVERAGE` or `STDEV.S` over that row do it
+/// again; each read is a position-to-id lookup, a map lookup and a conversion
+/// per cell, which made a cross-sectional rank of 380 × 608 cells take
+/// minutes. A range is kept from its SECOND read on — the first only marks
+/// it — so the many ranges read once (a rolling window `B5:B24` per cell)
+/// cost a key, not a copy of their values.
+///
+/// Correct because a connector lives for one pass, in which nothing moves a
+/// cell, and `set_cell_value` drops every kept range that contains the cell
+/// it writes: a later read sees what a fresh one would.
+#[derive(Default)]
+pub struct RangeValueCache {
+    kept: HashMap<SheetId, HashMap<RangeBounds, MatrixValue<Value>>>,
+    /// Cells in `kept`.
+    kept_cells: usize,
+    /// Ranges read once, and the cell that read them.
+    seen: HashMap<(SheetId, RangeBounds), (SheetId, Addr)>,
+}
+
+/// What the cache may hold before it starts over: values (a few tens of MB),
+/// and ranges marked as read once. Starting over costs a range that is read
+/// again one more fetch.
+const RANGE_CACHE_MAX_CELLS: usize = 1 << 20;
+const RANGE_CACHE_MAX_SEEN: usize = 1 << 20;
+
+fn cells_in(b: &RangeBounds) -> usize {
+    (b.2 - b.0 + 1) * (b.3 - b.1 + 1)
+}
+
+impl RangeValueCache {
+    fn get(&self, sheet: SheetId, b: &RangeBounds) -> Option<MatrixValue<Value>> {
+        self.kept.get(&sheet)?.get(b).cloned()
+    }
+
+    /// Whether a range `reader` just fetched should be kept: when another
+    /// cell read it before. Not when the same cell reads it twice, as a
+    /// window formula does (`IF(COUNT(r)<n, NA(), AVERAGE(r))`): kept, a
+    /// column of windows would hold every window for the rest of the pass.
+    fn read_again(&mut self, sheet: SheetId, b: RangeBounds, reader: (SheetId, Addr)) -> bool {
+        if self.seen.len() >= RANGE_CACHE_MAX_SEEN {
+            self.seen.clear();
+        }
+        match self.seen.insert((sheet, b), reader) {
+            Some(first) => first != reader,
+            None => false,
+        }
+    }
+
+    fn keep(&mut self, sheet: SheetId, b: RangeBounds, m: MatrixValue<Value>) {
+        let cells = cells_in(&b);
+        if cells > RANGE_CACHE_MAX_CELLS {
+            return;
+        }
+        if self.kept_cells + cells > RANGE_CACHE_MAX_CELLS {
+            self.kept.clear();
+            self.kept_cells = 0;
+        }
+        if self.kept.entry(sheet).or_default().insert(b, m).is_none() {
+            self.kept_cells += cells;
+        }
+    }
+
+    fn holds_sheet(&self, sheet: SheetId) -> bool {
+        self.kept.get(&sheet).is_some_and(|m| !m.is_empty())
+    }
+
+    /// Forget the kept ranges of `sheet` that contain `(row, col)`; all of
+    /// the sheet's when the cell's place is unknown.
+    fn written(&mut self, sheet: SheetId, at: Option<(usize, usize)>) {
+        let Some(m) = self.kept.get_mut(&sheet) else {
+            return;
+        };
+        let mut dropped = 0;
+        m.retain(|b, _| {
+            let hit = match at {
+                Some((r, c)) => b.0 <= r && r <= b.2 && b.1 <= c && c <= b.3,
+                None => true,
+            };
+            if hit {
+                dropped += cells_in(b);
+            }
+            !hit
+        });
+        self.kept_cells -= dropped;
+    }
 }
 
 impl<'a> GetCurrAddrTrait for CalcConnector<'a> {
@@ -400,7 +513,7 @@ impl<'a> Connector for CalcConnector<'a> {
                     }
                     Reference::Range(start, end) => match r.from_sheet {
                         Some(from_sheet) => self.get_cube_value(from_sheet, sheet_id, start, end),
-                        None => self.get_sheet_calc_range_value(
+                        None => self.get_cached_range_value(
                             sheet_id, start.row, start.col, end.row, end.col,
                         ),
                     },
@@ -452,6 +565,44 @@ impl<'a> Connector for CalcConnector<'a> {
 
     fn cache_block_range(&mut self, key: BlockRangeKey, matrix: MatrixValue<Value>) {
         self.block_range_cache.insert(key, matrix);
+    }
+
+    fn block_window(
+        &mut self,
+        sheet_id: SheetId,
+        block_id: BlockId,
+        field_id: logisheets_base::BlockFieldId,
+        key: &str,
+        count: usize,
+    ) -> Option<Vec<BlockCellId>> {
+        if !self
+            .block_key_index
+            .blocks
+            .contains_key(&(sheet_id, block_id))
+        {
+            // Same records, same order and same key text as BLOCKREF reads;
+            // the first record wins a duplicated key, as it does there.
+            let keys = self.get_all_keys_by_block(sheet_id, block_id);
+            let mut at = HashMap::with_capacity(keys.len());
+            let mut rows = Vec::with_capacity(keys.len());
+            for (i, (text, _, id)) in keys.into_iter().enumerate() {
+                at.entry(text).or_insert(i);
+                rows.push(id);
+            }
+            self.block_key_index
+                .blocks
+                .insert((sheet_id, block_id), (at, rows));
+        }
+        let (at, rows) = self.block_key_index.blocks.get(&(sheet_id, block_id))?;
+        let end = *at.get(key)?;
+        let start = (end + 1).saturating_sub(count);
+        rows[start..=end]
+            .iter()
+            .map(|k| {
+                self.block_schema_manager
+                    .partially_resolve_by_field_id(sheet_id, block_id, *k, field_id)
+            })
+            .collect()
     }
 
     fn commit_calc_values(&mut self, vertex: (SheetId, CellId), result: CalcValue) {
@@ -651,6 +802,34 @@ impl<'a> CalcConnector<'a> {
         matrix
     }
 
+    /// `get_sheet_calc_range_value`, through the pass's `RangeValueCache`
+    /// for ranges of more than one cell.
+    fn get_cached_range_value(
+        &mut self,
+        sheet_id: SheetId,
+        start_row: usize,
+        start_col: usize,
+        end_row: usize,
+        end_col: usize,
+    ) -> CalcValue {
+        if start_row == end_row && start_col == end_col {
+            return self
+                .get_sheet_calc_range_value(sheet_id, start_row, start_col, end_row, end_col);
+        }
+        let b = (start_row, start_col, end_row, end_col);
+        if let Some(m) = self.range_value_cache.get(sheet_id, &b) {
+            return CalcValue::Range(m);
+        }
+        let v = self.get_sheet_calc_range_value(sheet_id, start_row, start_col, end_row, end_col);
+        if let CalcValue::Range(m) = &v {
+            let reader = (self.active_sheet, self.curr_addr);
+            if self.range_value_cache.read_again(sheet_id, b, reader) {
+                self.range_value_cache.keep(sheet_id, b, m.clone());
+            }
+        }
+        v
+    }
+
     fn get_sheet_calc_range_value(
         &mut self,
         sheet_id: SheetId,
@@ -705,7 +884,23 @@ impl<'a> CalcConnector<'a> {
     }
 
     fn set_cell_value(&mut self, sheet_id: SheetId, cell_id: CellId, value: CellValue) {
+        if self.range_value_cache.holds_sheet(sheet_id) {
+            let at = self.navigator.fetch_cell_idx(&sheet_id, &cell_id).ok();
+            self.range_value_cache.written(sheet_id, at);
+        }
         if let CellId::BlockCell(b) = cell_id {
+            if !self.block_key_index.blocks.is_empty()
+                && self
+                    .block_key_index
+                    .blocks
+                    .contains_key(&(sheet_id, b.block_id))
+                && matches!(
+                    self.block_schema_manager.cell_role(sheet_id, &b),
+                    crate::block_manager::schema_manager::schema::BlockCellRole::Key
+                )
+            {
+                self.block_key_index.blocks.remove(&(sheet_id, b.block_id));
+            }
             if !self.block_range_cache.is_empty() {
                 self.block_range_cache
                     .retain(|(s, blk, _, _), _| !(*s == sheet_id && *blk == b.block_id));

@@ -2,7 +2,7 @@ use super::block::BlockPlace;
 use super::fetcher::Fetcher;
 use super::id_manager::IdManager;
 use imbl::{HashMap, Vector};
-use logisheets_base::{BlockId, CellId, ColId, RowId, SheetId};
+use logisheets_base::{BlockId, ColId, RowId, SheetId};
 
 use crate::lock::Locked;
 
@@ -95,8 +95,17 @@ pub struct Cache {
     pub col_index: HashMap<ColId, usize>,
     pub col_id: HashMap<usize, ColId>,
 
-    pub cell_id: HashMap<(usize, usize), CellId>,
-    pub cell_idx: HashMap<CellId, (usize, usize)>,
+    /// A block line's position inside its block, keyed by block. Per line,
+    /// not per cell: `BlockPlace::get_inner_idx` scans the block's lines, so
+    /// this is what makes placing a block cell cheap.
+    ///
+    /// There is deliberately no per-cell cache. One kept every cell ever
+    /// looked up, both ways, and cost a grid 180-600 B a cell, a quarter of
+    /// a formula cell's memory, to save two hash lookups: a normal cell's
+    /// position is its row's and column's, and a block cell's is its block's
+    /// anchor plus its lines'.
+    pub block_row_index: HashMap<(BlockId, RowId), usize>,
+    pub block_col_index: HashMap<(BlockId, ColId), usize>,
 }
 
 impl Cache {
@@ -111,7 +120,7 @@ impl Cache {
 
     // Used in block action handler.
     pub fn clean_cell(&mut self) {
-        self.cell_id.clear();
-        self.cell_idx.clear();
+        self.block_row_index.clear();
+        self.block_col_index.clear();
     }
 }

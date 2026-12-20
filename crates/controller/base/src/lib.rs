@@ -25,7 +25,7 @@ use std::hash::Hash;
 /// A cell's stable identity. It does not change when rows or columns are
 /// inserted or deleted around the cell; ask the worksheet for its current
 /// position.
-#[derive(Clone, Hash, Debug, Eq, PartialEq, Copy, TS)]
+#[derive(Clone, Hash, Debug, Eq, PartialEq, PartialOrd, Ord, Copy, TS)]
 #[ts(file_name = "cell_id.ts", tag = "type")]
 pub enum CellId {
     /// An ordinary grid cell, keyed by its sheet-scoped row and column ids.
@@ -42,7 +42,7 @@ pub enum CellId {
     EphemeralCell(EphemeralId),
 }
 
-#[derive(Clone, Hash, Debug, Eq, PartialEq, Copy, TS)]
+#[derive(Clone, Hash, Debug, Eq, PartialEq, PartialOrd, Ord, Copy, TS)]
 /// Row and column ids of a grid cell. Both are scoped to one sheet.
 #[ts(file_name = "normal_cell_id.ts")]
 pub struct NormalCellId {
@@ -96,7 +96,7 @@ impl RefAbs {
     }
 }
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NormalRange {
     Single(NormalCellId),
     RowRange(RowId, RowId),
@@ -110,7 +110,7 @@ impl NormalRange {
     }
 }
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BlockRange {
     Single(BlockCellId),
     AddrRange(BlockCellId, BlockCellId),
@@ -172,7 +172,7 @@ pub struct ExtRef {
     pub cross: CubeCross,
 }
 
-#[derive(Clone, Hash, Debug, Eq, PartialEq, Copy, TS)]
+#[derive(Clone, Hash, Debug, Eq, PartialEq, PartialOrd, Ord, Copy, TS)]
 /// A cell inside a block. `row`/`col` are the BLOCK's own line ids, not the
 /// sheet's, so they stay valid when the block moves or its lines reorder.
 #[ts(file_name = "block_cell_id.ts", rename_all = "camelCase")]
@@ -247,6 +247,12 @@ impl Error {
 /// needs a text fetcher. `InlineStr` is rich text carried inline (files
 /// written without a shared-string table). `FormulaStr` is the text result of
 /// a formula.
+///
+/// The two text variants are boxed so the enum stays 16 bytes. Every cell of
+/// a sheet stores one, and an inline `CtRst` made all of them 104 bytes —
+/// numbers included — which a persistent map then multiplies several times
+/// over. `Box<String>`, not `Box<str>`: a thin pointer keeps it at 16, a fat
+/// one makes it 24. Guarded by `cell_value_stays_small`.
 #[derive(Debug, Clone)]
 pub enum CellValue {
     Blank,
@@ -254,8 +260,8 @@ pub enum CellValue {
     Error(Error),
     String(TextId),
     Number(f64),
-    InlineStr(CtRst),
-    FormulaStr(String),
+    InlineStr(Box<CtRst>),
+    FormulaStr(Box<String>),
 }
 
 impl Default for CellValue {
@@ -288,7 +294,7 @@ impl CellValue {
             // which is why the sweep should have been `grep` with no filter at
             // all, and now is.
             CellValue::InlineStr(rst) => rst.plain_text(),
-            CellValue::FormulaStr(s) => s.clone(),
+            CellValue::FormulaStr(s) => s.as_ref().clone(),
         }
     }
 
@@ -367,7 +373,7 @@ impl CellValue {
             // panicked when saving any workbook containing formula cells.
             CellValue::FormulaStr(s) => (
                 Some(PlainTextString {
-                    value: s,
+                    value: *s,
                     space: None,
                 }),
                 StCellType::Str,
@@ -403,7 +409,7 @@ impl CellValue {
         // was unreachable for exactly this reason.
         if matches!(t, StCellType::InlineStr) {
             return match is {
-                Some(rst) => CellValue::InlineStr(rst.clone()),
+                Some(rst) => CellValue::InlineStr(Box::new(rst.clone())),
                 None => CellValue::Blank,
             };
         }
@@ -446,12 +452,12 @@ impl CellValue {
                 }
                 StCellType::InlineStr => {
                     if let Some(is) = is {
-                        CellValue::InlineStr(is.clone())
+                        CellValue::InlineStr(Box::new(is.clone()))
                     } else {
                         CellValue::Blank
                     }
                 }
-                StCellType::Str => CellValue::FormulaStr(text.value.clone()),
+                StCellType::Str => CellValue::FormulaStr(Box::new(text.value.clone())),
                 // ISO-8601 in the file; the engine stores dates as serial
                 // numbers like any other number. An unreadable one loads blank
                 // rather than failing the whole workbook.
@@ -578,5 +584,13 @@ mod tests {
         let idx = 0;
         let result = index_to_column_label(idx);
         assert_eq!(result, String::from("A"));
+    }
+
+    /// Every cell stores a CellValue in a persistent map that costs several
+    /// times the entry's size, so a few bytes here are hundreds per cell.
+    /// Box a new large variant rather than growing this.
+    #[test]
+    fn cell_value_stays_small() {
+        assert_eq!(std::mem::size_of::<super::CellValue>(), 16);
     }
 }

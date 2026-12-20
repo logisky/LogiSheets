@@ -35,7 +35,12 @@ import {
 } from '../projection.js'
 import type {ConversationStore} from '../storage.js'
 import {takeIntent, toLlmTool, ToolRegistry} from '../tool.js'
-import type {Tool, ToolContext, WorkbookClient} from '../tool.js'
+import type {
+    Tool,
+    ToolContext,
+    ToolDataConnections,
+    WorkbookClient,
+} from '../tool.js'
 import type {CraftInteractionsApi} from '../craft-interactions-api.js'
 import type {Client} from 'logisheets-web/pure'
 import {reviewingClient, tempBranchIsOpen} from '../tools/temp-branch.js'
@@ -123,6 +128,9 @@ export interface AgentOptions {
      *  ToolContext so craft-interaction tools can reach the host's
      *  overlay-widget state. Omit on headless hosts. */
     craftInteractions?: CraftInteractionsApi
+    /** The user's database connections, for craft tools that query them.
+     *  Omit on hosts without the `dataConnections` capability. */
+    dataConnections?: ToolDataConnections
     /**
      * Whether the user wants to review the agent's edits before they land.
      * When it returns true, every write the agent's tools make opens (or
@@ -152,6 +160,7 @@ export class Agent {
     private confirm: NonNullable<AgentOptions['confirm']>
     private log: NonNullable<AgentOptions['log']>
     private craftInteractions?: CraftInteractionsApi
+    private dataConnections?: ToolDataConnections
     private reviewEdits: () => boolean
 
     constructor(opts: AgentOptions) {
@@ -168,6 +177,7 @@ export class Agent {
         this.confirm = opts.confirm ?? (async () => ({approved: true}))
         this.log = opts.log ?? (() => {})
         this.craftInteractions = opts.craftInteractions
+        this.dataConnections = opts.dataConnections
         this.reviewEdits = opts.reviewEdits ?? (() => false)
     }
 
@@ -395,6 +405,9 @@ export class Agent {
             },
             log: (msg) => this.log(`[${call.name}] ${msg}`),
             craftInteractions: this.craftInteractions,
+            ...(this.dataConnections
+                ? {dataConnections: this.dataConnections}
+                : {}),
         }
         try {
             const result = await tool.handler(input, ctx)

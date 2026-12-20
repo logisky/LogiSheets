@@ -89,15 +89,29 @@ impl RangeManager {
 pub struct SheetRangeManager {
     /// Change normal ranges only through `set_normal_range` /
     /// `remove_normal_range`, which keep `multi_normal_ranges` in step.
-    pub id_to_normal_range: HashMap<RangeId, NormalRange>,
-    pub normal_range_to_id: HashMap<NormalRange, RangeId>,
+    ///
+    /// OrdMap, not HashMap: one entry per cell typed in, and imbl's HashMap
+    /// costs 6-9x the entry size (32-slot nodes allocated whole) against ~2x.
+    pub id_to_normal_range: imbl::OrdMap<RangeId, NormalRange>,
+    pub normal_range_to_id: imbl::OrdMap<NormalRange, RangeId>,
     /// The multi-cell entries of `id_to_normal_range`. Every input registers
     /// a single-cell range for its own cell, so those are nearly all of them;
     /// an input only has to test whether it falls inside the multi-cell ones,
     /// and scanning the whole map made a bulk input quadratic.
     pub multi_normal_ranges: HashMap<RangeId, NormalRange>,
-    pub id_to_block_range: HashMap<RangeId, BlockRange>,
-    pub block_range_to_id: HashMap<BlockRange, RangeId>,
+    /// Change block ranges only through `set_block_range` /
+    /// `remove_block_range`, which keep `multi_block_ranges` in step.
+    ///
+    /// OrdMap for the same reason as the normal ranges: a block of formulas
+    /// registers a range per cell, and as HashMaps these two cost a block
+    /// grid ~1.4 KB a cell more than the same grid in plain cells.
+    pub id_to_block_range: imbl::OrdMap<RangeId, BlockRange>,
+    pub block_range_to_id: imbl::OrdMap<BlockRange, RangeId>,
+    /// The multi-cell entries of `id_to_block_range`, for the same reason as
+    /// `multi_normal_ranges`: a block of n formulas registers n single-cell
+    /// ranges, and testing each input against all of them made filling the
+    /// block quadratic.
+    pub multi_block_ranges: HashMap<RangeId, BlockRange>,
     pub id_to_ephemeral_range: HashMap<RangeId, EphemeralId>,
     pub ephemeral_range_to_id: HashMap<EphemeralId, RangeId>,
     // Range links: a normal range the user references (e.g. `A1:A10`) is
@@ -114,11 +128,12 @@ pub struct SheetRangeManager {
 impl SheetRangeManager {
     pub fn new() -> Self {
         SheetRangeManager {
-            id_to_normal_range: HashMap::new(),
-            normal_range_to_id: HashMap::new(),
+            id_to_normal_range: imbl::OrdMap::new(),
+            normal_range_to_id: imbl::OrdMap::new(),
             multi_normal_ranges: HashMap::new(),
-            id_to_block_range: HashMap::new(),
-            block_range_to_id: HashMap::new(),
+            id_to_block_range: imbl::OrdMap::new(),
+            block_range_to_id: imbl::OrdMap::new(),
+            multi_block_ranges: HashMap::new(),
             id_to_ephemeral_range: HashMap::new(),
             ephemeral_range_to_id: HashMap::new(),
             links: HashMap::new(),
@@ -157,6 +172,23 @@ impl SheetRangeManager {
         Some(range)
     }
 
+    /// Point `id` at `range`, dropping whatever block range it had.
+    pub fn set_block_range(&mut self, id: RangeId, range: BlockRange) {
+        self.remove_block_range(&id);
+        if !range.is_single() {
+            self.multi_block_ranges.insert(id, range);
+        }
+        self.block_range_to_id.insert(range, id);
+        self.id_to_block_range.insert(id, range);
+    }
+
+    pub fn remove_block_range(&mut self, id: &RangeId) -> Option<BlockRange> {
+        let range = self.id_to_block_range.remove(id)?;
+        self.block_range_to_id.remove(&range);
+        self.multi_block_ranges.remove(id);
+        Some(range)
+    }
+
     pub fn convert_normal_range_to_block_range(
         &mut self,
         normal_range: NormalRange,
@@ -164,8 +196,7 @@ impl SheetRangeManager {
     ) {
         if let Some(id) = self.normal_range_to_id.get(&normal_range).copied() {
             self.remove_normal_range(&id);
-            self.id_to_block_range.insert(id, block_range);
-            self.block_range_to_id.insert(block_range, id);
+            self.set_block_range(id, block_range);
         }
     }
 
@@ -192,9 +223,7 @@ impl SheetRangeManager {
 
     pub fn remove_range_id(&mut self, range_id: &RangeId) {
         self.remove_normal_range(range_id);
-        if let Some(range) = self.id_to_block_range.remove(range_id) {
-            self.block_range_to_id.remove(&range);
-        }
+        self.remove_block_range(range_id);
         if let Some(range) = self.id_to_ephemeral_range.remove(range_id) {
             self.ephemeral_range_to_id.remove(&range);
         }
@@ -229,8 +258,7 @@ impl SheetRangeManager {
                     } else {
                         self.next_id + u16::MAX as u32
                     };
-                    self.block_range_to_id.insert(r.clone(), id);
-                    self.id_to_block_range.insert(id, r);
+                    self.set_block_range(id, r);
                     self.next_id += 1;
                     id
                 }

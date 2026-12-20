@@ -25,6 +25,7 @@ const NOT_IN_DISPATCH = new Set([
     // Block references, resolved by the block manager before evaluation.
     'BLOCKREF',
     'BLOCKREFS',
+    'BLOCKWINDOW',
 ])
 
 /** Every name in mod.rs's dispatch `match`, minus internal `#` names. */

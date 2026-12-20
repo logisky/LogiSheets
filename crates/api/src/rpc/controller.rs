@@ -85,6 +85,28 @@ pub fn redo(mgr: &mut Manager, id: usize) -> Result<bool, ErrorMessage> {
     Ok(mgr.workbook_mut(id)?.redo())
 }
 
+/// Lock (`Some(key)`) or unlock (`None`) the workbook against writes.
+pub fn set_write_lock(
+    mgr: &mut Manager,
+    id: usize,
+    key: Option<String>,
+) -> Result<(), ErrorMessage> {
+    mgr.workbook_mut(id)?.set_write_lock(key);
+    Ok(())
+}
+
+/// Undo (`redo == false`) or redo past the write lock, with its key.
+pub fn step_with_key(
+    mgr: &mut Manager,
+    id: usize,
+    key: &str,
+    redo: bool,
+) -> Result<bool, ErrorMessage> {
+    mgr.workbook_mut(id)?
+        .with_write_lock_key(key, |wb| if redo { wb.redo() } else { wb.undo() })
+        .map_err(|msg| ErrorMessage { msg, ty: 10 })
+}
+
 pub fn clean_history(mgr: &mut Manager, id: usize) -> Result<(), ErrorMessage> {
     mgr.workbook_mut(id)?.clear_history();
     Ok(())
@@ -675,23 +697,38 @@ pub fn handle_transaction(
     id: usize,
     transaction: Transaction,
 ) -> Result<ActionEffect, ErrorMessage> {
-    // Process all payloads at once
+    Ok(apply_transaction(mgr.workbook_mut(id)?, transaction))
+}
+
+/// [`handle_transaction`] past the workbook's write lock, with its key. `Err`
+/// for a key that does not open the lock; every other refusal (an earlier
+/// version on show) is an engine rejection as usual.
+pub fn handle_transaction_with_key(
+    mgr: &mut Manager,
+    id: usize,
+    key: &str,
+    transaction: Transaction,
+) -> Result<ActionEffect, ErrorMessage> {
+    mgr.workbook_mut(id)?
+        .with_write_lock_key(key, |wb| apply_transaction(wb, transaction))
+        .map_err(|msg| ErrorMessage { msg, ty: 10 })
+}
+
+fn apply_transaction(wb: &mut Workbook, transaction: Transaction) -> ActionEffect {
     let payloads_action = PayloadsAction {
         payloads: transaction.payloads,
         undoable: transaction.undoable,
         init: false,
     };
-
-    let wb = mgr.workbook_mut(id)?;
     if transaction.amend == Some(true) {
-        return Ok(wb.handle_action_amend(payloads_action, transaction.temp));
+        return wb.handle_action_amend(payloads_action, transaction.temp);
     }
     let meta = transaction.meta.unwrap_or_default();
-    Ok(if transaction.temp {
+    if transaction.temp {
         wb.handle_action_in_temp_status_with(payloads_action, meta)
     } else {
         wb.handle_action_with(payloads_action, meta)
-    })
+    }
 }
 
 // ---- Formula helpers (no workbook state) ----------------------------------

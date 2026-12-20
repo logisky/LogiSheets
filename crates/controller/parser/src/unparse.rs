@@ -168,6 +168,31 @@ impl Stringify for BlockRefNode {
                     ))
                 }
             }
+            BlockRefNode::Window {
+                sheet_id,
+                block_id,
+                field_id,
+                key,
+                count,
+            } => {
+                let key_str = key.unparse(fetcher, curr_sheet, shift)?;
+                let count_str = count.unparse(fetcher, curr_sheet, shift)?;
+                if let Some(((r1, c1), (r2, c2))) = fetcher
+                    .resolve_block_window(*sheet_id, *block_id, *field_id, &key_str, &count_str)
+                {
+                    return Ok(format!("{}:{}", a1(r1, c1), a1(r2, c2)));
+                }
+                let ref_name = fetcher
+                    .fetch_block_ref_name_by_id(*sheet_id, *block_id)
+                    .unwrap_or_else(|| String::from("#REF!"));
+                let field_name = fetcher
+                    .fetch_block_field_name_by_id(*sheet_id, *block_id, *field_id)
+                    .unwrap_or_else(|| String::from("#REF!"));
+                Ok(format!(
+                    "BLOCKWINDOW(\"{}\", {}, \"{}\", {})",
+                    ref_name, key_str, field_name, count_str
+                ))
+            }
             BlockRefNode::Multi {
                 sheet_id,
                 block_id,
@@ -598,7 +623,8 @@ impl Stringify for Error {
             // escape the inner strings per Excel rules (doubled `"`).
             // The key is emitted only when present, so same-row rules
             // written before keys existed come back byte-identical.
-            Error::FieldRef(name, key) => {
+            Error::FieldRef(b) => {
+                let (name, key) = &**b;
                 let escape = |s: &str| s.replace('"', "\"\"");
                 match key {
                     Some(k) => {

@@ -110,6 +110,16 @@ export default defineConfig(({command}) => {
             // in Browse, the way it offers devOnly bundled crafts.
             __SHOW_UNLISTED_CRAFTS__: JSON.stringify(command === 'serve'),
             __APP_LOCALE__: JSON.stringify(craft.locale),
+            // The engine this build runs, to refuse following a session
+            // whose transactions another engine version made.
+            __ENGINE_VERSION__: JSON.stringify(
+                JSON.parse(
+                    fs.readFileSync(
+                        path.resolve(__dirname, 'packages/web/package.json'),
+                        'utf8'
+                    )
+                ).version
+            ),
         },
         // PORT env keeps the contract the webpack dev server had (Playwright
         // e2e passes PORT=<n>).

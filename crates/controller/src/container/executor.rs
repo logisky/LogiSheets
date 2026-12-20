@@ -64,6 +64,13 @@ impl ContainerExecutor {
                 if ctx.is_block_cell_templated(sheet_id, &cell_id) {
                     return Ok((self, false));
                 }
+                // A formula is the formula executor's, as for `CellInput`.
+                // Stored here, its source text became the cell's value until
+                // the first calculation and stayed in the text table for
+                // good: ~600 bytes a cell, never given back.
+                if p.input.starts_with('=') {
+                    return Ok((self, false));
+                }
                 let cell_value =
                     CellValue::from_string(p.input, &mut |t| -> TextId { ctx.fetch_text_id(t) });
                 self.container

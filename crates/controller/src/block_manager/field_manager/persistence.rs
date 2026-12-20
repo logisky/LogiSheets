@@ -27,7 +27,7 @@ pub fn field_renders_to_xml(
     manager: &FieldRenderManager,
     style_manager: &StyleManager,
 ) -> Vec<FieldRenderXml> {
-    manager
+    let mut xs = manager
         .data
         .iter()
         .map(|(render_id, info)| {
@@ -40,7 +40,11 @@ pub fn field_renders_to_xml(
                 diy_render: info.diy_render,
             }
         })
-        .collect()
+        .collect::<Vec<_>>();
+    // In id order, not the hash map's: the same workbook must save to the
+    // same bytes whatever order its renders were created in.
+    xs.sort_by(|a, b| a.render_id.cmp(&b.render_id));
+    xs
 }
 
 pub fn load_field_renders(

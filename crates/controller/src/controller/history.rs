@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use logisheets_base::{BlockId, CellId, SheetId};
 
 use super::cell_input::{self, BlockHeld, StepCells};
+use super::cell_set::CellSet;
 use super::status::Status;
 use super::step_props::PropKey;
 use super::{LineEvent, StepMeta};
@@ -52,8 +53,8 @@ pub struct Step {
     /// transaction. Empty on main-history steps.
     pub payloads: Vec<EditPayload>,
     /// Every cell whose value changed, recalculated dependents included.
-    pub updated_cells: HashSet<(SheetId, CellId)>,
-    pub style_updated: HashSet<(SheetId, CellId)>,
+    pub updated_cells: CellSet,
+    pub style_updated: CellSet,
     /// `updated_cells` judged against `status_before`: which were written,
     /// how many only recalculated. Kept current as the step's state moves (an
     /// amend, an async result), so readers never re-judge.
@@ -86,8 +87,15 @@ impl Step {
     /// moved to the later one's, cells judged again.
     pub fn absorb(&mut self, later: Step) {
         self.payloads.extend(later.payloads);
-        self.updated_cells.extend(later.updated_cells);
-        self.style_updated.extend(later.style_updated);
+        self.cells.judge_again(
+            &self.status_before,
+            &later.status_after,
+            &later.updated_cells,
+        );
+        self.updated_cells
+            .extend(later.updated_cells.iter().copied());
+        self.style_updated
+            .extend(later.style_updated.iter().copied());
         self.lines.extend(later.lines);
         self.blocks.extend(later.blocks);
         self.held.extend(later.held);
@@ -97,15 +105,15 @@ impl Step {
         if later.meta.at.is_some() {
             self.meta.at = later.meta.at;
         }
-        self.rejudge();
     }
 
     /// The state moved on without a step of its own (an amend, an async
     /// result, derived bookkeeping): carry it, and the cells it changed.
     pub fn touch(&mut self, status: Status, cells: impl IntoIterator<Item = (SheetId, CellId)>) {
+        let cells: HashSet<(SheetId, CellId)> = cells.into_iter().collect();
+        self.cells.judge_again(&self.status_before, &status, &cells);
         self.updated_cells.extend(cells);
         self.status_after = status;
-        self.rejudge();
     }
 
     pub fn rejudge(&mut self) {
@@ -140,8 +148,8 @@ impl Step {
             undoable: true,
             merged: 1,
             payloads: vec![],
-            updated_cells: HashSet::new(),
-            style_updated: HashSet::new(),
+            updated_cells: CellSet::default(),
+            style_updated: CellSet::default(),
             cells: StepCells::default(),
             lines: vec![],
             blocks: vec![],
@@ -152,9 +160,15 @@ impl Step {
             children: vec![],
             feedback: None,
         };
+        group.updated_cells = children
+            .iter()
+            .flat_map(|c| c.updated_cells.iter())
+            .collect();
+        group.style_updated = children
+            .iter()
+            .flat_map(|c| c.style_updated.iter())
+            .collect();
         for c in &children {
-            group.updated_cells.extend(c.updated_cells.iter().copied());
-            group.style_updated.extend(c.style_updated.iter().copied());
             group.lines.extend(c.lines.iter().cloned());
             group.blocks.extend(c.blocks.iter().cloned());
             group
@@ -331,8 +345,8 @@ mod tests {
             undoable,
             merged: 1,
             payloads: vec![],
-            updated_cells: HashSet::new(),
-            style_updated: HashSet::new(),
+            updated_cells: CellSet::default(),
+            style_updated: CellSet::default(),
             cells: StepCells::default(),
             lines: vec![],
             blocks: vec![],

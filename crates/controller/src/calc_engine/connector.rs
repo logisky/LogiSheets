@@ -50,6 +50,21 @@ pub trait Connector:
     /// implementation that caches MUST drop a block's entries whenever it
     /// writes a cell of that block, or a later read sees the old values.
     fn cache_block_range(&mut self, _key: BlockRangeKey, _matrix: MatrixValue<Value>) {}
+
+    /// The cells of field `field_id` in the `count` records that end at the
+    /// record keyed `key`, oldest first, in the block's record order; fewer
+    /// when the block starts sooner. `None` when no record has that key.
+    /// Backs `BLOCKWINDOW`.
+    fn block_window(
+        &mut self,
+        _sheet_id: SheetId,
+        _block_id: BlockId,
+        _field_id: logisheets_base::BlockFieldId,
+        _key: &str,
+        _count: usize,
+    ) -> Option<Vec<BlockCellId>> {
+        None
+    }
     fn is_async_func(&self, func_name: &str) -> bool;
     fn get_range(&self, sheet_id: &SheetId, range: &RangeId) -> Option<Range>;
     fn get_active_sheet(&self) -> SheetId;

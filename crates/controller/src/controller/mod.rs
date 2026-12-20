@@ -27,6 +27,7 @@ use logisheets_workbook::logisheets::AppData;
 use logisheets_workbook::prelude::{read, write};
 pub mod block_key_guard;
 pub(crate) mod cell_input;
+pub mod cell_set;
 mod defined_names;
 pub(crate) use defined_names::is_valid_name as is_valid_defined_name;
 pub mod display;
@@ -80,6 +81,18 @@ pub const REVIEW_FORMAT: u32 = 1;
 pub const HISTORY_VIEW_REFUSAL: &str = "an earlier version of the workbook is being viewed, \
      read-only: this write was not applied. Return to the latest version, or resume \
      editing from this one (which discards everything after it), first.";
+
+/// The rejection a write gets while the workbook is write-locked
+/// ([`Controller::set_write_lock`]): it is following a session that runs
+/// elsewhere, and only that session's replayed steps may change it.
+pub const WRITE_LOCK_REFUSAL: &str = "this workbook is read-only while it follows a session \
+     that is running elsewhere: this write was not applied. Stop following it, or save a \
+     copy, to edit.";
+
+/// A keyed write ([`Controller::with_write_lock_key`]) whose key is not the
+/// one the lock was set with.
+pub const WRITE_LOCK_KEY_MISMATCH: &str = "this write carries a key that does not open the \
+     workbook's write lock: it was not applied.";
 
 /// `resume_from` on a step inside a committed temp branch: the branch is one
 /// undo step, so editing can resume only before or after it as a whole.
@@ -260,24 +273,6 @@ pub struct View {
     head: Status,
 }
 
-impl TempStatus {
-    /// Every payload of the live steps, in order — what a commit records.
-    pub fn payloads(&self) -> Vec<crate::edit_action::EditPayload> {
-        self.steps
-            .iter()
-            .flat_map(|s| s.payloads.iter().cloned())
-            .collect()
-    }
-
-    /// Every cell any live step changed.
-    pub fn updated_cells(&self) -> HashSet<(SheetId, CellId)> {
-        self.steps
-            .iter()
-            .flat_map(|s| s.updated_cells.iter().copied())
-            .collect()
-    }
-}
-
 /// What `run_main` does with the action's result.
 enum MainRecord {
     /// A step of its own in the history (or, with `init`, a new start).
@@ -320,6 +315,11 @@ pub struct Controller {
     /// Set while an earlier version is on show (`view_version`): `status` is
     /// then that version, read-only, and the latest state waits here.
     pub viewing: Option<View>,
+    /// Set while the workbook is write-locked ([`Self::set_write_lock`]):
+    /// every write is refused unless it carries this key.
+    write_lock: Option<String>,
+    /// True while a keyed write runs ([`Self::with_write_lock_key`]).
+    lock_open: bool,
     /// The id the next step gets, temp or main.
     next_step_id: StepId,
     pub async_func_manager: AsyncFuncManager,
@@ -360,6 +360,8 @@ impl Default for Controller {
             temp_status: None,
             history: History::default(),
             viewing: None,
+            write_lock: None,
+            lock_open: false,
             next_step_id: BASE_STEP + 1,
         };
         let add_sheet = PayloadsAction::new()
@@ -437,12 +439,59 @@ impl Controller {
         self.temp_status.is_some()
     }
 
+    /// Lock the workbook against writes (`Some(key)`), or lift the lock
+    /// (`None`). While it is locked every write is refused with
+    /// [`WRITE_LOCK_REFUSAL`] — transactions, undo and redo, the temp branch
+    /// and its review, resuming from an earlier version — except those run
+    /// through [`Self::with_write_lock_key`] with the same key. Reading,
+    /// browsing the history and scratch evaluation stay open. For a host
+    /// following a session that runs elsewhere: its own UI cannot edit, and
+    /// its replay of that session's steps can. Not saved with the file.
+    pub fn set_write_lock(&mut self, key: Option<String>) {
+        self.write_lock = key;
+    }
+
+    /// Whether a write made now would be refused for the write lock.
+    pub fn write_locked(&self) -> bool {
+        self.write_lock.is_some() && !self.lock_open
+    }
+
+    /// Run `f` past the write lock, if `key` opens it (an unlocked workbook
+    /// takes any key). Every other refusal still applies: a replayed step
+    /// is refused while an earlier version is on show like any other write.
+    pub fn with_write_lock_key<R>(
+        &mut self,
+        key: &str,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> std::result::Result<R, String> {
+        if self.write_lock.as_deref().is_some_and(|k| k != key) {
+            return Err(WRITE_LOCK_KEY_MISMATCH.to_string());
+        }
+        let was = std::mem::replace(&mut self.lock_open, true);
+        let out = f(self);
+        self.lock_open = was;
+        Ok(out)
+    }
+
+    /// Open the lock for a keyed write; returns what to restore. The key
+    /// was checked by the caller (`Workbook::with_write_lock_key`).
+    pub(crate) fn open_write_lock(&mut self) -> bool {
+        std::mem::replace(&mut self.lock_open, true)
+    }
+
+    pub(crate) fn restore_write_lock(&mut self, was: bool) {
+        self.lock_open = was;
+    }
+
     #[deprecated = "no-op in new design; temp mode is always active when temp_status is Some"]
     pub fn toggle_temp_status(&mut self) {}
 
     /// Discard the temp branch and restore the state it forked from. No-op
     /// without one.
     pub fn clean_temp_status(&mut self) {
+        if self.write_locked() {
+            return;
+        }
         self.leave_view();
         if let Some(temp) = self.temp_status.take() {
             self.status = temp.fork_status;
@@ -465,18 +514,15 @@ impl Controller {
     /// to stay in the merged payload list, so anything replaying the committed
     /// log (the sequencer) re-applied edits the user had taken back.
     pub fn commit_temp_status_with(&mut self, meta: StepMeta) {
+        if self.write_locked() {
+            return;
+        }
         self.leave_view();
         if let Some(temp) = self.temp_status.take() {
             if temp.steps.is_empty() {
                 return;
             }
-            let merged_payloads = PayloadsAction {
-                payloads: temp.payloads(),
-                undoable: true,
-                init: false,
-            };
-            self.version_manager
-                .record(self.status.clone(), merged_payloads, temp.updated_cells());
+            self.version_manager.record(self.status.clone());
             let id = self.new_step_id();
             self.history
                 .record(Step::group(id, meta, temp.steps, temp.fork_status));
@@ -489,20 +535,16 @@ impl Controller {
     /// keeps its own id and meta. No-op without a branch; a branch whose
     /// steps were all undone closes without recording anything.
     pub fn commit_temp_status_separately(&mut self) {
+        if self.write_locked() {
+            return;
+        }
         self.leave_view();
         let Some(temp) = self.temp_status.take() else {
             return;
         };
         for mut step in temp.steps {
-            self.version_manager.record(
-                step.status_after.clone(),
-                PayloadsAction {
-                    payloads: std::mem::take(&mut step.payloads),
-                    undoable: true,
-                    init: false,
-                },
-                step.updated_cells.clone(),
-            );
+            self.version_manager.record(step.status_after.clone());
+            step.payloads = vec![];
             // A temp step is always undoable; on the main history it is an
             // ordinary step, with no payloads kept (see `Step::payloads`).
             step.undoable = true;
@@ -520,6 +562,9 @@ impl Controller {
     /// prefix is the only selection that is always valid. The dropped steps
     /// are gone — they do not land on the redo stack.
     pub fn rollback_temp_status(&mut self, keep: usize) -> bool {
+        if self.write_locked() {
+            return false;
+        }
         let viewed = self.viewing.is_some();
         self.leave_view();
         let Some(temp) = self.temp_status.as_mut() else {
@@ -540,8 +585,7 @@ impl Controller {
         let fork = temp.fork_status.clone();
         temp.version_manager.set_init_status(fork);
         for step in &temp.steps {
-            temp.version_manager
-                .add_status(step.status_after.clone(), Default::default());
+            temp.version_manager.add_status(step.status_after.clone());
         }
         self.status = temp.steps[keep - 1].status_after.clone();
         true
@@ -636,6 +680,9 @@ impl Controller {
     /// ([`RESUME_INSIDE_GROUP`]): the group is one undo step. Returns whether
     /// anything changed.
     pub fn resume_from(&mut self, id: StepId) -> std::result::Result<bool, String> {
+        if self.write_locked() {
+            return Err(WRITE_LOCK_REFUSAL.to_string());
+        }
         let in_temp = self
             .temp_status
             .as_ref()
@@ -678,7 +725,7 @@ impl Controller {
         for step in &self.history.steps[..self.history.cursor] {
             if step.undoable {
                 vm.current_status = step.status_before.clone();
-                vm.add_status(step.status_after.clone(), Default::default());
+                vm.add_status(step.status_after.clone());
             }
         }
         vm.current_status = self.status.clone();
@@ -744,6 +791,9 @@ impl Controller {
     /// Set or clear (`None`, or only whitespace) the reviewer's note on the
     /// pending step `id`. Only a step still under review takes one.
     pub fn set_step_feedback(&mut self, id: StepId, feedback: Option<String>) -> Result<()> {
+        if self.write_locked() {
+            return Err(Error::WriteLocked);
+        }
         let step = self
             .temp_status
             .as_mut()
@@ -800,6 +850,8 @@ impl Controller {
                 ..Default::default()
             },
             viewing: None,
+            write_lock: None,
+            lock_open: false,
             next_step_id: BASE_STEP + 1,
             status,
             version_manager: VersionManager::default(),
@@ -943,8 +995,12 @@ impl Controller {
     }
 
     fn write_refusal(&self) -> Option<&'static str> {
+        // Viewing first: a follower's replay that is refused for this one
+        // knows to wait until the person is back on the latest version.
         if self.viewing.is_some() {
             Some(HISTORY_VIEW_REFUSAL)
+        } else if self.write_locked() {
+            Some(WRITE_LOCK_REFUSAL)
         } else if self.is_in_temp_mode() {
             Some(TEMP_MODE_OPEN_REFUSAL)
         } else {
@@ -1015,8 +1071,8 @@ impl Controller {
             merged: 1,
             payloads,
             cells: cell_input::StepCells::judge(&before, &status_after, &result.updated_cells),
-            updated_cells: result.updated_cells.clone(),
-            style_updated: result.style_updated.clone(),
+            updated_cells: result.updated_cells.iter().collect(),
+            style_updated: result.style_updated.iter().collect(),
             lines,
             blocks,
             held,
@@ -1109,9 +1165,7 @@ impl Controller {
             .collect();
         let status = result.status.clone();
         if let MainRecord::Amend = record {
-            result
-                .version_manager
-                .amend(status.clone(), action, result.updated_cells.clone());
+            result.version_manager.amend(status.clone());
         }
         // Committed write — bump the revision unless nothing actually changed,
         // so readers can detect concurrent edits. A scratch write is put back
@@ -1218,6 +1272,12 @@ impl Controller {
             record_last_error(&msg);
             return ActionEffect::rejected(msg);
         }
+        // Derived bookkeeping follows the steps; anything else is a write.
+        if self.write_locked() && !matches!(record, TempRecord::Internal) {
+            let msg = WRITE_LOCK_REFUSAL.to_string();
+            record_last_error(&msg);
+            return ActionEffect::rejected(msg);
+        }
         // Initialize temp branch on first temp transaction
         if self.temp_status.is_none() {
             // The branch's history must start at the fork point, or its first
@@ -1280,16 +1340,8 @@ impl Controller {
                 };
 
                 match &record {
-                    TempRecord::Step(_) => result.version_manager.record(
-                        result.status.clone(),
-                        action.clone(),
-                        result.updated_cells.clone(),
-                    ),
-                    TempRecord::Amend => result.version_manager.amend(
-                        result.status.clone(),
-                        action.clone(),
-                        result.updated_cells.clone(),
-                    ),
+                    TempRecord::Step(_) => result.version_manager.record(result.status.clone()),
+                    TempRecord::Amend => result.version_manager.amend(result.status.clone()),
                     // Not a step, but undo must not resurrect the pre-shadow
                     // head as if it were current, so the history's notion of
                     // "now" moves with it.
@@ -1542,8 +1594,8 @@ impl Controller {
     /// Undo one step (of the temp branch's history while one is open).
     /// Returns whether anything changed.
     pub fn undo(&mut self) -> bool {
-        // Read-only while an earlier version is on show.
-        if self.viewing.is_some() {
+        // Read-only while an earlier version is on show, or while locked.
+        if self.viewing.is_some() || self.write_locked() {
             return false;
         }
         let changed = if let Some(temp) = &mut self.temp_status {
@@ -1578,7 +1630,7 @@ impl Controller {
     }
 
     pub fn redo(&mut self) -> bool {
-        if self.viewing.is_some() {
+        if self.viewing.is_some() || self.write_locked() {
             return false;
         }
         let changed = if let Some(temp) = &mut self.temp_status {
@@ -1613,6 +1665,9 @@ impl Controller {
     /// by headless/server callers that treat each operation as atomic and
     /// don't want history to accumulate across requests.
     pub fn clear_history(&mut self) {
+        if self.write_locked() {
+            return;
+        }
         if let Some(temp) = &mut self.temp_status {
             temp.version_manager.set_init_status(self.status.clone());
         } else {
@@ -2399,13 +2454,12 @@ mod tests {
         assert!(matches!(value_at(&wb, 0), Some(CellValue::Number(1.0))));
         assert!(value_at(&wb, 1).is_none());
         // The undone step's payload used to ride along in the merged log.
-        let sheet_id = wb.get_sheet_id_by_idx(0).unwrap();
-        let diff = wb
-            .version_manager
-            .current_diffs
-            .get(&sheet_id)
-            .expect("the committed step's diff");
-        assert_eq!(diff.data.len(), 1, "only the live step is recorded");
+        let step = wb.history.steps.last().expect("the committed step");
+        assert_eq!(
+            step.updated_cells.len(),
+            1,
+            "only the live step is recorded"
+        );
     }
 
     #[test]

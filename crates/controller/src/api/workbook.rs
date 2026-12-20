@@ -935,6 +935,33 @@ impl Workbook {
         self.controller.save_version(step, format)
     }
 
+    /// Lock the workbook against writes, or lift the lock (`None`). See
+    /// `Controller::set_write_lock`.
+    pub fn set_write_lock(&mut self, key: Option<String>) {
+        self.controller.set_write_lock(key)
+    }
+
+    /// Whether a write made now would be refused for the write lock.
+    pub fn write_locked(&self) -> bool {
+        self.controller.write_locked()
+    }
+
+    /// Run `f` past the write lock when `key` opens it; `Err` when it does
+    /// not. See `Controller::with_write_lock_key`.
+    pub fn with_write_lock_key<R>(
+        &mut self,
+        key: &str,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> std::result::Result<R, String> {
+        // The check runs on the controller; the work runs on `self`, so the
+        // wrapper's own bookkeeping (shadows, positioners) happens too.
+        self.controller.with_write_lock_key(key, |_| ())?;
+        let was = self.controller.open_write_lock();
+        let out = f(self);
+        self.controller.restore_write_lock(was);
+        Ok(out)
+    }
+
     /// Like `handle_action(EditAction::Undo)` but without the
     /// conditional-formatting re-sync that path does. Returns whether
     /// anything changed.
@@ -2600,8 +2627,12 @@ fn collect_func_ids(node: &ast::Node, out: &mut BTreeSet<FuncId>) {
                 collect_func_ids(arg, out);
             }
         }
-        ast::PureNode::BlockRef(b) => match b {
+        ast::PureNode::BlockRef(b) => match &**b {
             ast::BlockRefNode::Single { key, .. } => collect_func_ids(key, out),
+            ast::BlockRefNode::Window { key, count, .. } => {
+                collect_func_ids(key, out);
+                collect_func_ids(count, out);
+            }
             ast::BlockRefNode::Multi {
                 key_condition,
                 field_condition,
@@ -3908,6 +3939,270 @@ mod history_tests {
         assert_eq!((last.cell_count, last.recalculated_count), (1, 1));
     }
 
+    fn try_write(wb: &mut Workbook, payloads: Vec<EditPayload>) -> bool {
+        let effect = wb.handle_action_with(
+            PayloadsAction {
+                payloads,
+                undoable: true,
+                init: false,
+            },
+            meta("user", "edit"),
+        );
+        matches!(effect.status, StatusCode::Ok(_))
+    }
+
+    // A sheet part above ~416 KB used to come back cut off mid-row: the
+    // writer called `Write::write` and ignored how much of the buffer the
+    // deflating zip writer took. Everything past the cut was lost, silently.
+    #[test]
+    fn a_large_sheet_saves_whole() {
+        fn col(mut c: usize) -> String {
+            let mut s = String::new();
+            c += 1;
+            while c > 0 {
+                s.insert(0, (b'A' + ((c - 1) % 26) as u8) as char);
+                c = (c - 1) / 26;
+            }
+            s
+        }
+        let (syms, days) = (150usize, 40usize);
+        let mut wb = Workbook::default();
+        let mut ps = vec![];
+        for d in 0..days {
+            for s in 0..syms {
+                ps.push(input(d, s, &format!("{}", 10 + d)));
+            }
+        }
+        write(&mut wb, false, "user", ps);
+        let mut ps = vec![];
+        for d in 0..days - 1 {
+            for s in 0..syms {
+                let c = col(s);
+                ps.push(input(
+                    d,
+                    syms + 1 + s,
+                    &format!("={}{}/{}{}-1", c, d + 2, c, d + 1),
+                ));
+            }
+        }
+        let n = ps.len();
+        write(&mut wb, false, "user", ps);
+        let bytes = wb.save().unwrap();
+        let back = Workbook::from_file(&bytes, "x".into()).unwrap();
+        let ws = back.get_sheet_by_idx(0).unwrap();
+        let mut kept = 0;
+        for d in 0..days - 1 {
+            for s in 0..syms {
+                if ws
+                    .get_formula(d, syms + 1 + s)
+                    .map(|f| !f.is_empty())
+                    .unwrap_or(false)
+                {
+                    kept += 1;
+                }
+            }
+        }
+        assert_eq!(kept, n, "formulas kept across save/load");
+    }
+
+    #[test]
+    fn a_write_locked_workbook_takes_only_writes_with_its_key() {
+        let mut wb = Workbook::default();
+        write(&mut wb, true, "user", vec![input(0, 0, "1")]);
+        wb.set_write_lock(Some("k".into()));
+
+        // Every way in is closed: a step, undo, redo, the temp branch.
+        assert!(!try_write(&mut wb, vec![input(0, 0, "2")]));
+        assert!(!wb.undo());
+        temp(&mut wb, "ai", vec![input(1, 0, "x")]);
+        assert!(!wb.is_in_temp_mode());
+        assert!(wb.resume_from(0).is_err());
+        assert_eq!(a(&wb, 0), num(1.0));
+
+        // The key opens it, for that call only.
+        assert!(
+            wb.with_write_lock_key("k", |wb| try_write(wb, vec![input(0, 0, "3")]))
+                .unwrap()
+        );
+        assert_eq!(a(&wb, 0), num(3.0));
+        assert!(wb.with_write_lock_key("k", |wb| wb.undo()).unwrap());
+        assert_eq!(a(&wb, 0), num(1.0));
+        assert!(wb.with_write_lock_key("k", |wb| wb.redo()).unwrap());
+        assert!(!try_write(&mut wb, vec![input(0, 0, "4")]));
+        // Another key does not.
+        assert!(wb.with_write_lock_key("other", |_| ()).is_err());
+
+        // Browsing is open, and a keyed write still waits for the latest
+        // version — the follower queues instead.
+        let first = wb.get_history().entries[0].step.id;
+        assert!(wb.view_version(Some(first)).unwrap());
+        assert!(
+            !wb.with_write_lock_key("k", |wb| try_write(wb, vec![input(0, 0, "5")]))
+                .unwrap()
+        );
+        assert!(wb.view_version(None).unwrap());
+
+        wb.set_write_lock(None);
+        assert!(try_write(&mut wb, vec![input(0, 0, "6")]));
+        assert_eq!(a(&wb, 0), num(6.0));
+    }
+
+    // Deleting a sheet drops its formulas and what they depend on, so a
+    // host that adds and deletes large sheets gets the memory back. Undo
+    // brings them back from the history's earlier version; a sheet that
+    // refers into the deleted one keeps its formula.
+    #[test]
+    fn deleting_a_sheet_forgets_its_formulas_and_undo_restores_them() {
+        use crate::edit_action::{CreateSheet, DeleteSheet};
+        use crate::formula_manager::Vertex;
+        let on = |sheet_idx: usize, row: usize, col: usize, content: &str| {
+            EditPayload::CellInput(CellInput {
+                sheet_idx,
+                row,
+                col,
+                content: content.to_string(),
+            })
+        };
+        let value = |wb: &Workbook, sheet: usize, row: usize, col: usize| {
+            format!(
+                "{:?}",
+                wb.get_sheet_by_idx(sheet)
+                    .unwrap()
+                    .get_value(row, col)
+                    .unwrap()
+            )
+        };
+        let sheet_of = |v: &Vertex| match v {
+            Vertex::Range(s, _)
+            | Vertex::Block(s, _, _)
+            | Vertex::BlockKey(s, _)
+            | Vertex::BlockAll(s, _) => Some(*s),
+            _ => None,
+        };
+        let held = |wb: &Workbook, sheet| {
+            let fm = &wb.controller.status.formula_manager;
+            let formulas = fm.formulas.keys().filter(|(s, _)| *s == sheet).count();
+            let edges = fm
+                .graph
+                .deps
+                .keys()
+                .filter(|v| sheet_of(v) == Some(sheet))
+                .count();
+            (formulas, edges)
+        };
+        let mut wb = Workbook::default();
+        let first = wb.get_sheet_name_by_idx(0).unwrap();
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![
+                on(0, 0, 0, "1"),
+                on(0, 1, 0, "2"),
+                EditPayload::CreateSheet(CreateSheet {
+                    idx: 1,
+                    new_name: "T".into(),
+                }),
+                EditPayload::CreateSheet(CreateSheet {
+                    idx: 2,
+                    new_name: "U".into(),
+                }),
+            ],
+        );
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![
+                on(1, 0, 1, &format!("={first}!A1*10")),
+                on(1, 1, 1, &format!("=SUM({first}!A1:A2)")),
+                on(2, 0, 0, "=T!B1+1"),
+            ],
+        );
+        assert_eq!(value(&wb, 1, 0, 1), num(10.0));
+        assert_eq!(value(&wb, 1, 1, 1), num(3.0));
+        assert_eq!(value(&wb, 2, 0, 0), num(11.0));
+        let t = wb
+            .controller
+            .status
+            .sheet_info_manager
+            .get_sheet_id(1)
+            .unwrap();
+        let u = wb
+            .controller
+            .status
+            .sheet_info_manager
+            .get_sheet_id(2)
+            .unwrap();
+        assert_eq!(held(&wb, t).0, 2);
+
+        let delete = EditPayload::DeleteSheet(DeleteSheet { idx: 1 });
+        write(&mut wb, true, "user", vec![delete]);
+        assert_eq!(held(&wb, t), (0, 0));
+        // U still holds its formula over the deleted sheet.
+        assert_eq!(held(&wb, u).0, 1);
+        // Editing what T referred to is harmless now that T is gone.
+        write(&mut wb, true, "user", vec![on(0, 0, 0, "5")]);
+
+        assert!(wb.undo());
+        assert!(wb.undo());
+        assert_eq!(held(&wb, t).0, 2);
+        assert_eq!(value(&wb, 1, 0, 1), num(10.0));
+        assert!(wb.redo());
+        assert_eq!(held(&wb, t), (0, 0));
+        assert!(wb.undo());
+        // Restored with its edges: an edit recomputes T, and U through it.
+        write(&mut wb, true, "user", vec![on(0, 0, 0, "3")]);
+        assert_eq!(value(&wb, 1, 0, 1), num(30.0));
+        assert_eq!(value(&wb, 1, 1, 1), num(5.0));
+        assert_eq!(value(&wb, 2, 0, 0), num(31.0));
+    }
+
+    // Range formulas register their edges through Graph::add_dep, which edits
+    // the live graph in place. Undo and redo must still land on graphs that
+    // recompute correctly: each version's edges, no more, no fewer.
+    #[test]
+    fn range_formula_edges_survive_undo_and_redo() {
+        let mut wb = Workbook::default();
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![input(0, 0, "1"), input(1, 0, "2"), input(2, 0, "3")],
+        );
+        // Two formulas over the same range: the second re-adds its edges.
+        write(&mut wb, true, "user", vec![input(4, 0, "=SUM(A1:A3)")]);
+        write(&mut wb, true, "user", vec![input(5, 0, "=SUM(A1:A3)*10")]);
+        assert_eq!(a(&wb, 5), num(60.0));
+
+        // Back to before the second formula; the first still follows A2.
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 5), format!("{:?}", crate::Value::Empty));
+        write(&mut wb, true, "user", vec![input(1, 0, "20")]);
+        assert_eq!(a(&wb, 4), num(24.0));
+
+        // Undo the edit and the first formula; redo both; it still follows
+        // every cell of the range.
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 4), num(6.0));
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 4), format!("{:?}", crate::Value::Empty));
+        assert!(wb.redo());
+        assert_eq!(a(&wb, 4), num(6.0));
+        write(&mut wb, true, "user", vec![input(0, 0, "100")]);
+        assert_eq!(a(&wb, 4), num(105.0));
+
+        // Then a second formula over the same range re-adds those edges.
+        write(&mut wb, true, "user", vec![input(5, 0, "=SUM(A1:A3)*10")]);
+        assert_eq!(a(&wb, 5), num(1050.0));
+        write(&mut wb, true, "user", vec![input(2, 0, "0")]);
+        assert_eq!(a(&wb, 4), num(102.0));
+        assert_eq!(a(&wb, 5), num(1020.0));
+        assert!(wb.undo());
+        assert_eq!(a(&wb, 4), num(105.0));
+        assert_eq!(a(&wb, 5), num(1050.0));
+    }
+
     #[test]
     fn undo_and_redo_move_the_cursor_and_a_new_write_drops_the_rest() {
         let mut wb = Workbook::default();
@@ -4219,6 +4514,42 @@ mod history_tests {
         assert_eq!((h.entries.len(), h.cursor), (1, 0));
         wb.handle_action(EditAction::Redo);
         assert_eq!(a(&wb, 0), num(1.0));
+    }
+
+    /// A run of non-undoable writes is one step that grows; each write judges
+    /// only its own cells. The verdict must be the one judging the whole run
+    /// at once gives — including cells a later write puts back.
+    #[test]
+    fn a_growing_step_judges_only_new_cells_and_agrees_with_judging_it_whole() {
+        use crate::controller::cell_input::StepCells;
+        let mut wb = Workbook::default();
+        write(
+            &mut wb,
+            true,
+            "user",
+            vec![input(0, 0, "1"), input(0, 1, "=A1*2")],
+        );
+        let run: Vec<Vec<EditPayload>> = vec![
+            vec![input(0, 0, "5")],                   // A1 written, B1 recalculated
+            vec![input(0, 2, "7")],                   // C1 written
+            vec![input(0, 3, "=B1+1")],               // D1 written
+            vec![input(0, 0, "1")],                   // A1 back: neither A1 nor B1
+            vec![input(0, 2, "8"), input(0, 4, "x")], // C1 again, E1 new
+        ];
+        for ps in run {
+            write(&mut wb, false, "craft", ps);
+            let h = &wb.controller.history;
+            let s = h.steps.last().unwrap();
+            let whole = StepCells::judge(&s.status_before, &s.status_after, &s.updated_cells);
+            assert_eq!(s.cells.written, whole.written);
+            assert_eq!(s.cells.recalculated, whole.recalculated);
+        }
+        let h = wb.get_history();
+        assert_eq!(h.entries.len(), 2, "the run is one step");
+        let s = &h.entries[1].step;
+        // C1, D1, E1 written; A1 put back; B1 back to its value; D1 is new so
+        // written, not recalculated.
+        assert_eq!((s.cell_count, s.recalculated_count), (3, 0));
     }
 }
 

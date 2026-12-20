@@ -16,7 +16,9 @@ pub use executors::FormulaExecutor;
 #[derive(Debug, Clone)]
 pub struct FormulaManager {
     pub graph: Graph<Vertex>,
-    pub formulas: HashMap<(SheetId, CellId), ast::Node>,
+    // OrdMap, not HashMap: one entry per cell, and imbl's HashMap costs
+    // 6-9x the entry size (32-slot nodes allocated whole) against ~2x.
+    pub formulas: imbl::OrdMap<(SheetId, CellId), ast::Node>,
     pub names: HashMap<NameId, ast::Node>,
 }
 
@@ -24,7 +26,7 @@ impl FormulaManager {
     pub fn new() -> Self {
         FormulaManager {
             graph: Graph::<Vertex>::new(),
-            formulas: HashMap::new(),
+            formulas: imbl::OrdMap::new(),
             names: HashMap::new(),
         }
     }
@@ -108,15 +110,21 @@ fn collect_names(ast: &ast::Node, out: &mut Vec<NameId>) {
     match &ast.pure {
         ast::PureNode::Func(func) => func.args.iter().for_each(|a| collect_names(a, out)),
         ast::PureNode::Reference(ast::CellReference::Name(n)) => out.push(*n),
-        ast::PureNode::BlockRef(ast::BlockRefNode::Single { key, .. }) => collect_names(key, out),
-        ast::PureNode::BlockRef(ast::BlockRefNode::Multi {
-            key_condition,
-            field_condition,
-            ..
-        }) => {
-            collect_names(key_condition, out);
-            collect_names(field_condition, out);
-        }
+        ast::PureNode::BlockRef(b) => match &**b {
+            ast::BlockRefNode::Single { key, .. } => collect_names(key, out),
+            ast::BlockRefNode::Window { key, count, .. } => {
+                collect_names(key, out);
+                collect_names(count, out);
+            }
+            ast::BlockRefNode::Multi {
+                key_condition,
+                field_condition,
+                ..
+            } => {
+                collect_names(key_condition, out);
+                collect_names(field_condition, out);
+            }
+        },
         _ => {}
     }
 }
@@ -130,7 +138,58 @@ fn collect_names(ast: &ast::Node, out: &mut Vec<NameId>) {
 /// `executors/mod.rs::execute`), because the set of cells in a block can
 /// change dynamically and we don't want to maintain explicit graph edges for
 /// each block-cell.
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+impl FormulaManager {
+    /// Forget a deleted sheet's formulas and what they depend on. Formulas
+    /// elsewhere that refer into the sheet keep their edges, as they do for
+    /// any deleted cell. Undo is unaffected: the history holds the earlier
+    /// version, which still has them.
+    ///
+    /// Without this, a deleted sheet's formulas and edges stayed for good: a
+    /// host that adds and deletes large sheets (factor-lab's trials) ran the
+    /// engine out of memory. Vertices order by variant, then sheet, so each
+    /// sheet's are a contiguous key range and only they are visited.
+    pub fn remove_sheet(&mut self, sheet: SheetId) {
+        use logisheets_base::{NormalCellId, RangeId};
+        let mut vertices: Vec<Vertex> = vec![];
+        let ranges: [(Vertex, Vertex); 4] = [
+            (Vertex::Range(sheet, 0), Vertex::Range(sheet, RangeId::MAX)),
+            (
+                Vertex::Block(sheet, 0, 0),
+                Vertex::Block(sheet, BlockId::MAX, BlockFieldId::MAX),
+            ),
+            (
+                Vertex::BlockKey(sheet, 0),
+                Vertex::BlockKey(sheet, BlockId::MAX),
+            ),
+            (
+                Vertex::BlockAll(sheet, 0),
+                Vertex::BlockAll(sheet, BlockId::MAX),
+            ),
+        ];
+        for (lo, hi) in ranges {
+            vertices.extend(self.graph.deps.range(lo..=hi).map(|(v, _)| v.clone()));
+        }
+        for v in &vertices {
+            self.graph.remove_out_edges(v);
+        }
+        let first = (sheet, CellId::NormalCell(NormalCellId { row: 0, col: 0 }));
+        let cells: Vec<(SheetId, CellId)> = self
+            .formulas
+            .range(first..)
+            .take_while(|((s, _), _)| *s == sheet)
+            .map(|(k, _)| *k)
+            .collect();
+        for k in cells {
+            self.formulas.remove(&k);
+        }
+    }
+}
+
+// Ord is derived, so it agrees with Eq: vertices key OrdMaps in the graph.
+// A hand-written order once ignored the sheet of `Range` and tied every
+// block variant, which as a map key merged different vertices (and is not a
+// total order, which `sort` may panic on).
+#[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Vertex {
     Range(SheetId, RangeId),
     Cube(CubeId),
@@ -149,23 +208,34 @@ pub enum Vertex {
     BlockAll(SheetId, BlockId),
 }
 
-impl Ord for Vertex {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        match (self, other) {
-            (Vertex::Range(_, r1), Vertex::Range(_, r2)) => r1.cmp(r2),
-            (Vertex::Cube(c1), Vertex::Cube(c2)) => c1.cmp(c2),
-            (Vertex::Ext(e1), Vertex::Ext(e2)) => e1.cmp(e2),
-            (Vertex::Name(n1), Vertex::Name(n2)) => n1.cmp(n2),
-            (Vertex::Range(_, _), _) => std::cmp::Ordering::Less,
-            (Vertex::Name(_), _) => std::cmp::Ordering::Less,
-            (Vertex::Cube(_), _) => std::cmp::Ordering::Greater,
-            _ => std::cmp::Ordering::Equal,
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::Vertex;
+    use std::cmp::Ordering;
 
-impl PartialOrd for Vertex {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
+    /// Vertices key the graph's OrdMaps, so Ord must agree with Eq: two
+    /// different vertices are never "equal". Range ids are numbered per
+    /// sheet, so `Range(0, 5)` and `Range(1, 5)` both exist.
+    #[test]
+    fn vertex_order_agrees_with_eq() {
+        let vs = [
+            Vertex::Range(0, 5),
+            Vertex::Range(1, 5),
+            Vertex::Range(0, 6),
+            Vertex::Cube(5),
+            Vertex::Ext(5),
+            Vertex::Name(5),
+            Vertex::Block(0, 1, 2),
+            Vertex::Block(0, 1, 3),
+            Vertex::BlockKey(0, 1),
+            Vertex::BlockAll(0, 1),
+            Vertex::BlockAll(1, 1),
+        ];
+        for a in &vs {
+            for b in &vs {
+                assert_eq!(a.cmp(b) == Ordering::Equal, a == b, "{a:?} vs {b:?}");
+                assert_eq!(a.cmp(b), b.cmp(a).reverse(), "{a:?} vs {b:?}");
+            }
+        }
     }
 }
