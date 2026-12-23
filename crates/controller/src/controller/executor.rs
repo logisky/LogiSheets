@@ -29,6 +29,7 @@ use crate::{
     image_manager::ImageExecutor,
     navigator::{NavExecutor, Navigator},
     range_manager::RangeExecutor,
+    range_manager::block_lines::{LineChange, follow_block_lines},
     settings::CalcConfig,
     sid_assigner::ShadowIdAssigner,
     version_manager::VersionManager,
@@ -319,6 +320,30 @@ impl<'a> Executor<'a> {
                 payload.clone(),
             )?;
         result.status.data_validation_manager = dv_executor.manager;
+
+        let mut range_executor = range_executor;
+        if let Some((sheet_idx, block, change)) = block_line_change(&payload) {
+            let sheet = result
+                .status
+                .sheet_info_manager
+                .get_sheet_id(sheet_idx)
+                .ok_or(BasicError::SheetIdxExceed(sheet_idx))?;
+            let affected = follow_block_lines(
+                &mut range_executor.manager,
+                sheet,
+                block,
+                old_navigator.get_block_place(&sheet, &block)?,
+                nav_executor.nav.get_block_place(&sheet, &block)?,
+                change,
+            );
+            let on_sheet = |id| (sheet, id);
+            range_executor
+                .dirty_ranges
+                .extend(affected.dirty.into_iter().map(on_sheet));
+            range_executor
+                .removed_ranges
+                .extend(affected.removed.into_iter().map(on_sheet));
+        }
 
         let mut dirty_ranges = range_executor.dirty_ranges;
         range_executor.removed_ranges.into_iter().for_each(|e| {
@@ -931,6 +956,20 @@ impl<'a> Executor<'a> {
             ephemeral_shadows_cleared: HashSet::new(),
         };
         executor.execute(payload, &mut ctx)
+    }
+}
+
+/// The block whose lines `payload` adds, removes or reorders, if it does.
+fn block_line_change(payload: &EditPayload) -> Option<(usize, BlockId, LineChange)> {
+    use LineChange::{Edited, Reordered, Resized};
+    match payload {
+        EditPayload::InsertRowsInBlock(p) => Some((p.sheet_idx, p.block_id, Edited)),
+        EditPayload::InsertColsInBlock(p) => Some((p.sheet_idx, p.block_id, Edited)),
+        EditPayload::DeleteRowsInBlock(p) => Some((p.sheet_idx, p.block_id, Edited)),
+        EditPayload::DeleteColsInBlock(p) => Some((p.sheet_idx, p.block_id, Edited)),
+        EditPayload::ResizeBlock(p) => Some((p.sheet_idx, p.id, Resized)),
+        EditPayload::ReorderBlockLines(p) => Some((p.sheet_idx, p.block_id, Reordered)),
+        _ => None,
     }
 }
 

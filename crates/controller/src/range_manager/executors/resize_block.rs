@@ -1,8 +1,8 @@
 use crate::Error;
 use crate::range_manager::{ctx::RangeExecCtx, executors::occupy_addr_range};
 
-use super::{RangeExecutor, RangeUpdateType};
-use logisheets_base::{BlockId, BlockRange, RangeId, SheetId};
+use super::RangeExecutor;
+use logisheets_base::{BlockId, SheetId};
 
 pub fn resize_block<C>(
     exec_ctx: RangeExecutor,
@@ -21,16 +21,6 @@ where
     let new_row_cnt = new_row_cnt.unwrap_or(old_row_cnt);
     let new_col_cnt = new_col_cnt.unwrap_or(old_col_cnt);
 
-    let col_min = if new_col_cnt < old_col_cnt {
-        new_col_cnt
-    } else {
-        old_col_cnt
-    };
-    let row_min = if new_row_cnt < old_row_cnt {
-        new_row_cnt
-    } else {
-        old_row_cnt
-    };
     let mut result = exec_ctx;
 
     if new_row_cnt > old_row_cnt || new_col_cnt > old_col_cnt {
@@ -43,34 +33,6 @@ where
         // If the new block is larger than the old block, we need to occupy the new block
         result = occupy_addr_range(result, sheet_id, master_cell, end_cell, ctx)?;
     }
-
-    let mut func = |range: &BlockRange, _: &RangeId| -> Result<RangeUpdateType, Error> {
-        Ok(match range {
-            BlockRange::Single(c) => {
-                if c.block_id == block {
-                    let (row, col) = ctx.fetch_block_cell_index(&sheet_id, c)?;
-                    if row >= row_min || col >= col_min {
-                        RangeUpdateType::Removed
-                    } else {
-                        RangeUpdateType::None
-                    }
-                } else {
-                    RangeUpdateType::None
-                }
-            }
-            BlockRange::AddrRange(start, end) => {
-                if start.block_id == block && end.block_id == block {
-                    let (end_row, end_col) = ctx.fetch_block_cell_index(&sheet_id, end)?;
-                    if end_row >= row_min || end_col >= col_min {
-                        RangeUpdateType::Removed
-                    } else {
-                        RangeUpdateType::None
-                    }
-                } else {
-                    RangeUpdateType::None
-                }
-            }
-        })
-    };
-    result.block_range_update(&sheet_id, &mut func)
+    // The ranges on the block itself: `block_lines::follow_block_lines`.
+    Ok(result)
 }
