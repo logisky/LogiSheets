@@ -23,6 +23,7 @@ use crate::{
 pub use self::error::SaveError;
 type Result<T> = std::result::Result<T, BasicError>;
 
+pub(crate) mod block_origin;
 mod error;
 mod external_links;
 pub(crate) mod pivot_ooxml;

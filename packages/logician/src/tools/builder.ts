@@ -48,6 +48,7 @@ import type {
     BlockActor,
     BlockInfo,
     BlockOp,
+    BlockOrigin,
     BlockSchemaFieldEntry,
     CellInfo,
     Client,
@@ -2207,6 +2208,12 @@ interface DescribeBlockOutput {
     /** The craft that owns the block, `null` for one a person made. */
     owner: string | null
     /**
+     * Who made the block and what its data was read from, `null` when nobody
+     * recorded it. A source with `observed` was run by the host itself; one
+     * without is only what the writer said.
+     */
+    origin: BlockOrigin | null
+    /**
      * Which operations are closed to you. Absent keys are open. You are not
      * the owner of a block some other craft built, so an entry here for
      * anything you were about to do means: do not, and say why.
@@ -2250,6 +2257,8 @@ export const describeBlock: Tool<DescribeBlockInput, DescribeBlockOutput> = {
             'block it analyses: that counts the same numbers twice. A field with ' +
             '`aggregates` set is engine-computed from the source; writes to it are ' +
             'dropped, and you change it by changing the declaration.',
+        '',
+        "`origin` says who made the block, when, and what its data was read from (a query's exact SQL, for one). Quote it when asked where numbers came from; when it is null, say that nobody recorded it rather than guessing.",
         '',
         'Pass `include_rows: true` to additionally include current cell values as `rows[].values[fieldName]`. Off by default to save tokens — use it when the agent actually needs to inspect data, not when it only needs the shape.',
     ].join('\n'),
@@ -2517,6 +2526,7 @@ export const describeBlock: Tool<DescribeBlockInput, DescribeBlockOutput> = {
                 : undefined,
             description: nonEmpty(block.description),
             owner: nonEmpty(block.owner),
+            origin: block.origin ?? null,
             block_id: block.blockId,
             sheet: sheetName,
             sheet_idx: block.sheetIdx,

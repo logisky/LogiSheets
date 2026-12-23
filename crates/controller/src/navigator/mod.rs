@@ -337,7 +337,7 @@ impl Navigator {
         self.get_sheet_nav_mut(sheet_id);
     }
 
-    fn get_sheet_nav_mut(&mut self, sheet_id: &SheetId) -> &mut SheetNav {
+    pub(crate) fn get_sheet_nav_mut(&mut self, sheet_id: &SheetId) -> &mut SheetNav {
         if let Some(_) = self.sheet_navs.get(sheet_id) {
             self.sheet_navs.get_mut(sheet_id).unwrap()
         } else {

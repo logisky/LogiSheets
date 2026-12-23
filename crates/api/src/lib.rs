@@ -85,16 +85,16 @@ pub use logisheets_controller::controller::display::{
 pub use logisheets_controller::edit_action::{
     ActionEffect, Alignment, AsyncFuncResult, AxisScaleUpdate, BindFormSchema, BindRandomSchema,
     BlockActor, BlockInput, BlockLineNameFieldUpdate, BlockLineStyleUpdate, BlockModifyInfo,
-    BlockOp, BlockPermissions, CellClear, CellFormatBrush, CellInput, CellStyleUpdate,
-    CreateAppendix, CreateBlock, CreateDiyCell, CreateSheet, DefineName, DeleteCellImage,
-    DeleteCols, DeleteColsInBlock, DeleteRows, DeleteRowsInBlock, DeleteSheet, EditAction,
-    EditPayload, EphemeralCellInput, HorizontalAlignment, InsertCols, InsertColsInBlock,
-    InsertRows, InsertRowsInBlock, LineFormatBrush, LineStyleUpdate, MergeCells, ModifyPolicy,
-    MoveBlock, OfPieSplitUpdate, PayloadsAction, RemoveBlock, RemoveHyperlink, RemoveName,
-    RenameName, ReproduceCells, ResizeBlock, SetBlockDescription, SetBlockPermissions,
-    SetCellImage, SetColWidth, SetHyperlink, SetRowHeight, SetSheetColor, SetSheetVisible,
-    SheetCellId, SheetRename, SplitMergedCells, StatusCode, StyleUpdateType, UpsertFieldRenderInfo,
-    VerticalAlignment,
+    BlockOp, BlockOrigin, BlockPermissions, BlockSource, CellClear, CellFormatBrush, CellInput,
+    CellStyleUpdate, CreateAppendix, CreateBlock, CreateDiyCell, CreateSheet, DefineName,
+    DeleteCellImage, DeleteCols, DeleteColsInBlock, DeleteRows, DeleteRowsInBlock, DeleteSheet,
+    EditAction, EditPayload, EphemeralCellInput, HorizontalAlignment, InsertCols,
+    InsertColsInBlock, InsertRows, InsertRowsInBlock, LineFormatBrush, LineStyleUpdate, MergeCells,
+    ModifyPolicy, MoveBlock, OfPieSplitUpdate, PayloadsAction, RemoveBlock, RemoveHyperlink,
+    RemoveName, RenameName, ReproduceCells, ResizeBlock, SetBlockDescription, SetBlockPermissions,
+    SetBlockSources, SetCellImage, SetColWidth, SetHyperlink, SetRowHeight, SetSheetColor,
+    SetSheetVisible, SheetCellId, SheetRename, SplitMergedCells, StatusCode, StyleUpdateType,
+    UpsertFieldRenderInfo, VerticalAlignment,
 };
 
 // Re-export style types

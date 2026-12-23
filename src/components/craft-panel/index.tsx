@@ -36,7 +36,7 @@ import {
 } from '@/core/craft-packages'
 import {loadInstalledCraftPage} from '@/core/craft-packages/loader'
 import {CraftManager, type CraftManagerTab} from './craft-manager'
-import {getDataConnectionsBackend} from '@/core/data-connections'
+import {getDataConnectionsBackend, queryLedger} from '@/core/data-connections'
 import type {AiRole} from 'logisheets-logician'
 import {injectCraftInteractionAPIs} from '@/components/craft-interaction'
 import {blockEditBus} from '@/components/block-interface/edit-bus'
@@ -356,10 +356,14 @@ export const CraftPanel = ({
         // hostCapabilities(), which advertises `dataConnections` to installs.
         const dataBackend = getDataConnectionsBackend()
         if (dataBackend)
-            win.dataConnections = makeDataConnections(dataBackend, () => {
-                setManagerTab('connections')
-                setManagerOpen(true)
-            })
+            win.dataConnections = makeDataConnections(
+                dataBackend,
+                () => {
+                    setManagerTab('connections')
+                    setManagerOpen(true)
+                },
+                queryLedger
+            )
         // The craft→AI channel: the craft asks one of its declared @aiRoles a
         // question, and the model reads what it needs through the craft's own
         // read-only tools. Rebuilt per craft so consent and the busy indicator
@@ -728,16 +732,16 @@ function wrapWorkbookForCraft<T extends object>(
                 TX_METHODS.has(prop)
             ) {
                 return async (params: Record<string, unknown>) => {
-                    // The host, not the craft, names who made a temp step:
-                    // the review list must not be spoofable. Its name and
+                    // The host, not the craft, names who made a step: the
+                    // history, the review list and the origin recorded on a
+                    // block must not be spoofable. The step's name and
                     // description are the craft's own, kept as given.
                     const tx = params?.transaction as
-                        | {temp?: boolean; meta?: Record<string, unknown>}
-                        | undefined
-                    const transaction =
-                        tx?.temp === true
-                            ? {...tx, meta: {...tx.meta, author}}
-                            : tx
+                        {meta?: Record<string, unknown>} | undefined
+                    const transaction = tx && {
+                        ...tx,
+                        meta: {...tx.meta, author},
+                    }
                     const out = await (
                         original as (p: unknown) => unknown
                     ).call(target, {

@@ -1477,7 +1477,8 @@
             "hideRows": "隐藏数据块（按行）",
             "hideRowsTip": "隐藏数据块所占的整行，这些行上的其他内容也会一并隐藏",
             "hideCols": "隐藏数据块（按列）",
-            "hideColsTip": "隐藏数据块所占的整列，这些列中的其他内容也会一并隐藏"
+            "hideColsTip": "隐藏数据块所占的整列，这些列中的其他内容也会一并隐藏",
+            "origin": "来源…"
         },
         "cell": {
             "addNewRow": "新增一行",
@@ -1516,6 +1517,51 @@
             "percent": "百分比 (0%)",
             "percent1": "百分比 + 1 位小数 (0.0%)",
             "percent2": "百分比 + 2 位小数 (0.00%)"
+        },
+        "origin": {
+            "title": "“{{name}}”的来源",
+            "openTip": "查看这个块的来源",
+            "by": {
+                "user": "手动创建",
+                "ai": "由 AI 创建",
+                "craft": "通过 craft 创建",
+                "unknown": "来源未记录"
+            },
+            "unknownBody": "没有记录这个块是如何创建的。它可能来自旧版本的 LogiSheets，或由未署名的程序写入。",
+            "ownerOnly": "只知道它的所有者：这个块创建时还没有来源记录。",
+            "how": "创建方式",
+            "craft": "Craft",
+            "agent": "AI",
+            "tool": "工具",
+            "step": "步骤",
+            "why": "目的",
+            "at": "创建时间",
+            "rebuiltAt": "最近重建",
+            "converted": "由表格中已有的单元格转换而来",
+            "sources": "数据来源",
+            "kind": {
+                "sql": "SQL 查询",
+                "file": "文件",
+                "web": "网页"
+            },
+            "connection": "连接",
+            "database": "数据库",
+            "name": "名称",
+            "location": "位置",
+            "rows": "行数",
+            "rowsRead_one": "{{count}} 行",
+            "rowsRead_other": "{{count}} 行",
+            "truncated": "已按行数上限截断",
+            "readAt": "读取时间",
+            "readBy": "请求者",
+            "statement": "查询语句",
+            "request": "请求",
+            "params": "参数",
+            "observed": "由 LogiSheets 亲自执行并记录",
+            "reported": "由写入方自述，未经核实",
+            "copy": "复制",
+            "copied": "已复制",
+            "note": "这里记录的是数据写入时的来源。之后对单元格的修改请看历史记录，不会反映在这里。"
         }
     },
     "watson": {

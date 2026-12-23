@@ -84,7 +84,7 @@ function client(
             Array.from({length: steps ?? 0}, (_, idx) => ({idx})),
         handleTransaction: async ({transaction}: {transaction: Sent}) => {
             const {temp, meta} = transaction
-            rec.sent.push(temp ? {temp, meta} : {temp})
+            rec.sent.push({temp, meta})
             if (!temp && steps !== undefined) {
                 return {
                     status: {type: 'err', value: 1},
@@ -127,7 +127,7 @@ describe('commitPayloads', () => {
     it('writes directly when no branch is open', async () => {
         const {client: c, rec} = client()
         await commitPayloads(c, [], 'set_cells')
-        expect(rec.sent).toEqual([{temp: false}])
+        expect(rec.sent).toEqual([{temp: false, meta: {author: 'ai'}}])
     })
 
     it('joins an open branch as an ai step', async () => {
@@ -141,7 +141,7 @@ describe('commitPayloads', () => {
     it('writes directly when the client cannot answer', async () => {
         const {client: c, rec} = client({legacy: true})
         await commitPayloads(c, [], 'set_cells')
-        expect(rec.sent).toEqual([{temp: false}])
+        expect(rec.sent).toEqual([{temp: false, meta: {author: 'ai'}}])
     })
 })
 
@@ -222,11 +222,16 @@ describe('reviewingClient', () => {
         ])
     })
 
-    it('leaves writes alone when review is off and no branch is open', async () => {
+    it('only signs a write when review is off and no branch is open', async () => {
         const {client: c, rec} = client()
         const wrapped = reviewingClient(c, {review: () => false, label: 'x'})
         await setCells.handler(ONE_CELL, ctxFor(wrapped))
-        expect(rec.sent).toEqual([{temp: false}])
+        expect(rec.sent).toEqual([
+            {
+                temp: false,
+                meta: {author: 'ai', label: 'x', description: undefined},
+            },
+        ])
     })
 
     it('covers writes that bypass commitPayloads (WorkbookOps)', async () => {
@@ -386,7 +391,17 @@ describe('Agent with reviewEdits', () => {
         expect(confirmed).toEqual([ONE_CELL])
         const offered = tools[0] as ReturnType<typeof toLlmTool>[]
         expect(offered[0].input_schema.required).toContain(INTENT_PARAM)
-        expect(rec.sent).toEqual([{temp: false}])
+        // Not reviewed, but still signed: the history says who and why.
+        expect(rec.sent).toEqual([
+            {
+                temp: false,
+                meta: {
+                    author: 'ai',
+                    label: 'cell__set_cells',
+                    description: 'Fill A1',
+                },
+            },
+        ])
         expect(steps).toBeUndefined()
     })
 })

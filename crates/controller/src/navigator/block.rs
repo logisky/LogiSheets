@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use imbl::Vector;
 use logisheets_base::{BlockId, ColId, NormalCellId, RowId};
 
 use crate::block_manager::schema_manager::field_type::PivotSpec;
-use crate::edit_action::{BlockPermissions, ModifyPolicy};
+use crate::edit_action::{BlockOrigin, BlockPermissions, ModifyPolicy};
 
 #[derive(Debug, Clone)]
 pub struct BlockPlace {
@@ -50,6 +52,9 @@ pub struct BlockPlace {
     /// analysis. A pivot without `analyzes` is meaningless and refused at
     /// bind time. See `design/block-pivot.md`.
     pub pivot: Option<PivotSpec>,
+    /// Who made this block, how, and from what data. Shared, because a block's
+    /// place is copied on every resize and an SQL statement can be long.
+    pub origin: Option<Arc<BlockOrigin>>,
 }
 
 impl BlockPlace {
@@ -76,6 +81,7 @@ impl BlockPlace {
             permissions: BlockPermissions::default(),
             analyzes: None,
             pivot: None,
+            origin: None,
         }
     }
 
@@ -92,6 +98,11 @@ impl BlockPlace {
     /// the recipe can be changed later without touching what it analyses.
     pub fn with_pivot(mut self, pivot: Option<PivotSpec>) -> Self {
         self.pivot = pivot;
+        self
+    }
+
+    pub fn with_origin(mut self, origin: Option<BlockOrigin>) -> Self {
+        self.origin = origin.map(Arc::new);
         self
     }
 
@@ -144,6 +155,7 @@ impl BlockPlace {
             permissions: result.permissions,
             analyzes: result.analyzes,
             pivot: result.pivot,
+            origin: result.origin,
         }
     }
 
@@ -167,6 +179,7 @@ impl BlockPlace {
             permissions: self.permissions,
             analyzes: self.analyzes,
             pivot: self.pivot,
+            origin: self.origin,
         }
     }
 
@@ -190,6 +203,7 @@ impl BlockPlace {
             permissions: self.permissions,
             analyzes: self.analyzes,
             pivot: self.pivot,
+            origin: self.origin,
         }
     }
 
@@ -209,6 +223,7 @@ impl BlockPlace {
             permissions: self.permissions,
             analyzes: self.analyzes,
             pivot: self.pivot,
+            origin: self.origin,
         }
     }
 
@@ -228,6 +243,7 @@ impl BlockPlace {
             permissions: self.permissions,
             analyzes: self.analyzes,
             pivot: self.pivot,
+            origin: self.origin,
         }
     }
 
@@ -290,6 +306,7 @@ mod tests {
             permissions: BlockPermissions::default(),
             analyzes: None,
             pivot: None,
+            origin: None,
         }
     }
 

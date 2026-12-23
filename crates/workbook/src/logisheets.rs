@@ -195,10 +195,68 @@ pub struct BlockRange {
     /// free text.
     #[xmlserde(name = b"pivotFilter", ty = "child")]
     pub pivot_filters: Vec<PivotFilterXml>,
+    /// Who made the block, how, and from what data. Absent on blocks nobody
+    /// recorded that for, which is every block written before this existed.
+    #[xmlserde(name = b"origin", ty = "child")]
+    pub origin: Option<BlockOriginXml>,
     #[xmlserde(name = b"rowInfos", ty = "child")]
     pub row_infos: Vec<BlockLineInfo>,
     #[xmlserde(name = b"colInfos", ty = "child")]
     pub col_infos: Vec<BlockLineInfo>,
+}
+
+/// Free text here is element text, not attributes: an XML reader turns a line
+/// break in an attribute into a space, and an SQL statement with a `--`
+/// comment then means something else.
+#[derive(Debug, XmlSerialize, XmlDeserialize)]
+pub struct BlockOriginXml {
+    #[xmlserde(name = b"author", ty = "attr")]
+    pub author: Option<String>,
+    #[xmlserde(name = b"label", ty = "attr")]
+    pub label: Option<String>,
+    /// Milliseconds since the Unix epoch, here and below.
+    #[xmlserde(name = b"at", ty = "attr")]
+    pub at: Option<f64>,
+    #[xmlserde(name = b"rebuiltAt", ty = "attr")]
+    pub rebuilt_at: Option<f64>,
+    #[xmlserde(name = b"converted", ty = "attr")]
+    pub converted: Option<bool>,
+    #[xmlserde(name = b"description", ty = "child")]
+    pub description: Option<OriginTextXml>,
+    #[xmlserde(name = b"source", ty = "child")]
+    pub sources: Vec<BlockSourceXml>,
+}
+
+#[derive(Debug, XmlSerialize, XmlDeserialize)]
+pub struct BlockSourceXml {
+    #[xmlserde(name = b"kind", ty = "attr")]
+    pub kind: String,
+    #[xmlserde(name = b"name", ty = "attr")]
+    pub name: Option<String>,
+    #[xmlserde(name = b"system", ty = "attr")]
+    pub system: Option<String>,
+    #[xmlserde(name = b"location", ty = "attr")]
+    pub location: Option<String>,
+    #[xmlserde(name = b"rowCount", ty = "attr")]
+    pub row_count: Option<usize>,
+    #[xmlserde(name = b"truncated", ty = "attr")]
+    pub truncated: Option<bool>,
+    #[xmlserde(name = b"at", ty = "attr")]
+    pub at: Option<f64>,
+    #[xmlserde(name = b"observed", ty = "attr")]
+    pub observed: Option<bool>,
+    #[xmlserde(name = b"author", ty = "attr")]
+    pub author: Option<String>,
+    #[xmlserde(name = b"statement", ty = "child")]
+    pub statement: Option<OriginTextXml>,
+    #[xmlserde(name = b"params", ty = "child")]
+    pub params: Option<OriginTextXml>,
+}
+
+#[derive(Debug, XmlSerialize, XmlDeserialize)]
+pub struct OriginTextXml {
+    #[xmlserde(name = b"text", ty = "text", default = "empty_text")]
+    pub text: String,
 }
 
 /// One value of a pivot's custom dimension order.

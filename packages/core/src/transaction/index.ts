@@ -7,9 +7,9 @@ import type {Transaction, Payload} from 'logisheets-web'
 export type {Transaction, Payload}
 
 /**
- * Who made a temp-branch step, its name and what it was for, for the
- * temp-mode review list (see the engine's `StepMeta`). Meaningless on a
- * non-temp transaction, so it is dropped there.
+ * Who made a step, its name and what it was for (see the engine's
+ * `StepMeta`): shown in the history and the temp-mode review list, and
+ * recorded on any block the step creates.
  */
 export type StepMeta = NonNullable<Transaction['meta']>
 
@@ -24,7 +24,6 @@ export function makeTransaction(
     temp: boolean,
     meta: StepMeta = {}
 ): Transaction {
-    if (!temp) return {payloads, undoable, temp}
     const given = definedOnly(meta)
     return Object.keys(given).length > 0
         ? {payloads, undoable, temp, meta: given}

@@ -232,6 +232,12 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
                     .with_description(block_range.description.clone().unwrap_or_default())
                     .with_permissions(permissions)
                     .with_analyzes(block_range.analyzes)
+                    .with_origin(
+                        block_range
+                            .origin
+                            .as_ref()
+                            .map(crate::file_saver::block_origin::from_xml),
+                    )
                     .with_pivot(
                         crate::block_manager::schema_manager::field_type::PivotSpec::from_parts(
                             &crate::block_manager::schema_manager::field_type::PivotSpecParts {

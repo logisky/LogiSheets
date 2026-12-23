@@ -2993,6 +2993,7 @@ impl<'a> Worksheet<'a> {
             owner: block_place.owner.clone(),
             modify_policy: block_place.modify_policy,
             permissions: block_place.permissions.clone(),
+            origin: block_place.origin.as_deref().cloned(),
         })
     }
 

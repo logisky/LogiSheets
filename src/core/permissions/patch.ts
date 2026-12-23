@@ -16,6 +16,7 @@ import {fieldAt} from './field-editable'
 import {callerRegistry} from 'logisheets-core'
 import i18n from '@/core/i18n/i18n'
 import {globalStore} from '@/store'
+import {queryLedger} from '@/core/data-connections'
 import {insideGroup} from '@/components/temp-mode/HistoryDialogs'
 
 const CALLER_UUID_KEY = '__callerUuid'
@@ -164,6 +165,44 @@ async function declaresPolicy(
     return policies?.find((p) => p.op === op)?.stated ?? false
 }
 
+/**
+ * The transaction as it may be written: signed, and with every data source it
+ * records either the host's own record or stripped of the claim to be one.
+ *
+ * An unsigned write reaching here is the person's — crafts and Watson sign
+ * theirs on the way — unless the caller id says it is a craft's.
+ */
+export function attest(tx: Transaction, callerUuid: string): Transaction {
+    const actor = callerRegistry.resolveActor(callerUuid)
+    const author =
+        tx.meta?.author ??
+        (actor?.type === 'craft'
+            ? `craft:${actor.craftId}`
+            : actor?.type === 'user'
+              ? 'user'
+              : undefined)
+    const payloads = tx.payloads.some((p) => p.type === 'setBlockSources')
+        ? tx.payloads.map((p) =>
+              p.type === 'setBlockSources'
+                  ? {
+                        ...p,
+                        value: {
+                            ...p.value,
+                            sources: p.value.sources.map((s) =>
+                                queryLedger.vouch(s)
+                            ),
+                        },
+                    }
+                  : p
+          )
+        : tx.payloads
+    return {
+        ...tx,
+        payloads,
+        meta: {...tx.meta, ...(author ? {author} : {})},
+    }
+}
+
 function isBlockPayload(payload: Payload): boolean {
     const blockTypes = [
         'blockInput',
@@ -188,6 +227,7 @@ function isBlockPayload(payload: Payload): boolean {
         'reorderBlockLines',
         'moveBlockLine',
         'setBlockDescription',
+        'setBlockSources',
         'setBlockPermissions',
     ]
     return blockTypes.includes(payload.type)
@@ -812,6 +852,12 @@ function applyPatch() {
                         temp: false,
                         transaction: {...tx0, temp: false},
                     }
+                }
+            }
+            if (params?.transaction) {
+                params = {
+                    ...params,
+                    transaction: attest(params.transaction, callerUuid),
                 }
             }
             // When it was made, for the history; the engine reads no clock.

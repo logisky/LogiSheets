@@ -35,6 +35,7 @@ use crate::{
     workbook::sheet_info_manager::SheetInfoManager,
 };
 
+use super::StepMeta;
 use super::status::Status;
 
 pub struct Executor<'a> {
@@ -69,8 +70,14 @@ pub struct Executor<'a> {
 }
 
 impl<'a> Executor<'a> {
-    pub fn execute_and_calc(self, payload_action: PayloadsAction) -> Result<Self, Error> {
+    /// `meta` is who is writing, stamped on the blocks the action creates.
+    pub fn execute_and_calc(
+        self,
+        payload_action: PayloadsAction,
+        meta: &StepMeta,
+    ) -> Result<Self, Error> {
         let mut result = self;
+        let before = result.status.navigator.clone();
         let total = payload_action.payloads.len();
         for (index, payload) in payload_action.payloads.iter().enumerate() {
             // Applied all or nothing, so a rejection has to name the payload
@@ -78,6 +85,7 @@ impl<'a> Executor<'a> {
             result = result
                 .apply(payload)
                 .map_err(|e| e.at_payload(index, total, payload))?;
+            super::block_origin::stamp(&mut result.status, &before, payload, meta);
         }
 
         // Row keys are the block's addressing scheme, so a duplicate corrupts

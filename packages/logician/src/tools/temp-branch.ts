@@ -74,9 +74,14 @@ export async function commitPayloads(
     undoable = true
 ): Promise<ActionEffect> {
     const temp = (await tempBranchIsOpen(client)) === true
-    const tx: Transaction = temp
-        ? {payloads, undoable, temp, meta: {author: AI_AUTHOR}}
-        : {payloads, undoable, temp}
+    // Signed whether or not it is reviewed: the author is also what a block
+    // this write creates records as its maker.
+    const tx: Transaction = {
+        payloads,
+        undoable,
+        temp,
+        meta: {author: AI_AUTHOR},
+    }
     const result = await client.handleTransaction({transaction: tx})
     if (isErrorMessage(result)) throw new Error(`${label}: ${result.msg}`)
     if (result.status.type === 'err') throw transactionFailure(label, result)
@@ -126,7 +131,8 @@ export interface ReviewOptions {
  * Wrap a workbook client so that every transaction the agent's tools send —
  * through {@link commitPayloads}, through logisheets-core's `WorkbookOps`,
  * or any future path — is written as an `ai` step on the temp branch when
- * the host wants edits reviewed or a branch is already open.
+ * the host wants edits reviewed or a branch is already open. Reviewed or not,
+ * the write is signed, so the history and the blocks it creates say who.
  *
  * Doing this at the client, not in each tool, is the point: there is exactly
  * one place an agent write can slip past review, and it is here.
@@ -145,17 +151,16 @@ export function reviewingClient(client: Client, opts: ReviewOptions): Client {
         // tool knows that this write was "Deal round 3"; the host only fills
         // what the writer left out.
         const meta = tx.meta ?? {}
-        const transaction: Transaction = temp
-            ? {
-                  ...tx,
-                  temp: true,
-                  meta: {
-                      author: meta.author ?? AI_AUTHOR,
-                      label: meta.label ?? opts.label,
-                      description: meta.description ?? opts.description,
-                  },
-              }
-            : tx
+        const transaction: Transaction = {
+            ...tx,
+            temp,
+            meta: {
+                ...meta,
+                author: meta.author ?? AI_AUTHOR,
+                label: meta.label ?? opts.label,
+                description: meta.description ?? opts.description,
+            },
+        }
         return client.handleTransaction({...params, transaction}, bookId)
     }
     return new Proxy(client, {

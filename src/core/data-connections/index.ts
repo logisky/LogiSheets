@@ -1,3 +1,4 @@
+import {QueryLedger} from 'logisheets-core'
 import type {
     DataConnectionInfo,
     DataConnectionsBackend,
@@ -63,3 +64,6 @@ export function getDataConnectionsBackend(): DataConnectionsBackend | null {
     tauriBackend ??= new TauriDataConnectionsBackend()
     return tauriBackend
 }
+
+/** The queries this app ran for crafts and Watson, in this session. */
+export const queryLedger = new QueryLedger()

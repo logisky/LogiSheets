@@ -356,6 +356,20 @@ impl NavExecutor {
                 sheet_nav.data.blocks.insert(p.block_id, bp);
                 Ok((self, true))
             }
+            EditPayload::SetBlockSources(p) => {
+                let sheet_id = ctx
+                    .fetch_sheet_id_by_index(p.sheet_idx)
+                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
+                let sheet_nav = self.nav.get_sheet_nav_mut(&sheet_id);
+                let Some(bp) = sheet_nav.data.blocks.get(&p.block_id) else {
+                    return Err(BasicError::BlockIdNotFound(sheet_id, p.block_id).into());
+                };
+                let mut origin = bp.origin.as_deref().cloned().unwrap_or_default();
+                origin.sources = p.sources.clone();
+                let bp = bp.clone().with_origin(Some(origin));
+                sheet_nav.data.blocks.insert(p.block_id, bp);
+                Ok((self, true))
+            }
             EditPayload::SetBlockAnalyzes(p) => {
                 let sheet_id = ctx
                     .fetch_sheet_id_by_index(p.sheet_idx)
