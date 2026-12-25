@@ -26,6 +26,7 @@ use logisheets_base::{BlockRange, CellId, NormalRange, Range, SheetId};
 use logisheets_workbook::logisheets::AppData;
 use logisheets_workbook::prelude::{read, write};
 pub mod block_key_guard;
+mod block_origin;
 pub(crate) mod cell_input;
 pub mod cell_set;
 mod defined_names;
@@ -1098,6 +1099,15 @@ impl Controller {
                 ..action.clone()
             },
         };
+        // An amend belongs to the step it joins, and so do the blocks it makes.
+        let author = match &record {
+            MainRecord::Step(meta) => meta.clone(),
+            MainRecord::Amend => match self.history.cursor {
+                0 => StepMeta::default(),
+                n => self.history.steps[n - 1].meta.clone(),
+            },
+            MainRecord::Internal | MainRecord::Scratch => StepMeta::default(),
+        };
         let before = self.status.clone();
         let executor = Executor {
             status: self.status.clone(),
@@ -1118,7 +1128,7 @@ impl Controller {
             props: vec![],
             header_updated: HashSet::new(),
         };
-        let result = match executor.execute_and_calc(exec_action) {
+        let result = match executor.execute_and_calc(exec_action, &author) {
             Ok(r) => r,
             Err(e) => {
                 record_last_error(&e);
@@ -1304,6 +1314,15 @@ impl Controller {
         };
         let main_version = self.version_manager.version();
         let temp = self.temp_status.as_mut().unwrap();
+        let author = match &record {
+            TempRecord::Step(meta) => meta.clone(),
+            TempRecord::Amend => temp
+                .steps
+                .last()
+                .map(|s| s.meta.clone())
+                .unwrap_or_default(),
+            TempRecord::Internal => StepMeta::default(),
+        };
         let executor = Executor {
             status: self.status.clone(),
             version_manager: &mut temp.version_manager,
@@ -1323,7 +1342,7 @@ impl Controller {
             props: vec![],
             header_updated: HashSet::new(),
         };
-        let result = executor.execute_and_calc(exec_action);
+        let result = executor.execute_and_calc(exec_action, &author);
         match result {
             Ok(result) => {
                 let cell_updated = result.cell_updated

@@ -1822,15 +1822,10 @@ export class WorkbookOps {
         // ONE resize, to the final size, BEFORE the bind — in both directions.
         //
         // Growing first is obvious: a field cannot bind to a column that does
-        // not exist. Shrinking first is the part that cost something to learn:
-        // a `ResizeBlock` sent AFTER a bind leaves the generated formulas
-        // uncalculated, so a refresh that dropped a group left every surviving
-        // row BLANK — the keys were right and the numbers were gone. It is the
-        // same hazard as the no-op resize in
-        // `refreshing_a_pivot_with_a_trailing_no_op_resize_loses_the_new_row`,
-        // and the rule that covers both is: never resize a block after binding
-        // it. Nothing is orphaned, because the bind that follows states the
-        // surviving fields and only those.
+        // not exist. Shrinking first keeps the bind the last word: it states
+        // the surviving fields and only those, so nothing is orphaned. (A
+        // resize after the bind used to leave the generated formulas blank;
+        // see `refreshing_a_pivot_with_a_trailing_no_op_resize_keeps_the_new_row`.)
         if (
             newRowCnt !== plan.currentKeys.length + 1 ||
             newColCnt !== plan.currentFields.length + 1

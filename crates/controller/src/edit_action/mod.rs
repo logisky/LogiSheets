@@ -138,6 +138,7 @@ pub enum EditPayload {
     SetBlockDescription(SetBlockDescription),
     SetBlockPermissions(SetBlockPermissions),
     SetBlockAnalyzes(SetBlockAnalyzes),
+    SetBlockSources(SetBlockSources),
     UpsertEnumSet(UpsertEnumSet),
     RemoveEnumSet(RemoveEnumSet),
 
@@ -844,6 +845,96 @@ impl From<SetBlockAnalyzes> for EditPayload {
     }
 }
 
+/// How a block came to be: who made it, with what, when, and what its data was
+/// read from. For the person auditing the sheet later; the engine interprets
+/// none of it.
+///
+/// Stamped by the ENGINE from the transaction's `StepMeta` when `createBlock`
+/// or `convertBlock` runs — there is no payload that sets it, so a craft
+/// cannot claim someone else made its block. A transaction that names nobody
+/// and nothing leaves the block without one.
+#[derive(Debug, Clone, Default, PartialEq, TS)]
+#[ts(file_name = "block_origin.ts", rename_all = "camelCase")]
+pub struct BlockOrigin {
+    /// As in `StepMeta`: `"user"`, `"ai"`, `"ai:<name>"` or `"craft:<id>"`.
+    /// Absent when the writer did not say; that is NOT the same as the user.
+    pub author: Option<String>,
+    /// The name of the step that made it. For a tool an AI called, the tool's
+    /// id: `<namespace>__<tool>`.
+    pub label: Option<String>,
+    /// Why, as the writer gave it.
+    pub description: Option<String>,
+    /// When it was first made, in milliseconds since the Unix epoch.
+    pub at: Option<f64>,
+    /// When the same author last rebuilt it in place (removed and created
+    /// again under the same id in one transaction), if ever.
+    pub rebuilt_at: Option<f64>,
+    /// Made by converting cells that were already on the sheet.
+    pub converted: bool,
+    /// What its data was read from; see `SetBlockSources`.
+    pub sources: Vec<BlockSource>,
+}
+
+/// One thing a block's data was read from: a database query, a file, a page.
+///
+/// Saved in the file, so never put a secret here — no password, no
+/// connection string.
+#[derive(Debug, Clone, Default, PartialEq, TS)]
+#[ts(file_name = "block_source.ts", rename_all = "camelCase")]
+pub struct BlockSource {
+    /// `"sql"`, `"file"`, `"web"`, or any other word for it.
+    pub kind: String,
+    /// What a person calls it: the connection's name, the file's name, a URL.
+    pub name: Option<String>,
+    /// Which system it is, e.g. `"postgres"`.
+    pub system: Option<String>,
+    /// Where in that system, e.g. the database's name.
+    pub location: Option<String>,
+    /// The exact request: for `"sql"`, the statement as it ran.
+    pub statement: Option<String>,
+    /// The values bound to the statement, as a JSON array.
+    pub params: Option<String>,
+    /// How many rows it returned.
+    pub row_count: Option<usize>,
+    /// It had more rows than were taken.
+    pub truncated: Option<bool>,
+    /// When it was read, in milliseconds since the Unix epoch. Absent, the
+    /// transaction's own time is used.
+    pub at: Option<f64>,
+    /// The host itself ran the request and wrote this record, rather than
+    /// repeating what a craft or an agent said. The engine cannot tell: a host
+    /// must clear it on anything it did not witness.
+    pub observed: Option<bool>,
+    /// Input only: a receipt from the host for a request it ran, which the
+    /// host swaps for the record it kept. Never stored.
+    pub query_id: Option<String>,
+    /// Who recorded it. Set by the engine from the transaction; what a payload
+    /// says here is ignored.
+    pub author: Option<String>,
+}
+
+/// State what a block's data was read from, replacing what was said before.
+/// Send it in the same transaction as the data, both when the block is made
+/// and whenever it is refreshed, so the two never disagree.
+///
+/// In the app a craft that ran a query through `window.dataConnections` sends
+/// only `{kind: 'sql', queryId}`; the host fills in the statement it ran.
+///
+/// Governed by `BlockOp::ModifyDescription`.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "set_block_sources.ts", builder, rename_all = "camelCase")]
+pub struct SetBlockSources {
+    pub sheet_idx: usize,
+    pub block_id: usize,
+    pub sources: Vec<BlockSource>,
+}
+
+impl From<SetBlockSources> for EditPayload {
+    fn from(value: SetBlockSources) -> Self {
+        EditPayload::SetBlockSources(value)
+    }
+}
+
 /// Replace a block's per-operation policies, and optionally its default one.
 ///
 /// All-or-nothing on `permissions`: what is sent becomes the whole set, so an
@@ -1011,6 +1102,7 @@ pub const BLOCK_OP_BY_PAYLOAD: &[(&str, BlockOp)] = &[
     ("reorderBlockLines", BlockOp::SortByField),
     ("moveBlockLine", BlockOp::SortByField),
     ("setBlockDescription", BlockOp::ModifyDescription),
+    ("setBlockSources", BlockOp::ModifyDescription),
 ];
 
 /// Per-operation overrides of a block's [`ModifyPolicy`].

@@ -214,15 +214,19 @@ impl<'a> AsyncFuncCommitTrait for CalcConnector<'a> {
 }
 
 impl<'a> CalcConnector<'a> {
-    /// For a block range that spans a full column from the block's TOP row,
-    /// return the block's CURRENT bottom-row cell in that same column.
+    /// For a LINKED record column, which starts at the block's TOP row, return
+    /// the block's CURRENT bottom-row cell in that same column.
     ///
     /// A linked record column resolves to a block range with fixed cell ids; when
     /// the block grows (rows appended at the tail), those ids don't move, so the
     /// stored range would miss the new rows. Re-deriving the bottom from the
     /// block's current size at calc time makes the reference behave like a whole
     /// growable column. Returns `None` (leave the range as-is) for anything that
-    /// isn't a single full-height column of one block.
+    /// isn't a single column of one block from its top row.
+    ///
+    /// Only for links: it cannot tell a whole column from its first few rows,
+    /// so `SUM(B1:B2)` typed over a block would add up all of it. A reference
+    /// typed over a block is kept in step by `follow_block_lines` instead.
     fn grow_block_column_end(
         &self,
         sheet_id: SheetId,
@@ -257,8 +261,7 @@ impl<'a> CalcConnector<'a> {
     }
 
     /// Build a `CalcReference` for a block range on `sheet` (its OWN sheet — may
-    /// differ from the referencing formula's sheet, for a cross-sheet link). An
-    /// `AddrRange` re-grows its bottom to the block's current last row.
+    /// differ from the referencing formula's sheet, for a cross-sheet link).
     fn block_reference(&self, sheet: SheetId, block_range: BlockRange) -> CalcVertex {
         match block_range {
             BlockRange::Single(cell) => {
@@ -275,7 +278,6 @@ impl<'a> CalcConnector<'a> {
                 })
             }
             BlockRange::AddrRange(start, end) => {
-                let end = self.grow_block_column_end(sheet, start, end).unwrap_or(end);
                 let (Ok((start_row, start_col)), Ok((end_row, end_col))) = (
                     self.navigator
                         .fetch_cell_idx(&sheet, &CellId::BlockCell(start)),
@@ -345,6 +347,13 @@ impl<'a> Connector for CalcConnector<'a> {
                                 // The linked block may be on ANOTHER sheet — build
                                 // the reference on the block's own sheet directly.
                                 Some(LinkRef::Column { sheet: tgt, block }) => {
+                                    let block = match block {
+                                        BlockRange::AddrRange(s, e) => {
+                                            let e = self.grow_block_column_end(tgt, s, e);
+                                            e.map_or(block, |e| BlockRange::AddrRange(s, e))
+                                        }
+                                        single => single,
+                                    };
                                     return self.block_reference(tgt, block);
                                 }
                                 _ => range,

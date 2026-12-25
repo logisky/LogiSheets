@@ -156,6 +156,10 @@ pub struct BlockInfo {
     /// group is simply absent, which is the one way a block can mislead
     /// without being wrong. See `design/block-pivot.md` §8.
     pub pivot: Option<crate::block_manager::schema_manager::field_type::PivotSpecParts>,
+    /// Who made the block, how, and what its data was read from. Absent when
+    /// nobody recorded it: a block from an older file, or from a writer that
+    /// did not sign its transaction. `owner` may still name the craft.
+    pub origin: Option<crate::edit_action::BlockOrigin>,
 }
 
 /// A range that is linked to a backing block: the *source* range (the cells the

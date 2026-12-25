@@ -1477,7 +1477,8 @@
             "hideRows": "Hide block (by rows)",
             "hideRowsTip": "Hide every row the block spans, along with anything else on those rows",
             "hideCols": "Hide block (by columns)",
-            "hideColsTip": "Hide every column the block spans, along with anything else in those columns"
+            "hideColsTip": "Hide every column the block spans, along with anything else in those columns",
+            "origin": "Origin…"
         },
         "cell": {
             "addNewRow": "Add new row",
@@ -1516,6 +1517,51 @@
             "percent": "Percentage (0%)",
             "percent1": "Percentage + 1 decimal (0.0%)",
             "percent2": "Percentage + 2 decimals (0.00%)"
+        },
+        "origin": {
+            "title": "Where “{{name}}” came from",
+            "openTip": "See where this block came from",
+            "by": {
+                "user": "Made by hand",
+                "ai": "Made by AI",
+                "craft": "Made with a craft",
+                "unknown": "Origin not recorded"
+            },
+            "unknownBody": "Nobody recorded how this block was made. It may come from an older version of LogiSheets, or from a program that did not sign its work.",
+            "ownerOnly": "Only its owner is known: the block was made before origins were recorded.",
+            "how": "Made",
+            "craft": "Craft",
+            "agent": "AI",
+            "tool": "Tool",
+            "step": "Step",
+            "why": "Purpose",
+            "at": "Created",
+            "rebuiltAt": "Last rebuilt",
+            "converted": "Converted from cells already on the sheet",
+            "sources": "Data source",
+            "kind": {
+                "sql": "SQL query",
+                "file": "File",
+                "web": "Web page"
+            },
+            "connection": "Connection",
+            "database": "Database",
+            "name": "Name",
+            "location": "Location",
+            "rows": "Rows",
+            "rowsRead_one": "{{count}} row",
+            "rowsRead_other": "{{count}} rows",
+            "truncated": "cut off at the row limit",
+            "readAt": "Read",
+            "readBy": "Requested by",
+            "statement": "Query",
+            "request": "Request",
+            "params": "Parameters",
+            "observed": "LogiSheets ran this itself",
+            "reported": "Reported by the writer, not verified",
+            "copy": "Copy",
+            "copied": "Copied",
+            "note": "This is where the data came from when it was written. Later edits to the cells are in the history, not here."
         }
     },
     "watson": {

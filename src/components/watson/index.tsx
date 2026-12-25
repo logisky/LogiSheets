@@ -46,7 +46,7 @@ import {
     makeDataConnections,
     setCraftState,
 } from 'logisheets-core'
-import {getDataConnectionsBackend} from '@/core/data-connections'
+import {getDataConnectionsBackend, queryLedger} from '@/core/data-connections'
 import {injectCraftInteractionAPIs} from '@/components/craft-interaction'
 import {useTempModeControls} from '@/components/temp-mode'
 import {getLocale} from '@/core/i18n/i18n'
@@ -281,7 +281,11 @@ export const Watson = observer(function Watson({
         if (!backend) return undefined
         // Tools have no manager UI to open; the user adds a connection from
         // the craft panel.
-        const {list, test, query} = makeDataConnections(backend, () => {})
+        const {list, test, query} = makeDataConnections(
+            backend,
+            () => {},
+            queryLedger
+        )
         return {list, test, query}
     }, [])
     const craftInteractions = useMemo(() => {

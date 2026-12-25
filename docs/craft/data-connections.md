@@ -92,6 +92,7 @@ interface QueryResult {
     columns: {name: string; type: ColumnType; dbType: string}[]
     rows: CellValue[][]   // row-major, one entry per column
     truncated: boolean    // more rows existed than maxRows
+    queryId?: string      // receipt for this query; see below
 }
 
 type ColumnType = 'number' | 'text' | 'boolean' | 'date' | 'datetime' | 'time'
@@ -100,6 +101,27 @@ type CellValue = string | number | boolean | null
 
 Crafts get **list / test / query / openManager** only. Saving and deleting a
 connection is the host UI's job (it is where the user types a password).
+
+### Record the query on the block it fills
+
+In the transaction that writes the rows, hand back the receipt:
+
+```ts
+if (result.queryId)
+    payloads.push({
+        type: 'setBlockSources',
+        value: {sheetIdx, blockId, sources: [{kind: 'sql', queryId: result.queryId}]},
+    })
+```
+
+The host swaps the receipt for its own record: the statement it ran, the bound
+values, the connection's name and kind, the database, the row count and the
+time. The user sees it from the block's title bar, marked as run by LogiSheets.
+A source without a valid receipt is kept too, but shown as unverified. Check
+for `queryId` first: a host that issues none also rejects the payload.
+
+The record is saved in the workbook, so **the SQL and its parameters travel
+with the file**. The host name, the user name and a SQLite file's folder do not.
 
 ## Type mapping
 

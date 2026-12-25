@@ -6,7 +6,9 @@ import type {
     Transaction,
 } from 'logisheets-engine'
 import {callerRegistry} from 'logisheets-core'
+import {queryLedger} from '@/core/data-connections'
 import {
+    attest,
     blockOpForPayload,
     isPersistedOwner,
     loadOpTable,
@@ -195,6 +197,63 @@ describe('validate: a transaction is judged in order', () => {
         ])
         expect(seen[0].earlier).toEqual([
             {sheetIdx: 0, row: 2, col: 0, content: ''},
+        ])
+    })
+})
+
+describe('attest', () => {
+    const tx = (over: Partial<Transaction> = {}): Transaction => ({
+        payloads: [],
+        undoable: true,
+        temp: false,
+        ...over,
+    })
+    const user = () => callerRegistry.getUserUuid()
+
+    it('signs an unsigned write as whoever sent it', () => {
+        expect(attest(tx(), user()).meta?.author).toBe('user')
+        const craft = callerRegistry.getCraftUuid('sql-query')
+        expect(attest(tx(), craft).meta?.author).toBe('craft:sql-query')
+    })
+
+    it('keeps a signature, and names nobody for an unknown caller', () => {
+        const signed = tx({meta: {author: 'ai', label: 'x'}})
+        expect(attest(signed, user()).meta).toEqual({author: 'ai', label: 'x'})
+        expect(attest(tx(), 'nobody').meta?.author).toBeUndefined()
+    })
+
+    it('records the statement the host ran, not the one it is told', () => {
+        const queryId = queryLedger.record({kind: 'sql', statement: 'ran'})
+        const source = {
+            kind: 'sql',
+            statement: 'claimed',
+            observed: true,
+        }
+        const out = attest(
+            tx({
+                payloads: [
+                    {
+                        type: 'setBlockSources',
+                        value: {
+                            sheetIdx: 0,
+                            blockId: 1,
+                            sources: [
+                                {...source, queryId},
+                                {...source, queryId: 'forged'},
+                                source,
+                            ],
+                        },
+                    },
+                ],
+            }),
+            user()
+        )
+        const p = out.payloads[0]
+        if (p.type !== 'setBlockSources') throw new Error(p.type)
+        expect(p.value.sources).toEqual([
+            {kind: 'sql', statement: 'ran', observed: true},
+            {kind: 'sql', statement: 'claimed'},
+            {kind: 'sql', statement: 'claimed'},
         ])
     })
 })

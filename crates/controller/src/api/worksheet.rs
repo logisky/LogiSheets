@@ -14,6 +14,7 @@ use crate::controller::display::{
 use crate::errors::Result;
 use crate::exclusive::AppendixWithCell;
 use crate::formula_manager::Vertex;
+use crate::formula_manager::graph::EdgeSet;
 use crate::lock::{Locked, locked_write};
 use crate::navigator::BlockPlace;
 use crate::style_manager::RawStyle;
@@ -32,8 +33,8 @@ use crate::{
 use logisheets_base::PersonId;
 use logisheets_base::errors::BasicError;
 use logisheets_base::{
-    BlockCellId, BlockId, BlockRange, CellId, ColId, DiyCellId, NormalRange, Range, RangeId, RowId,
-    SheetId, StyleId, TextId,
+    BlockCellId, BlockId, BlockRange, CellId, ColId, DiyCellId, NameId, NormalRange, Range,
+    RangeId, RowId, SheetId, StyleId, TextId,
 };
 use logisheets_parser::unparse;
 
@@ -2255,8 +2256,9 @@ impl<'a> Worksheet<'a> {
     /// Cells whose formula references the given range (Excel "trace dependents").
     /// One entry per (dependent cell, the reference it used) intersecting the
     /// query rectangle. Dependents may live on other sheets (each carries its
-    /// own `sheet_idx`). v1 resolves normal (non-block) range references;
-    /// block-relative / cube / name references are skipped.
+    /// own `sheet_idx`). A formula that reads the range through a defined name is
+    /// included, with the name's range as its reference; cube and external
+    /// references are skipped.
     pub fn get_dependents(
         &self,
         start_row: usize,
@@ -2297,8 +2299,8 @@ impl<'a> Worksheet<'a> {
                 continue;
             }
             let via = self.rect_to_ref(&rect);
-            for owner in owners.iter() {
-                if let Some((oidx, orow, ocol)) = self.resolve_owner_cell(owner) {
+            for owner in self.through_names(owners) {
+                if let Some((oidx, orow, ocol)) = self.resolve_owner_cell(&owner) {
                     let key = (
                         oidx,
                         orow,
@@ -2322,7 +2324,33 @@ impl<'a> Worksheet<'a> {
         Ok(out)
     }
 
+    /// `owners` with each defined name replaced by whatever uses it, so a
+    /// formula reading a range through a name counts as a reader of the range.
+    fn through_names(&self, owners: &EdgeSet<Vertex>) -> Vec<Vertex> {
+        let graph = &self.controller.status.formula_manager.graph;
+        let mut out: Vec<Vertex> = Vec::new();
+        let mut names: HashSet<NameId> = HashSet::new();
+        let mut todo = vec![owners];
+        while let Some(set) = todo.pop() {
+            for owner in set.iter() {
+                match owner {
+                    Vertex::Name(id) => {
+                        if names.insert(*id)
+                            && let Some(users) = graph.get_rdeps(owner)
+                        {
+                            todo.push(users);
+                        }
+                    }
+                    _ => out.push(owner.clone()),
+                }
+            }
+        }
+        out
+    }
+
     /// The ranges/cells a cell's formula references (Excel "trace precedents").
+    /// A defined name is reported as the ranges it stands for; one that stands
+    /// for a bare number has none, and is not reported.
     pub fn get_precedents(&self, row: usize, col: usize) -> Result<Vec<CellRefRange>> {
         let status = &self.controller.status;
         let cell_id = status.navigator.fetch_cell_id(&self.sheet_id, row, col)?;
@@ -2337,8 +2365,22 @@ impl<'a> Worksheet<'a> {
         let vertex = Vertex::Range(self.sheet_id, range_id);
         let mut out: Vec<CellRefRange> = Vec::new();
         let mut seen: HashSet<(usize, usize, usize, usize, usize, bool, bool)> = HashSet::new();
-        if let Some(deps) = status.formula_manager.graph.get_deps(&vertex) {
+        // A defined name is followed to what it stands for; `names` keeps one
+        // used twice, or by another name, from being walked again.
+        let graph = &status.formula_manager.graph;
+        let mut names: HashSet<NameId> = HashSet::new();
+        let mut readers = vec![vertex];
+        while let Some(reader) = readers.pop() {
+            let Some(deps) = graph.get_deps(&reader) else {
+                continue;
+            };
             for dep in deps.iter() {
+                if let Vertex::Name(id) = dep {
+                    if names.insert(*id) {
+                        readers.push(dep.clone());
+                    }
+                    continue;
+                }
                 // A BLOCKREF reads through a virtual block vertex, not a range,
                 // so skipping those made every block reference invisible: a cell
                 // reading `BLOCKREF("assum","wacc","v")` reported no precedents
@@ -2451,10 +2493,23 @@ impl<'a> Worksheet<'a> {
                     all_cols: false,
                 })
             }
-            // A multi-cell block range still has no rectangle to report here;
-            // BLOCKREFS relationships are carried by the virtual Block vertices
-            // instead (see `block_vertex_rect`).
-            Range::Block(_) | Range::Ephemeral(_) => None,
+            // An A1 range inside one block (`SUM(B2:B4)`). Unlike BLOCKREFS it
+            // has no virtual Block vertex to carry it, so this is the only
+            // place it can be reported.
+            Range::Block(BlockRange::AddrRange(s, e)) => {
+                let (sr, sc) = nav.fetch_block_cell_idx(&sheet_id, &s).ok()?;
+                let (er, ec) = nav.fetch_block_cell_idx(&sheet_id, &e).ok()?;
+                Some(ResolvedRect {
+                    sheet_id,
+                    r0: sr.min(er),
+                    c0: sc.min(ec),
+                    r1: sr.max(er),
+                    c1: sc.max(ec),
+                    all_rows: false,
+                    all_cols: false,
+                })
+            }
+            Range::Ephemeral(_) => None,
         }
     }
 
@@ -2993,6 +3048,7 @@ impl<'a> Worksheet<'a> {
             owner: block_place.owner.clone(),
             modify_policy: block_place.modify_policy,
             permissions: block_place.permissions.clone(),
+            origin: block_place.origin.as_deref().cloned(),
         })
     }
 

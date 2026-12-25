@@ -34,6 +34,7 @@ import {
     BlockCellInfo,
     BlockDisplayInfo,
     BlockInfo,
+    BlockOrigin,
     BlockSchemaFieldEntry,
     PivotSpecParts,
 } from 'logisheets-engine'
@@ -44,6 +45,7 @@ import type {
     PivotSource,
     WorkbookOps,
 } from 'logisheets-core'
+import {OriginChip, OriginDialog} from './origin'
 import {FieldRuleDialog} from './field-rule-dialog'
 import {PivotDialog, type PivotSpecChoice} from './pivot-dialog'
 import {AnalysisDialog, type AnalysisChoice} from './analysis-dialog'
@@ -393,6 +395,8 @@ export const BlockInterfaceComponent = (props: BlockInterfaceProps) => {
                         grid={grid}
                         title={info.schema.name}
                         description={info.description || undefined}
+                        origin={info.origin}
+                        owner={info.owner}
                         schemaFields={info.schema.fields}
                         analysisSource={analysisSourceOf(info)}
                         pivotContext={pivotContextOf(info)}
@@ -482,6 +486,9 @@ interface BlockInterfaceInternalProps {
      * the table gets to explain itself to a person.
      */
     description?: string
+    /** Who made the block and from what; absent when nobody recorded it. */
+    origin?: BlockOrigin
+    owner: string
     /**
      * The block's schema fields IN SCHEMA ORDER, not display order.
      * `UpsertFieldFormulas` takes one rule per field in exactly that order, so
@@ -564,6 +571,8 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
         cells,
         grid,
         description,
+        origin,
+        owner,
         schemaFields,
         analysisSource,
         pivotContext,
@@ -611,6 +620,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
     // cascades), so the user is told which blocks before it happens rather
     // than after.
     const [deleteConfirm, setDeleteConfirm] = useState(false)
+    const [originOpen, setOriginOpen] = useState(false)
 
     const handleDelete = async () => {
         setDeleteConfirm(false)
@@ -1509,7 +1519,8 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap',
-                                    width: '100%',
+                                    flex: 1,
+                                    minWidth: 0,
                                 }}
                             >
                                 {title}
@@ -1519,6 +1530,12 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                     near it. */}
                                 {analyzes && ` ← Σ ${analyzes.name}`}
                             </Typography>
+                            <OriginChip
+                                origin={origin}
+                                owner={owner}
+                                compact={width < 200}
+                                onOpen={() => setOriginOpen(true)}
+                            />
                         </Box>
                     </Tooltip>
                 )}
@@ -1904,6 +1921,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                             : undefined
                     }
                     onHide={handleHide}
+                    onShowOrigin={() => setOriginOpen(true)}
                     onDelete={() =>
                         analyzedBy.length > 0
                             ? setDeleteConfirm(true)
@@ -1970,6 +1988,15 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     initial={pivotEdit}
                     onCancel={() => setPivotEdit(undefined)}
                     onConfirm={handleEditPivot}
+                />
+            )}
+
+            {originOpen && (
+                <OriginDialog
+                    blockName={title}
+                    origin={origin}
+                    owner={owner}
+                    onClose={() => setOriginOpen(false)}
                 />
             )}
 

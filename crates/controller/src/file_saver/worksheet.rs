@@ -160,6 +160,7 @@ pub fn save_sheets<S: SaverTrait>(
                     perm_modify_description: perm(BlockOp::ModifyDescription),
                     perm_override_validation: perm(BlockOp::OverrideValidation),
                     analyzes: block.analyzes,
+                    origin: block.origin.as_deref().map(super::block_origin::to_xml),
                     pivot_row_dim: pivot.as_ref().map(|p| p.row_dim.clone()),
                     pivot_col_dim: pivot.as_ref().and_then(|p| p.col_dim.clone()),
                     pivot_measure: pivot.as_ref().map(|p| p.measure.clone()),

@@ -1,9 +1,7 @@
 mod convert_to_block;
-mod delete_block_line;
 mod delete_line;
 mod delete_sheet;
 mod input;
-mod insert_block_line;
 mod insert_line;
 mod occupy_addr_range;
 mod remove_block;
@@ -12,11 +10,9 @@ mod utils;
 use std::collections::HashSet;
 
 use convert_to_block::convert_to_block;
-use delete_block_line::delete_block_line;
 use delete_line::delete_line;
 use delete_sheet::delete_sheet;
 use input::{input, input_ephemeral};
-use insert_block_line::insert_block_line;
 use insert_line::insert_line;
 use logisheets_base::{BlockRange, NormalRange, Range, RangeId, SheetId, errors::BasicError};
 use remove_block::remove_block;
@@ -304,62 +300,9 @@ impl RangeExecutor {
                     ctx,
                 )
             }
-            EditPayload::InsertColsInBlock(p) => {
-                let sheet_id = ctx
-                    .fetch_sheet_id_by_index(p.sheet_idx)
-                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
-                insert_block_line(
-                    self,
-                    sheet_id,
-                    p.block_id,
-                    false,
-                    p.start as u32,
-                    p.cnt as u32,
-                    ctx,
-                )
-            }
-            EditPayload::DeleteColsInBlock(p) => {
-                let sheet_id = ctx
-                    .fetch_sheet_id_by_index(p.sheet_idx)
-                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
-                delete_block_line(
-                    self,
-                    sheet_id,
-                    p.block_id,
-                    false,
-                    p.start as u32,
-                    p.cnt as u32,
-                    ctx,
-                )
-            }
-            EditPayload::InsertRowsInBlock(p) => {
-                let sheet_id = ctx
-                    .fetch_sheet_id_by_index(p.sheet_idx)
-                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
-                insert_block_line(
-                    self,
-                    sheet_id,
-                    p.block_id,
-                    true,
-                    p.start as u32,
-                    p.cnt as u32,
-                    ctx,
-                )
-            }
-            EditPayload::DeleteRowsInBlock(p) => {
-                let sheet_id = ctx
-                    .fetch_sheet_id_by_index(p.sheet_idx)
-                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
-                delete_block_line(
-                    self,
-                    sheet_id,
-                    p.block_id,
-                    true,
-                    p.start as u32,
-                    p.cnt as u32,
-                    ctx,
-                )
-            }
+            // Lines added to, removed from or reordered in a block: see
+            // `block_lines::follow_block_lines`, which needs the block as it is
+            // afterwards.
             _ => Ok(self),
         }
     }

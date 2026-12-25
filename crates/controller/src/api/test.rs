@@ -2866,6 +2866,450 @@ fn dependency_tracking_precedents_and_dependents() {
     );
 }
 
+/// `(row, col)` of every cell that reads the given one.
+fn readers_of(wb: &Workbook, sheet: usize, row: usize, col: usize) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = wb
+        .get_sheet_by_idx(sheet)
+        .unwrap()
+        .get_dependents(row, col, row, col)
+        .unwrap()
+        .iter()
+        .map(|d| (d.row, d.col))
+        .collect();
+    out.sort();
+    out
+}
+
+/// `(sheet, start_row, start_col, end_row, end_col)` of what a cell reads.
+fn reads_of(wb: &Workbook, row: usize, col: usize) -> Vec<(usize, usize, usize, usize, usize)> {
+    let mut out: Vec<_> = wb
+        .get_sheet_by_idx(0)
+        .unwrap()
+        .get_precedents(row, col)
+        .unwrap()
+        .iter()
+        .map(|r| (r.sheet_idx, r.start_row, r.start_col, r.end_row, r.end_col))
+        .collect();
+    out.sort();
+    out
+}
+
+/// An A1 range over a block's cells is a reference like any other. It used to
+/// be dropped both ways: `SUM(B2:B4)` read nothing, and nothing read B3.
+#[test]
+fn a_range_inside_a_block_is_traced_both_ways() {
+    use crate::edit_action::{CellInput, CreateBlock, InsertRows, InsertRowsInBlock};
+
+    let mut wb = Workbook::default();
+    let input = |row, col, content: &str| {
+        EditPayload::CellInput(CellInput {
+            sheet_idx: 0,
+            row,
+            col,
+            content: content.to_string(),
+        })
+    };
+    let run = |wb: &mut Workbook, payloads| {
+        let effect = wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads,
+            undoable: false,
+            init: false,
+        }));
+        assert!(!matches!(
+            effect.status,
+            crate::edit_action::StatusCode::Err(_)
+        ));
+    };
+    // A block on A1:B4, with a sum of B2:B4 and one of the whole A2:B4.
+    run(
+        &mut wb,
+        vec![EditPayload::CreateBlock(CreateBlock {
+            sheet_idx: 0,
+            id: 1,
+            master_row: 0,
+            master_col: 0,
+            row_cnt: 4,
+            col_cnt: 2,
+            owner: None,
+            modify_policy: None,
+            permissions: None,
+            description: None,
+            analyzes: None,
+            pivot: None,
+        })],
+    );
+    run(
+        &mut wb,
+        vec![
+            input(1, 1, "10"),
+            input(2, 1, "20"),
+            input(3, 1, "30"),
+            input(0, 5, "=SUM(B2:B4)"),
+            input(1, 5, "=SUM(A2:B4)"),
+        ],
+    );
+
+    assert_eq!(reads_of(&wb, 0, 5), vec![(0, 1, 1, 3, 1)]);
+    assert_eq!(reads_of(&wb, 1, 5), vec![(0, 1, 0, 3, 1)]);
+    assert_eq!(readers_of(&wb, 0, 2, 1), vec![(0, 5), (1, 5)]);
+    assert_eq!(readers_of(&wb, 0, 2, 0), vec![(1, 5)]);
+    assert!(readers_of(&wb, 0, 0, 1).is_empty(), "B1 is outside both");
+
+    // A whole column keeps covering the block as rows are added to its end,
+    // in what is computed and in what is traced alike.
+    run(&mut wb, vec![input(2, 5, "=SUM(B1:B4)")]);
+    run(
+        &mut wb,
+        vec![EditPayload::InsertRowsInBlock(InsertRowsInBlock {
+            sheet_idx: 0,
+            block_id: 1,
+            start: 4,
+            cnt: 1,
+        })],
+    );
+    run(&mut wb, vec![input(4, 1, "40")]);
+    let sheet = wb.get_sheet_by_idx(0).unwrap();
+    assert_eq!(sheet.get_value(2, 5).unwrap(), crate::Value::Number(100.0));
+    assert_eq!(reads_of(&wb, 2, 5), vec![(0, 0, 1, 4, 1)]);
+    assert_eq!(readers_of(&wb, 0, 4, 1), vec![(2, 5)]);
+    run(&mut wb, vec![input(2, 5, "")]);
+
+    // The block moves down with its rows, and so does the reference.
+    run(
+        &mut wb,
+        vec![EditPayload::InsertRows(InsertRows {
+            sheet_idx: 0,
+            start: 0,
+            count: 2,
+        })],
+    );
+    assert_eq!(reads_of(&wb, 2, 5), vec![(0, 3, 1, 5, 1)]);
+    assert_eq!(readers_of(&wb, 0, 4, 1), vec![(2, 5), (3, 5)]);
+}
+
+/// References over a block's cells, through everything that changes its rows.
+///
+/// Run for a block on row 1 and for one further down: comparing a range's
+/// sheet rows with rows counted from the block's top is right for the first
+/// and wrong for the second.
+#[test]
+fn a_range_over_a_block_follows_its_rows() {
+    use crate::edit_action::{
+        BlockInput, CellInput, CreateBlock, DeleteRowsInBlock, InsertRowsInBlock,
+        ReorderBlockLines, ResizeBlock,
+    };
+
+    let apply = |wb: &mut Workbook, payloads| {
+        let effect = wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads,
+            undoable: true,
+            init: false,
+        }));
+        assert!(!matches!(
+            effect.status,
+            crate::edit_action::StatusCode::Err(_)
+        ));
+    };
+    let put = |row, input: &str| {
+        EditPayload::BlockInput(BlockInput {
+            sheet_idx: 0,
+            block_id: 1,
+            row,
+            col: 1,
+            input: input.to_string(),
+        })
+    };
+    let insert = |start| {
+        EditPayload::InsertRowsInBlock(InsertRowsInBlock {
+            sheet_idx: 0,
+            block_id: 1,
+            start,
+            cnt: 1,
+        })
+    };
+    let delete = |start| {
+        EditPayload::DeleteRowsInBlock(DeleteRowsInBlock {
+            sheet_idx: 0,
+            block_id: 1,
+            start,
+            cnt: 1,
+        })
+    };
+    let resize = |rows| {
+        EditPayload::ResizeBlock(ResizeBlock {
+            sheet_idx: 0,
+            id: 1,
+            new_row_cnt: Some(rows),
+            new_col_cnt: None,
+        })
+    };
+    let reorder = |new_order: &[usize]| {
+        EditPayload::ReorderBlockLines(ReorderBlockLines {
+            sheet_idx: 0,
+            block_id: 1,
+            is_row: true,
+            new_order: new_order.to_vec(),
+        })
+    };
+
+    // Column B of the block: "v", 10, 20, 30. Block rows of each reference.
+    let refs = [(0, 3), (0, 1), (1, 3), (1, 2), (3, 3)];
+    // What is done; then for each reference the sum and the block rows it
+    // covers, `None` when nothing it named is left.
+    type Reads = Option<(f64, usize, usize)>;
+    let cases: Vec<(&str, Vec<Vec<EditPayload>>, [Reads; 5])> = vec![
+        (
+            "nothing",
+            vec![],
+            [
+                Some((60., 0, 3)),
+                Some((10., 0, 1)),
+                Some((60., 1, 3)),
+                Some((30., 1, 2)),
+                Some((30., 3, 3)),
+            ],
+        ),
+        (
+            "a row added at the end, then filled",
+            vec![vec![insert(4)], vec![put(4, "400")]],
+            [
+                Some((460., 0, 4)),
+                Some((10., 0, 1)),
+                Some((60., 1, 3)),
+                Some((30., 1, 2)),
+                Some((30., 3, 3)),
+            ],
+        ),
+        (
+            "a row added by resizing, then filled",
+            vec![vec![resize(5)], vec![put(4, "400")]],
+            [
+                Some((460., 0, 4)),
+                Some((10., 0, 1)),
+                Some((60., 1, 3)),
+                Some((30., 1, 2)),
+                Some((30., 3, 3)),
+            ],
+        ),
+        (
+            "a resize to the same size",
+            vec![vec![resize(4)]],
+            [
+                Some((60., 0, 3)),
+                Some((10., 0, 1)),
+                Some((60., 1, 3)),
+                Some((30., 1, 2)),
+                Some((30., 3, 3)),
+            ],
+        ),
+        (
+            "a row added inside, then filled",
+            vec![vec![insert(2)], vec![put(2, "400")]],
+            [
+                Some((460., 0, 4)),
+                Some((10., 0, 1)),
+                Some((460., 1, 4)),
+                Some((430., 1, 3)),
+                Some((30., 4, 4)),
+            ],
+        ),
+        (
+            "20 deleted",
+            vec![vec![delete(2)]],
+            [
+                Some((40., 0, 2)),
+                Some((10., 0, 1)),
+                Some((40., 1, 2)),
+                Some((10., 1, 1)),
+                Some((30., 2, 2)),
+            ],
+        ),
+        (
+            "10 deleted, the first of what two of them read",
+            vec![vec![delete(1)]],
+            [
+                Some((50., 0, 2)),
+                Some((0., 0, 0)),
+                Some((50., 1, 2)),
+                Some((20., 1, 1)),
+                Some((30., 2, 2)),
+            ],
+        ),
+        (
+            "30 deleted, the last",
+            vec![vec![delete(3)]],
+            [
+                Some((30., 0, 2)),
+                Some((10., 0, 1)),
+                Some((30., 1, 2)),
+                Some((30., 1, 2)),
+                None,
+            ],
+        ),
+        (
+            // Unlike deleting the row: what reached into it is lost.
+            "30 cut off by resizing",
+            vec![vec![resize(3)]],
+            [None, Some((10., 0, 1)), None, Some((30., 1, 2)), None],
+        ),
+        (
+            // A range keeps its place; a single cell is followed.
+            "the records sorted the other way round",
+            vec![vec![reorder(&[0, 3, 2, 1])]],
+            [
+                Some((60., 0, 3)),
+                Some((30., 0, 1)),
+                Some((60., 1, 3)),
+                Some((50., 1, 2)),
+                Some((30., 1, 1)),
+            ],
+        ),
+    ];
+
+    for top in [0usize, 10] {
+        for (what, steps, expected) in &cases {
+            let mut wb = Workbook::default();
+            apply(
+                &mut wb,
+                vec![
+                    EditPayload::CreateBlock(CreateBlock {
+                        sheet_idx: 0,
+                        id: 1,
+                        master_row: top,
+                        master_col: 0,
+                        row_cnt: 4,
+                        col_cnt: 2,
+                        owner: None,
+                        modify_policy: None,
+                        permissions: None,
+                        description: None,
+                        analyzes: None,
+                        pivot: None,
+                    }),
+                    put(0, "v"),
+                    put(1, "10"),
+                    put(2, "20"),
+                    put(3, "30"),
+                ],
+            );
+            let formulas = refs.iter().enumerate().map(|(i, (a, b))| {
+                EditPayload::CellInput(CellInput {
+                    sheet_idx: 0,
+                    row: i,
+                    col: 5,
+                    content: if a == b {
+                        format!("=SUM(B{})", top + a + 1)
+                    } else {
+                        format!("=SUM(B{}:B{})", top + a + 1, top + b + 1)
+                    },
+                })
+            });
+            apply(&mut wb, formulas.collect());
+            let check = |wb: &Workbook, what: &str, expected: &[Reads; 5]| {
+                let ws = wb.get_sheet_by_idx(0).unwrap();
+                for (i, want) in expected.iter().enumerate() {
+                    let at = format!("{what}, block on row {}, {:?}", top + 1, refs[i]);
+                    let value = ws.get_value(i, 5).unwrap();
+                    let formula = ws.get_formula(i, 5).unwrap();
+                    let Some((sum, a, b)) = want else {
+                        assert!(matches!(value, crate::Value::Error(_)), "{at}: {value:?}");
+                        assert!(reads_of(wb, i, 5).is_empty(), "{at}");
+                        continue;
+                    };
+                    let (a, b) = (top + a, top + b);
+                    assert_eq!(value, crate::Value::Number(*sum), "{at}");
+                    assert_eq!(reads_of(wb, i, 5), vec![(0, a, 1, b, 1)], "{at}");
+                    let text = if a == b {
+                        format!("SUM(B{})", a + 1)
+                    } else {
+                        format!("SUM(B{}:B{})", a + 1, b + 1)
+                    };
+                    assert_eq!(formula, text, "{at}");
+                }
+            };
+            for step in steps {
+                apply(&mut wb, step.clone());
+            }
+            check(&wb, what, expected);
+            for _ in steps {
+                wb.undo();
+            }
+            check(&wb, &format!("{what}, undone"), &cases[0].2);
+        }
+    }
+}
+
+/// A formula reading cells through a defined name reads those cells, through
+/// as many names as it takes. It used to be reported as reading nothing.
+#[test]
+fn a_defined_name_is_traced_through_to_its_cells() {
+    use crate::edit_action::{CellInput, DefineName, RemoveName};
+
+    let mut wb = Workbook::default();
+    let input = |row, col, content: &str| {
+        EditPayload::CellInput(CellInput {
+            sheet_idx: 0,
+            row,
+            col,
+            content: content.to_string(),
+        })
+    };
+    let define = |name: &str, formula: &str| {
+        EditPayload::DefineName(DefineName {
+            name: name.to_string(),
+            formula: formula.to_string(),
+            sheet_idx: 0,
+        })
+    };
+    let run = |wb: &mut Workbook, payloads| {
+        let effect = wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads,
+            undoable: false,
+            init: false,
+        }));
+        assert!(!matches!(
+            effect.status,
+            crate::edit_action::StatusCode::Err(_)
+        ));
+    };
+    run(
+        &mut wb,
+        vec![
+            input(0, 0, "1"),
+            input(1, 0, "2"),
+            input(2, 0, "3"),
+            define("costs", "Sheet1!$A$1:$A$3"),
+            define("total", "SUM(costs)+costs"),
+            define("growth", "0.03"),
+        ],
+    );
+    run(
+        &mut wb,
+        vec![
+            input(0, 3, "=SUM(costs)"),
+            input(1, 3, "=total"),
+            input(2, 3, "=SUM(costs)+SUM(A1:A3)"),
+            input(3, 3, "=growth"),
+        ],
+    );
+
+    let costs = (0, 0, 0, 2, 0);
+    assert_eq!(reads_of(&wb, 0, 3), vec![costs]);
+    assert_eq!(reads_of(&wb, 1, 3), vec![costs], "through two names");
+    assert_eq!(reads_of(&wb, 2, 3), vec![costs], "named and written: once");
+    assert!(reads_of(&wb, 3, 3).is_empty(), "a bare number has no cells");
+    assert_eq!(readers_of(&wb, 0, 1, 0), vec![(0, 3), (1, 3), (2, 3)]);
+
+    // Nothing reads A2 through a name that is gone.
+    run(
+        &mut wb,
+        vec![EditPayload::RemoveName(RemoveName {
+            name: "costs".to_string(),
+        })],
+    );
+    assert_eq!(readers_of(&wb, 0, 1, 0), vec![(2, 3)]);
+}
+
 // End-to-end sort-a-block-by-field, through the real engine: build a row-schema
 // block with typed values, compute the order via the public `get_block_sort_order`
 // API, apply it as a `ReorderBlockLines` transaction, then read the cells back to
@@ -10246,17 +10690,11 @@ fn a_dimension_with_too_many_values_is_refused_with_the_count() {
 }
 
 #[test]
-fn refreshing_a_pivot_with_a_trailing_no_op_resize_loses_the_new_row() {
-    // Found while wiring `WorkbookOps.refreshPivot` and pinned here because it
-    // is silent: after the refresh sequence (grow, write keys, bind), a
-    // TRAILING resize to the size the block already has leaves the newly added
-    // row's generated cells empty. The row is there, the key is there, the
-    // schema is right — only the numbers are missing, so a refreshed pivot
-    // looks like its newest group has no data.
-    //
-    // The host-side rule this forces: send the trailing resize only when the
-    // block is actually SHRINKING, which is what `design/block-pivot.md` §6
-    // says anyway ("shrink, if shrinking").
+fn refreshing_a_pivot_with_a_trailing_no_op_resize_keeps_the_new_row() {
+    // A trailing resize to the size the block already has used to leave the
+    // newly added row's generated cells empty, silently: any resize dropped
+    // the ranges of a block that did not start on row 1, by comparing their
+    // sheet rows with the block's row count.
     use crate::edit_action::BindFormSchema;
 
     let refresh = |wb: &mut Workbook, pivot, trailing: bool| {
@@ -10349,23 +10787,12 @@ fn refreshing_a_pivot_with_a_trailing_no_op_resize_loses_the_new_row() {
     refresh(&mut a, pivot_a, false);
     assert_eq!(cell_num(&a, 14, 1), Some(99.0), "Northwest Q1");
 
-    // With it: the row is present and keyed, but its numbers are gone.
+    // With it: the same.
     let (mut b, src_b, pivot_b) = sales_with_pivot("SUM", Some("quarter"));
     grow_source(&mut b, src_b);
     refresh(&mut b, pivot_b, true);
     assert_eq!(cell_num(&b, 11, 1), Some(10.0), "existing rows survive");
-    assert_eq!(
-        cell_num(&b, 14, 1),
-        None,
-        "but the row the bind just materialized lost its numbers"
-    );
-
-    // Note the asymmetry, which is why this is characterised rather than
-    // explained: the same trailing resize does NOT lose an AUTHORED template's
-    // value (`growing_rows_and_rebinding_materializes_the_new_rows` plus a
-    // no-op resize still computes). Only a GENERATED formula — the pivot's —
-    // is affected. The cause is not established here; the behaviour is, so a
-    // host cannot walk into it again.
+    assert_eq!(cell_num(&b, 14, 1), Some(99.0), "Northwest Q1");
 }
 
 // ---------------------------------------------------------------------------

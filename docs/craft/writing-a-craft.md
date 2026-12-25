@@ -295,7 +295,15 @@ const ok = await ctx.workbook.mayModifyBlock({
 if (isErrorMessage(ok) || !ok) return {ok: false, why: 'not mine to resize'}
 ```
 
-Both can also be set later, on a block that already exists, with the
+**Where it came from** is recorded for you. The host signs your transactions,
+and the engine stamps the block with that signature, the step's `meta.label`
+and `meta.description`, and the time; the user opens it from the block's title
+bar. What you add is what the data was read from, with a `setBlockSources`
+payload in the same transaction — for a query, see
+[data connections](./data-connections); for anything else, say it in words:
+`{kind: 'file', name: 'orders.csv'}`.
+
+The description and the permissions can also be set later, on a block that already exists, with the
 `setBlockDescription` and `setBlockPermissions` payloads. `setBlockPermissions`
 replaces the whole set rather than patching it, so state the block's full stance
 each time — that is the only way to clear an override back to "follows the

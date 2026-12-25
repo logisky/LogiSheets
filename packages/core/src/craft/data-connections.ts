@@ -12,6 +12,8 @@
 // connection. The keychain protects the secret, not its use, and the read-only
 // transaction is a guardrail, not a security boundary.
 
+import type {BlockSource} from 'logisheets-web'
+
 export type DataConnectionKind = 'postgres' | 'mysql' | 'sqlite'
 
 export type DataConnectionSslMode = 'disable' | 'prefer' | 'require'
@@ -62,6 +64,13 @@ export interface DataQueryResult {
     rows: DataCellValue[][]
     /** More rows existed than `maxRows`. */
     truncated: boolean
+    /**
+     * A receipt for this query. Put it in a `setBlockSources` payload
+     * (`{kind: 'sql', queryId}`) in the transaction that writes the rows, and
+     * the host records on the block the statement it actually ran. Good for
+     * this session only. Absent on hosts that keep no record.
+     */
+    queryId?: string
 }
 
 export interface DataQueryOptions {
@@ -138,10 +147,81 @@ export interface DataConnectionsBackend {
     ): Promise<DataQueryResult>
 }
 
-/** Build the craft-facing handle over a host backend. */
+/**
+ * What the host remembers of the queries it ran, so a block's recorded source
+ * is what happened and not what a craft says happened.
+ *
+ * A craft holds only the receipt. Whoever forwards its transactions to the
+ * engine passes the payloads through {@link QueryLedger.vouch} first.
+ */
+export class QueryLedger {
+    /** `limit`: receipts kept; the oldest go first. */
+    constructor(private readonly limit = 500) {}
+
+    /** Record a query that ran; returns its receipt. */
+    record(source: BlockSource): string {
+        const id = crypto.randomUUID()
+        this.kept.set(id, source)
+        if (this.kept.size > this.limit) {
+            const oldest = this.kept.keys().next().value
+            if (oldest !== undefined) this.kept.delete(oldest)
+        }
+        return id
+    }
+
+    /**
+     * A source as it may be stored: the host's own record for a receipt it
+     * issued, marked `observed`; anything else as the writer gave it, with
+     * any claim to have been observed removed.
+     */
+    vouch(source: BlockSource): BlockSource {
+        const {queryId, observed: _claimed, ...said} = source
+        const kept = queryId ? this.kept.get(queryId) : undefined
+        return kept ? {...kept, observed: true} : said
+    }
+
+    private readonly kept = new Map<string, BlockSource>()
+}
+
+/**
+ * How a query is recorded on the block it fills. Names the connection the way
+ * the user does, plus the database; never the host, the user name or a full
+ * file path, which say more about the machine than about the data and would
+ * travel with the workbook.
+ */
+export function sqlSource(
+    conn: DataConnectionInfo | undefined,
+    connId: string,
+    sql: string,
+    params: readonly DataCellValue[] | undefined,
+    result: Pick<DataQueryResult, 'rows' | 'truncated'>,
+    at: number
+): BlockSource {
+    const database =
+        conn?.kind === 'sqlite'
+            ? conn.database.split(/[\\/]/).pop()
+            : conn?.database
+    return {
+        kind: 'sql',
+        name: conn?.name ?? connId,
+        ...(conn ? {system: conn.kind} : {}),
+        ...(database ? {location: database} : {}),
+        statement: sql,
+        ...(params?.length ? {params: JSON.stringify(params)} : {}),
+        rowCount: result.rows.length,
+        truncated: result.truncated,
+        at,
+    }
+}
+
+/**
+ * Build the craft-facing handle over a host backend. With a `ledger`, every
+ * query is recorded there and its result carries the receipt.
+ */
 export function makeDataConnections(
     backend: DataConnectionsBackend,
-    openManager: () => void
+    openManager: () => void,
+    ledger?: QueryLedger
 ): DataConnections {
     return {
         list: () => backend.list(),
@@ -154,7 +234,21 @@ export function makeDataConnections(
                 }
             return backend.test(conn)
         },
-        query: (connId, sql, opts) => backend.query(connId, sql, opts),
+        query: async (connId, sql, opts) => {
+            if (!ledger) return backend.query(connId, sql, opts)
+            const at = Date.now()
+            // Read before the query: afterwards the user may have renamed or
+            // repointed the connection. A failure here must not fail the query.
+            const conn = await backend.list().then(
+                (all) => all.find((c) => c.id === connId),
+                () => undefined
+            )
+            const result = await backend.query(connId, sql, opts)
+            const queryId = ledger.record(
+                sqlSource(conn, connId, sql, opts?.params, result, at)
+            )
+            return {...result, queryId}
+        },
         openManager,
     }
 }

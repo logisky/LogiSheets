@@ -6,6 +6,7 @@ import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined'
 import PivotTableChartOutlinedIcon from '@mui/icons-material/PivotTableChartOutlined'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
+import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined'
 import styles from './block-interface.module.scss'
 import React from 'react'
 import {useTranslation} from 'react-i18next'
@@ -74,6 +75,8 @@ export interface MenuProps {
      * the item's tooltip says so.
      */
     readonly onHide: (axis: 'row' | 'col') => void
+    /** Show who made the block and what its data was read from. */
+    readonly onShowOrigin: () => void
 }
 
 export interface ClickableListProps {
@@ -120,6 +123,7 @@ export const MenuComponent = (props: MenuProps) => {
         pivotStaleCount,
         onDelete,
         onHide,
+        onShowOrigin,
     } = props
 
     const items: Array<{
@@ -200,6 +204,12 @@ export const MenuComponent = (props: MenuProps) => {
             })
         }
     }
+
+    items.push({
+        label: t('block.menu.origin'),
+        icon: <HistoryEduOutlinedIcon />,
+        onClick: onShowOrigin,
+    })
 
     items.push(
         {
