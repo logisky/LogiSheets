@@ -1,16 +1,6 @@
+import {PanelHeader} from '@/ui/panel'
 import {useTranslation} from 'react-i18next'
-import {
-    Box,
-    Button,
-    FormControl,
-    IconButton,
-    MenuItem,
-    Select,
-    Tooltip,
-} from '@mui/material'
-import CloseIcon from '@mui/icons-material/Close'
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined'
-import ManageIcon from '@mui/icons-material/SettingsOutlined'
+import {Box, Button, IconButton, MenuItem, Select, Tooltip} from '@mui/material'
 import {Selection, SelectedData, CellLayout} from 'logisheets-engine'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useEngine} from '@/core/engine/provider'
@@ -51,6 +41,7 @@ import {
     DialogContentText,
     DialogTitle,
 } from '@/ui/dialog'
+import {CloseIcon, CraftIcon, SettingsIcon, SparklesIcon} from '@/ui/icons'
 
 /**
  * `/lights-out/index.html` → `/lights-out/index.html?lang=zh-CN`.
@@ -499,33 +490,26 @@ export const CraftPanel = ({
                 width: '100%',
                 display: 'flex',
                 flexDirection: 'column',
-                backgroundColor: '#f2f4f7',
+                backgroundColor: 'background.paper',
             }}
         >
-            <Box
-                sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                    p: 1,
-                }}
-            >
-                <FormControl size="small" fullWidth>
+            <PanelHeader
+                icon={<CraftIcon fontSize="small" />}
+                title={
                     <Select
+                        size="small"
+                        sx={{width: 200}}
                         value={iframeSrc}
                         onChange={(e) => setIframeSrc(e.target.value as string)}
                     >
                         {tools.map((tool) => (
-                            <MenuItem
-                                key={tool.key}
-                                value={tool.key}
-                                sx={{fontSize: '0.85rem'}}
-                            >
+                            <MenuItem key={tool.key} value={tool.key}>
                                 {craftLabel(tool.label)}
                             </MenuItem>
                         ))}
                     </Select>
-                </FormControl>
+                }
+            >
                 <Tooltip title={String(t('ui.craft.manage.openTip'))}>
                     <IconButton
                         size="small"
@@ -536,12 +520,12 @@ export const CraftPanel = ({
                             setManagerOpen(true)
                         }}
                     >
-                        <ManageIcon fontSize="small" />
+                        <SettingsIcon fontSize="small" />
                     </IconButton>
                 </Tooltip>
                 {aiBusy && (
                     <Tooltip title={String(t('ui.craft.aiBusyTip'))}>
-                        <AutoAwesomeIcon
+                        <SparklesIcon
                             fontSize="small"
                             color="primary"
                             aria-label={String(t('ui.craft.aiBusy'))}
@@ -556,7 +540,7 @@ export const CraftPanel = ({
                 >
                     <CloseIcon fontSize="small" />
                 </IconButton>
-            </Box>
+            </PanelHeader>
             <CraftManager
                 open={managerOpen}
                 initialTab={managerTab}
@@ -587,7 +571,8 @@ export const CraftPanel = ({
                                     m: 0,
                                     mt: 1,
                                     pl: 1.5,
-                                    borderLeft: '3px solid #e0e0e0',
+                                    borderLeft: '3px solid',
+                                    borderColor: 'divider',
                                     fontSize: '0.8rem',
                                     color: 'text.secondary',
                                     whiteSpace: 'pre-wrap',
@@ -621,7 +606,6 @@ export const CraftPanel = ({
             <Box
                 sx={{
                     flex: 1,
-                    borderTop: '1px solid #e0e0e0',
                     minHeight: 0,
                 }}
             >

@@ -18,7 +18,7 @@ export const InvalidFormulaDialog: React.FC<InvalidFormulaDialogProps> = ({
             <DialogTitle>{t('ui.dialog.invalidFormulaTitle')}</DialogTitle>
             <DialogContent>{t('ui.dialog.invalidFormulaBody')}</DialogContent>
             <DialogActions>
-                <Button onClick={onClose} color="primary" autoFocus>
+                <Button onClick={onClose} variant="contained" autoFocus>
                     OK
                 </Button>
             </DialogActions>

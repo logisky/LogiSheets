@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useCallback, useRef, useState} from 'react'
 import {type BlockDisplayInfo} from 'logisheets-engine'
 import {useOps} from '@/core/engine/provider'
@@ -157,7 +158,7 @@ const NumberSliderCell = ({
                 style={{
                     position: 'absolute',
                     inset: 0,
-                    background: `linear-gradient(to right, rgba(99,102,241,0.15) ${
+                    background: `linear-gradient(to right, ${tokens.color.greenTint} ${
                         fraction * 100
                     }%, transparent ${fraction * 100}%)`,
                     borderRadius: 2,
@@ -182,9 +183,9 @@ const NumberSliderCell = ({
                         inset: 0,
                         width: '100%',
                         height: '100%',
-                        border: '2px solid #6366f1',
+                        border: `2px solid ${tokens.color.greenDeep}`,
                         borderRadius: 2,
-                        background: '#fff',
+                        background: tokens.color.paper,
                         fontSize: 12,
                         fontWeight: 600,
                         textAlign: 'center',
@@ -207,9 +208,9 @@ const NumberSliderCell = ({
                         cursor: 'ns-resize',
                         fontSize: 12,
                         fontWeight: 600,
-                        color: '#4338ca',
+                        color: tokens.color.greenContent,
                         border: isHovered
-                            ? '1px solid #6366f1'
+                            ? `1px solid ${tokens.color.greenDeep}`
                             : '1px solid transparent',
                         borderRadius: 2,
                         transition: 'border-color 0.15s',

@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useTranslation} from 'react-i18next'
 import {
     adjustPointAllocation,
@@ -63,7 +64,7 @@ export const PointAllocatorLayer = ({
                             cursor: 'pointer',
                             fontSize: 13,
                             fontWeight: 600,
-                            color: '#512da8',
+                            color: tokens.color.greenContent,
                         }}
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={onClick}
@@ -77,8 +78,8 @@ export const PointAllocatorLayer = ({
                                 width: 18,
                                 height: 18,
                                 borderRadius: '50%',
-                                background: 'rgb(103, 58, 183)',
-                                color: '#fff',
+                                background: tokens.color.greenDeep,
+                                color: tokens.color.onInk,
                                 lineHeight: 1,
                             }}
                         >

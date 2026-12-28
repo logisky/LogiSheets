@@ -5,9 +5,9 @@
     left: 0;
     bottom: 0;
     flex-direction: column;
-    background: #ffffff;
-    border-right: 1px solid #e4e7ec;
-    box-shadow: 2px 0 8px rgba(16, 24, 40, 0.06);
+    box-sizing: border-box;
+    background: var(--ls-color-paper);
+    border-right: 1px solid var(--ls-color-line);
     z-index: 20;
     overflow: hidden;
 }
@@ -24,12 +24,11 @@
 .divider {
     flex: 0 0 6px;
     cursor: row-resize;
-    background: #e4e7ec;
-    border-top: 1px solid #d0d5dd;
-    border-bottom: 1px solid #d0d5dd;
+    background: var(--ls-color-line);
     touch-action: none;
+    transition: background var(--ls-motion-quick);
 
     &:hover {
-        background: #cbd5e1;
+        background: var(--ls-color-line-selection);
     }
 }

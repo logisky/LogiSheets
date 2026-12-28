@@ -173,8 +173,8 @@
         display: flex;
         align-items: center;
         height: 32px;
-        background: #f5f5f5;
-        border-top: 1px solid #e0e0e0;
+        background: var(--logisheets-header-bg, #f5f5f5);
+        border-top: 1px solid var(--logisheets-line, #e0e0e0);
         padding: 0 8px;
         gap: 4px;
     }
@@ -198,22 +198,22 @@
         padding: 4px 12px;
         border: none;
         border-radius: 4px 4px 0 0;
-        background: #e8e8e8;
+        background: var(--logisheets-header-hover, #e8e8e8);
         cursor: pointer;
         font-size: 13px;
-        color: #333;
+        color: var(--logisheets-text, #333);
         white-space: nowrap;
         transition: background 0.15s;
     }
 
     .tab:hover {
-        background: #ddd;
+        background: var(--logisheets-header-hover, #ddd);
     }
 
     .tab.active {
-        background: #fff;
-        border: 1px solid #e0e0e0;
-        border-bottom: 1px solid #fff;
+        background: var(--logisheets-surface, #fff);
+        border: 1px solid var(--logisheets-line, #e0e0e0);
+        border-bottom: 1px solid var(--logisheets-surface, #fff);
         margin-bottom: -1px;
     }
 
@@ -225,7 +225,7 @@
 
     .tab-input {
         width: 80px;
-        border: 1px solid #1976d2;
+        border: 1px solid var(--logisheets-accent, #1976d2);
         border-radius: 2px;
         padding: 2px 4px;
         font-size: 13px;
@@ -242,19 +242,19 @@
         border-radius: 4px;
         background: transparent;
         cursor: pointer;
-        color: #666;
+        color: var(--logisheets-text-muted, #666);
         transition: background 0.15s, color 0.15s;
     }
 
     .add-btn:hover {
-        background: #e0e0e0;
-        color: #333;
+        background: var(--logisheets-line, #e0e0e0);
+        color: var(--logisheets-text, #333);
     }
 
     .context-menu {
         position: fixed;
-        background: #fff;
-        border: 1px solid #e0e0e0;
+        background: var(--logisheets-surface, #fff);
+        border: 1px solid var(--logisheets-line, #e0e0e0);
         border-radius: 4px;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
         z-index: 1000;
@@ -271,11 +271,11 @@
         text-align: left;
         cursor: pointer;
         font-size: 13px;
-        color: #333;
+        color: var(--logisheets-text, #333);
     }
 
     .menu-item:hover {
-        background: #f5f5f5;
+        background: var(--logisheets-header-bg, #f5f5f5);
     }
 
     .menu-item.danger {

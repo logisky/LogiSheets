@@ -3,7 +3,6 @@ import styles from './root.module.scss'
 import {ErrorBoundary} from '@/ui/error'
 import {NotificatonComponent} from '@/ui/notification'
 import {WorkbookLoadConfirm} from '@/components/workbook-load-confirm'
-import {SettingContext, Settings} from '@/core/settings'
 import {AuthorServiceContext} from '@/core/author'
 import {GlobalContext, GlobalStore} from '@/store'
 import {useRef} from 'react'
@@ -21,9 +20,7 @@ export const SpreadsheetRoot = () => {
             <AuthorServiceContext.Provider value={authorService.current}>
                 <GlobalContext.Provider value={globalStore}>
                     <ErrorBoundary>
-                        <SettingContext.Provider value={new Settings()}>
-                            <RootContainer />
-                        </SettingContext.Provider>
+                        <RootContainer />
                     </ErrorBoundary>
                 </GlobalContext.Provider>
             </AuthorServiceContext.Provider>

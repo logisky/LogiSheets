@@ -249,7 +249,7 @@ export const DataConnectionsPane = () => {
                             sx={{
                                 display: 'flex',
                                 gap: 1,
-                                alignItems: 'center',
+                                alignItems: 'flex-end',
                             }}
                         >
                             <TextField

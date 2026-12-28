@@ -1,29 +1,22 @@
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
-import FunctionsIcon from '@mui/icons-material/Functions'
-import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined'
-import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined'
-import PivotTableChartOutlinedIcon from '@mui/icons-material/PivotTableChartOutlined'
-import RefreshIcon from '@mui/icons-material/Refresh'
-import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
-import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined'
-import styles from './block-interface.module.scss'
 import React from 'react'
 import {useTranslation} from 'react-i18next'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
+import {
+    AnalysisIcon,
+    DeleteIcon,
+    EditIcon,
+    HiddenIcon,
+    PivotIcon,
+    RefreshIcon,
+    RowsIcon,
+    ScrollIcon,
+    SigmaIcon,
+} from '@/ui/icons'
 
 export interface MenuProps {
-    readonly sheetId: number
-    /** The block's own sheet index — use this, not the active-view pointer,
-     *  so block actions target the right sheet in any view. */
-    readonly sheetIdx: number
-    readonly blockId: number
     readonly isOpen: boolean
     readonly setIsOpen: (isOpen: boolean) => void
     readonly clickMousePosition: {x: number; y: number}
-    readonly setDescriptorUrl: (url: string | undefined) => void
-    readonly setError: (error: string | undefined) => void
-    readonly setSuccessMessage: (message: string | undefined) => void
     /** Open the block composer in edit mode over this block. Owned by the
      *  parent so it survives this menu unmounting on select. */
     readonly onModify: () => void
@@ -79,34 +72,6 @@ export interface MenuProps {
     readonly onShowOrigin: () => void
 }
 
-export interface ClickableListProps {
-    items: {label: React.ReactNode; onClick: () => void}[]
-    style?: React.CSSProperties
-    className?: string
-}
-
-export const ClickableList = ({
-    items,
-    style,
-    className,
-}: ClickableListProps) => {
-    return (
-        <div className={className} style={style}>
-            {items.map((item, idx) => (
-                <div
-                    key={idx}
-                    className={styles['context-menu-item']}
-                    onClick={item.onClick}
-                    tabIndex={0}
-                    style={{cursor: 'pointer'}}
-                >
-                    {item.label}
-                </div>
-            ))}
-        </div>
-    )
-}
-
 export const MenuComponent = (props: MenuProps) => {
     const {t} = useTranslation()
     const {
@@ -135,7 +100,7 @@ export const MenuComponent = (props: MenuProps) => {
     }> = [
         {
             label: t('block.menu.modify'),
-            icon: <EditOutlinedIcon />,
+            icon: <EditIcon />,
             // Delegate to the parent — selecting an item closes (unmounts) this
             // menu, so the composer it opens must live in the parent.
             onClick: () => {
@@ -147,14 +112,14 @@ export const MenuComponent = (props: MenuProps) => {
     if (onAnalyse) {
         items.push({
             label: t('block.menu.analyse'),
-            icon: <FunctionsIcon />,
+            icon: <SigmaIcon />,
             onClick: onAnalyse,
         })
     }
     if (onEditAnalysis) {
         items.push({
             label: t('block.menu.editSummary'),
-            icon: <FunctionsIcon />,
+            icon: <SigmaIcon />,
             onClick: onEditAnalysis,
         })
     }
@@ -164,7 +129,7 @@ export const MenuComponent = (props: MenuProps) => {
         // a recipe that has stopped resolving, which a refresh cannot.
         items.push({
             label: t('block.menu.editPivot'),
-            icon: <PivotTableChartOutlinedIcon />,
+            icon: <PivotIcon />,
             onClick: onEditPivot,
         })
     }
@@ -191,7 +156,7 @@ export const MenuComponent = (props: MenuProps) => {
     if (analyzes && onGoToBlock) {
         items.push({
             label: t('block.menu.sourceBlock', {name: analyzes.name}),
-            icon: <TableRowsOutlinedIcon />,
+            icon: <RowsIcon />,
             onClick: () => onGoToBlock(analyzes.blockId),
         })
     }
@@ -199,7 +164,7 @@ export const MenuComponent = (props: MenuProps) => {
         for (const a of analyzedBy) {
             items.push({
                 label: t('block.menu.analysisBlock', {name: a.name}),
-                icon: <SummarizeOutlinedIcon />,
+                icon: <AnalysisIcon />,
                 onClick: () => onGoToBlock(a.blockId),
             })
         }
@@ -207,20 +172,20 @@ export const MenuComponent = (props: MenuProps) => {
 
     items.push({
         label: t('block.menu.origin'),
-        icon: <HistoryEduOutlinedIcon />,
+        icon: <ScrollIcon />,
         onClick: onShowOrigin,
     })
 
     items.push(
         {
             label: t('block.menu.hideRows'),
-            icon: <VisibilityOffOutlinedIcon />,
+            icon: <HiddenIcon />,
             title: t('block.menu.hideRowsTip'),
             onClick: () => onHide('row'),
         },
         {
             label: t('block.menu.hideCols'),
-            icon: <VisibilityOffOutlinedIcon />,
+            icon: <HiddenIcon />,
             title: t('block.menu.hideColsTip'),
             onClick: () => onHide('col'),
         }
@@ -235,7 +200,7 @@ export const MenuComponent = (props: MenuProps) => {
                       count: analyzedBy.length,
                   })
                 : t('block.menu.delete'),
-        icon: <DeleteOutlinedIcon />,
+        icon: <DeleteIcon />,
         danger: true,
         onClick: onDelete,
     })

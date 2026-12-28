@@ -1,13 +1,39 @@
+/* The tokens (`--ls-*`) are installed on :root by src/ui/theme/tokens.ts. */
+:root {
+    /* Native checkboxes, radios and sliders, wherever a craft of ours or a
+     plain <input> uses one. */
+    accent-color: var(--ls-color-green-content);
+}
+
 body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+    margin: 0;
+    font-family: var(--ls-font-interface);
+    color: var(--ls-color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 
 code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+    font-family: var(--ls-font-data);
+}
+
+/* Toasts: the design's navy cue. */
+:root {
+    --toastify-color-light: var(--ls-color-ink);
+    --toastify-text-color-light: var(--ls-color-on-ink);
+    --toastify-icon-color-success: var(--ls-color-green-sheet);
+    --toastify-icon-color-info: var(--ls-color-on-ink-muted);
+    --toastify-icon-color-error: var(--ls-color-warning-line);
+    --toastify-icon-color-warning: var(--ls-color-review-line);
+    --toastify-toast-bd-radius: var(--ls-radius-control);
+    --toastify-toast-min-height: 48px;
+    --toastify-font-family: var(--ls-font-interface);
+}
+
+.Toastify__toast {
+    font-size: 14px;
+    font-weight: 500;
+}
+.Toastify__close-button {
+    color: var(--ls-color-on-ink-muted) !important;
 }

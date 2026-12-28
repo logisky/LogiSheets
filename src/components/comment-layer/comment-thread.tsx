@@ -1,3 +1,6 @@
+import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
+import {CloseIcon} from '@/ui/icons'
 import {useEffect, useState, type ReactNode} from 'react'
 import {useTranslation} from 'react-i18next'
 import type {Author, Comment, CommentNote, CommentMention} from 'logisheets-web'
@@ -138,9 +141,8 @@ export function CommentThread({
                 </span>
                 <div className={styles.headerActions}>
                     {root && (
-                        <button
-                            type="button"
-                            className={styles.linkBtn}
+                        <Button
+                            size="small"
                             onClick={() => onResolve(root.id, !resolved)}
                             title={
                                 resolved
@@ -151,16 +153,15 @@ export function CommentThread({
                             {resolved
                                 ? t('ui.comment.reopen')
                                 : t('ui.comment.resolve')}
-                        </button>
+                        </Button>
                     )}
-                    <button
-                        type="button"
-                        className={styles.iconBtn}
+                    <IconButton
+                        size="small"
                         onClick={onClose}
                         title={String(t('ui.common.close'))}
                     >
-                        ×
-                    </button>
+                        <CloseIcon />
+                    </IconButton>
                 </div>
             </div>
 
@@ -193,20 +194,19 @@ export function CommentThread({
                                     }
                                 />
                                 <div className={styles.composerActions}>
-                                    <button
-                                        type="button"
-                                        className={styles.linkBtn}
+                                    <Button
+                                        size="small"
                                         onClick={() => setEditingId(null)}
                                     >
                                         {t('ui.common.cancel')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={styles.primaryBtn}
+                                    </Button>
+                                    <Button
+                                        size="small"
+                                        variant="contained"
                                         onClick={() => saveEdit(note)}
                                     >
                                         Save
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         ) : (
@@ -215,23 +215,21 @@ export function CommentThread({
                                     {renderContent(note)}
                                 </div>
                                 <div className={styles.noteActions}>
-                                    <button
-                                        type="button"
-                                        className={styles.linkBtn}
+                                    <Button
+                                        size="small"
                                         onClick={() => {
                                             setEditingId(note.id)
                                             setEditDraft(note.content)
                                         }}
                                     >
                                         Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={styles.linkBtn}
+                                    </Button>
+                                    <Button
+                                        size="small"
                                         onClick={() => onDelete(note.id)}
                                     >
                                         {t('ui.common.delete')}
-                                    </button>
+                                    </Button>
                                 </div>
                             </>
                         )}
@@ -265,16 +263,16 @@ export function CommentThread({
                 />
                 <div className={styles.composerActions}>
                     <span className={styles.hint}>⌘/Ctrl+Enter</span>
-                    <button
-                        type="button"
-                        className={styles.primaryBtn}
+                    <Button
+                        size="small"
+                        variant="contained"
                         disabled={!draft.trim() || !author.displayName.trim()}
                         onClick={submit}
                     >
                         {notes.length
                             ? t('ui.comment.reply')
                             : t('ui.comment.comment')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

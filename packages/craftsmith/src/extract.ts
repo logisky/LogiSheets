@@ -184,7 +184,7 @@ function readIdentity(paths: CraftPaths, diags: Diagnostic[]): Identity {
 
 /**
  * Capabilities some LogiSheets host provides (or is about to). Mirrors
- * KNOWN_CAPABILITIES in the app's src/core/craft-packages/capabilities.ts —
+ * hostCapabilities() in the app's src/core/craft-packages/capabilities.ts —
  * an unknown name is only a warning, since a newer host may know it.
  */
 const KNOWN_CAPABILITIES: readonly string[] = ['dataConnections']

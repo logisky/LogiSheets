@@ -1,33 +1,24 @@
 .host {
-  flex-direction: column;
-  display: flex;
-  height: 100%;
-  width: 100%;
-  background-color: #f2f4f7;
-  font-size: 12px;
-  gap: 8px;
+    flex-direction: column;
+    display: flex;
+    height: 100%;
+    width: 100%;
+    background-color: var(--ls-color-paper);
+    font-size: 13px;
 }
 .content {
-  flex: 1;
-  overflow: hidden;
-  height: 100%;
-  width: 100%;
-  gap: 6px;
-  box-sizing: border-box;
-  // When Watson is open the content is pushed right by the panel width so the
-  // workbook stays fully visible beside it (see container.tsx). Transition keeps
-  // the reflow smooth.
-  transition: padding-left 0.15s ease;
+    flex: 1;
+    overflow: hidden;
+    height: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    // When Watson is open the content is pushed right by the panel width so the
+    // workbook stays fully visible beside it (see container.tsx). Transition keeps
+    // the reflow smooth.
+    transition: padding-left 0.15s ease;
 }
-.debug-toolbar {
-  position: absolute;
-  z-index: 999;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.16);
-  background-color: white;
-}
-
 .container {
-  flex-direction: row;
-  display: flex;
-  height: 100%;
+    flex-direction: row;
+    display: flex;
+    height: 100%;
 }

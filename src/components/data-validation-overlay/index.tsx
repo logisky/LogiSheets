@@ -1,3 +1,5 @@
+import {AlertIcon} from '@/ui/icons'
+import {tokens} from '@/ui/theme'
 import {useCallback, useEffect, useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import {Box, Tooltip} from '@mui/material'
@@ -128,16 +130,15 @@ export const DataValidationOverlay = observer(function DataValidationOverlay({
                             <Box
                                 sx={{
                                     pointerEvents: 'auto',
-                                    fontSize: '0.5rem',
-                                    lineHeight: 1,
+                                    display: 'flex',
                                     px: '2px',
-                                    backgroundColor: 'rgba(211, 47, 47, 0.9)',
-                                    color: '#fff',
+                                    backgroundColor: tokens.color.warningTint,
+                                    color: tokens.color.warning,
                                     borderBottomLeftRadius: '3px',
                                     cursor: 'default',
                                 }}
                             >
-                                ❗
+                                <AlertIcon sx={{fontSize: 12}} />
                             </Box>
                         </Tooltip>
                     </Box>

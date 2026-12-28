@@ -1,7 +1,6 @@
 import {upperCase} from 'logisheets-core'
 import formulas from '../../../resources/funcs/out/funcs.json'
 import {formulaStandable} from '@/core/standable/formula'
-export type Snippet = ReturnType<typeof getAllFormulas>[0]
 
 const TMP_FLAG = '__LOGI_SHEETS_FORMULA_TMP_FLAG__'
 const PARAM_SEP = ' , '
@@ -10,17 +9,6 @@ function allFormulas() {
     return formulas.map(formulaStandable)
 }
 
-export function isFormula(value: string) {
-    const formula = value.trim()
-    // normal formula
-    if (formula.startsWith('=')) return true
-    // array formula
-    if (formula.startsWith('{') && formula.endsWith('}')) {
-        const f = formula.substring(1)
-        return f.trim().startsWith('=')
-    }
-    return false
-}
 export function getAllFormulas() {
     return allFormulas().map((f) => {
         const getTextUpperCase = () => {
@@ -85,9 +73,4 @@ export function getAllFormulas() {
             hasParams,
         }
     })
-}
-
-export function fullFilterSnippet(key: string) {
-    const formulas = getAllFormulas()
-    return formulas.find((f) => f.textEqual(key))
 }

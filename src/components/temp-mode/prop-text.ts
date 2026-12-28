@@ -37,21 +37,6 @@ export function isNameProp(p: TempPropChange): boolean {
     )
 }
 
-/** Rows or columns hidden, or shown again. */
-export function isVisibilityProp(p: TempPropChange): boolean {
-    return (
-        p.kind === 'rowsHidden' ||
-        p.kind === 'rowsShown' ||
-        p.kind === 'colsHidden' ||
-        p.kind === 'colsShown'
-    )
-}
-
-/** Whether a visibility change is about rows (else columns). */
-export function isRowVisibility(p: TempPropChange): boolean {
-    return p.kind === 'rowsHidden' || p.kind === 'rowsShown'
-}
-
 /** A run of lines the way the headers name it: `3`, `3:5`, `B`, `B:D`. */
 function linesName(first: string, last: string): string {
     return first === last ? first : `${first}:${last}`

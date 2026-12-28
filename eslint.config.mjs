@@ -8,6 +8,47 @@ import globals from 'globals'
 const useAppDialog =
     "Use the app's dialog from '@/ui/dialog' (same names and props as MUI's): it carries the shared rounded, hairline look. Stock MUI dialogs drift from the rest of the app."
 
+const useAppIcons =
+    "Import icons from '@/ui/icons'; add the glyph there if it is missing, so the app keeps one icon family and one stroke."
+
+const dialogPaths = [
+    {
+        name: '@mui/material',
+        importNames: [
+            'Dialog',
+            'DialogTitle',
+            'DialogContent',
+            'DialogContentText',
+            'DialogActions',
+        ],
+        message: useAppDialog,
+    },
+    {name: 'react-modal', message: useAppDialog},
+]
+const dialogPatterns = [
+    {
+        group: [
+            '@mui/material/Dialog',
+            '@mui/material/DialogTitle',
+            '@mui/material/DialogContent',
+            '@mui/material/DialogContentText',
+            '@mui/material/DialogActions',
+        ],
+        message: useAppDialog,
+    },
+]
+const iconPatterns = [
+    {
+        group: [
+            'lucide-react',
+            'lucide-react/*',
+            '@mui/icons-material',
+            '@mui/icons-material/*',
+        ],
+        message: useAppIcons,
+    },
+]
+
 export default tseslint.config(
     {
         // Flat config does not read .gitignore, and unlike eslintrc it would
@@ -58,32 +99,8 @@ export default tseslint.config(
             'no-restricted-imports': [
                 'error',
                 {
-                    paths: [
-                        {
-                            name: '@mui/material',
-                            importNames: [
-                                'Dialog',
-                                'DialogTitle',
-                                'DialogContent',
-                                'DialogContentText',
-                                'DialogActions',
-                            ],
-                            message: useAppDialog,
-                        },
-                        {name: 'react-modal', message: useAppDialog},
-                    ],
-                    patterns: [
-                        {
-                            group: [
-                                '@mui/material/Dialog',
-                                '@mui/material/DialogTitle',
-                                '@mui/material/DialogContent',
-                                '@mui/material/DialogContentText',
-                                '@mui/material/DialogActions',
-                            ],
-                            message: useAppDialog,
-                        },
-                    ],
+                    paths: dialogPaths,
+                    patterns: [...dialogPatterns, ...iconPatterns],
                 },
             ],
         },
@@ -118,7 +135,19 @@ export default tseslint.config(
         rules: {'@typescript-eslint/no-explicit-any': 'off'},
     },
     {
+        // Each wrapper may import the one thing it wraps.
         files: ['src/ui/dialog/**'],
-        rules: {'no-restricted-imports': 'off'},
+        rules: {
+            'no-restricted-imports': ['error', {patterns: iconPatterns}],
+        },
+    },
+    {
+        files: ['src/ui/icons/**'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {paths: dialogPaths, patterns: dialogPatterns},
+            ],
+        },
     }
 )

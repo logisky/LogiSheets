@@ -7,6 +7,7 @@
  * is. Deciding (keep, cut back, discard) stays with the panel's own buttons.
  */
 
+import Button from '@mui/material/Button'
 import {useEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {useTranslation} from 'react-i18next'
 import {isErrorMessage} from 'logisheets-web'
@@ -87,30 +88,30 @@ export function StepNote({id, note, editing, onEdit}: StepNoteProps) {
                 />
                 <div className={styles.noteActions}>
                     {note && (
-                        <button
-                            type="button"
-                            className={`${styles.btn} ${styles.noteRemove}`}
+                        <Button
+                            size="small"
+                            sx={{mr: 'auto'}}
                             onClick={() => void save(null)}
                         >
                             {t('ui.tempMode.note.remove')}
-                        </button>
+                        </Button>
                     )}
-                    <button
-                        type="button"
-                        className={styles.btn}
+                    <Button
+                        size="small"
+                        variant="outlined"
                         onClick={() => onEdit(false)}
                     >
                         {t('ui.tempMode.note.cancel')}
-                    </button>
-                    <button
-                        type="button"
-                        className={`${styles.btn} ${styles.commit}`}
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="contained"
                         onClick={() => void save(draft)}
                         title={String(t('ui.tempMode.note.saveTip'))}
                         data-testid="step-note-save"
                     >
                         {t('ui.tempMode.note.save')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         )

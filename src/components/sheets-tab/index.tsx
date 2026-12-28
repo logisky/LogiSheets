@@ -11,9 +11,6 @@ import {
 } from 'logisheets-engine'
 import {useEngine, useOps} from '@/core/engine/provider'
 import {StandardColor} from '@/core/standable'
-import AddIcon from '@mui/icons-material/Add'
-import ZoomInIcon from '@mui/icons-material/ZoomIn'
-import ZoomOutIcon from '@mui/icons-material/ZoomOut'
 import Box from '@mui/material/Box'
 import Tabs from '@mui/material/Tabs'
 import Tab from '@mui/material/Tab'
@@ -28,6 +25,7 @@ import {
     shouldSummarise,
     type SelectionStats,
 } from './stats'
+import {AddIcon, ZoomInIcon, ZoomOutIcon} from '@/ui/icons'
 
 export interface SheetTabProps {
     activeSheet: number

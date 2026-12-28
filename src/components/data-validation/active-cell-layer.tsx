@@ -9,10 +9,10 @@
  * caches it, since a rule can change under the selection.
  */
 
+import {tokens} from '@/ui/theme'
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import Box from '@mui/material/Box'
-import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import {
     getSelectedCellRange,
     isErrorMessage,
@@ -26,6 +26,7 @@ import {useEngine, useOps} from '@/core/engine/provider'
 import {LeftTop} from '@/core/settings'
 import {formulaToSource} from './form'
 import {valueToSearchString} from '@/components/find-dialog/find-engine'
+import {ChevronDownIcon} from '@/ui/icons'
 
 export interface ActiveCellValidationLayerProps {
     grid: Grid
@@ -165,7 +166,7 @@ export function ActiveCellValidationLayer({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        bgcolor: '#fff',
+                        bgcolor: 'background.paper',
                         border: '1px solid',
                         borderColor: 'divider',
                         borderRadius: '3px',
@@ -174,10 +175,10 @@ export function ActiveCellValidationLayer({
                         pointerEvents: 'auto',
                         // Above the canvas, like the comment markers.
                         zIndex: 5,
-                        '&:hover': {bgcolor: '#f1f3f5'},
+                        '&:hover': {bgcolor: 'action.hover'},
                     }}
                 >
-                    <ArrowDropDownIcon sx={{fontSize: 18}} />
+                    <ChevronDownIcon sx={{fontSize: 18}} />
                 </Box>
             )}
             {prompt && !options && (
@@ -189,13 +190,14 @@ export function ActiveCellValidationLayer({
                         maxWidth: 240,
                         px: 1.25,
                         py: 0.75,
-                        bgcolor: '#fffbe6',
-                        border: '1px solid #e8dca0',
-                        borderRadius: 1,
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                        bgcolor: 'background.paper',
+                        border: 1,
+                        borderColor: 'divider',
+                        borderRadius: tokens.radius.control,
+                        boxShadow: tokens.shadow.raised,
                         fontSize: 12,
                         lineHeight: 1.45,
-                        color: '#374151',
+                        color: 'text.primary',
                         pointerEvents: 'none',
                         whiteSpace: 'pre-wrap',
                         zIndex: 5,

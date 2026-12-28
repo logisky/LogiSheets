@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useTranslation} from 'react-i18next'
 import {
     buildSelectedDataFromCell,
@@ -17,9 +18,7 @@ import {globalStore} from '@/store'
 import styles from './edit-bar.module.scss'
 import {useEngine, useOps} from '@/core/engine/provider'
 import {isErrorMessage} from 'logisheets-engine'
-import {TransformOutlined, RuleOutlined} from '@mui/icons-material'
 import {IconButton, Tooltip} from '@mui/material'
-import {callerRegistry} from 'logisheets-core'
 import {
     editRefusedMessage,
     getCellFieldFormula,
@@ -44,6 +43,7 @@ import {
     parseNameRange,
     rangeRefersTo,
 } from '@/core/defined-names'
+import {FormulaIcon, RuleIcon} from '@/ui/icons'
 
 export interface EditBarProps {
     selectedData: SelectedData
@@ -691,7 +691,8 @@ export const EditBarComponent = observer(function EditBarComponent({
                         formulaFunctions={source.formulaFunctions}
                         sheetName={sheetName}
                         config={{
-                            fontSize: 12,
+                            fontSize: 13,
+                            fontFamily: tokens.font.data,
                             lineHeight: 1.2,
                             placeholder: '',
                             showBorder: false,
@@ -716,7 +717,6 @@ export const EditBarComponent = observer(function EditBarComponent({
                     <span>
                         <IconButton
                             size="small"
-                            sx={{p: 0.4}}
                             color={showFormula ? 'primary' : 'default'}
                             onClick={onToggleShowFormularOrValue}
                             disabled={!hasSelectedData}
@@ -724,7 +724,7 @@ export const EditBarComponent = observer(function EditBarComponent({
                                 t('ui.editBar.showFormulaOrValue')
                             )}
                         >
-                            <TransformOutlined fontSize="small" />
+                            <FormulaIcon fontSize="small" />
                         </IconButton>
                     </span>
                 </Tooltip>
@@ -742,12 +742,11 @@ export const EditBarComponent = observer(function EditBarComponent({
                     <span>
                         <IconButton
                             size="small"
-                            sx={{p: 0.4}}
                             color={showValidation ? 'primary' : 'default'}
                             onClick={() => setShowValidation((v) => !v)}
                             disabled={!hasSelectedData || !validationText}
                         >
-                            <RuleOutlined fontSize="small" />
+                            <RuleIcon fontSize="small" />
                         </IconButton>
                     </span>
                 </Tooltip>

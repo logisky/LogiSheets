@@ -12,29 +12,11 @@
  * completely different menu from the same event — the engine imposes nothing.
  */
 
+import {tokens} from '@/ui/theme'
 import {useState, useEffect, useCallback, useRef, type ReactNode} from 'react'
 import {useTranslation} from 'react-i18next'
 import MenuItem from '@mui/material/MenuItem'
 import Divider from '@mui/material/Divider'
-import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
-import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined'
-import AddCommentOutlinedIcon from '@mui/icons-material/AddCommentOutlined'
-import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined'
-import AddLinkOutlinedIcon from '@mui/icons-material/AddLinkOutlined'
-import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined'
-import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined'
-import GridOnOutlinedIcon from '@mui/icons-material/GridOnOutlined'
-import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined'
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
-import NorthEastOutlinedIcon from '@mui/icons-material/NorthEastOutlined'
-import SouthWestOutlinedIcon from '@mui/icons-material/SouthWestOutlined'
-import LayersClearOutlinedIcon from '@mui/icons-material/LayersClearOutlined'
-import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
-import HideImageOutlinedIcon from '@mui/icons-material/HideImageOutlined'
-import AddOutlinedIcon from '@mui/icons-material/AddOutlined'
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
-import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import Box from '@mui/material/Box'
 import type {
@@ -58,13 +40,12 @@ import FormatDialogContent, {
 import {BlockComposerComponent} from '@/components/block-composer'
 import {ConditionalFormattingDialog} from '@/components/conditional-formatting'
 import {DataValidationDialog} from '@/components/data-validation'
-import RuleOutlinedIcon from '@mui/icons-material/RuleOutlined'
 import {inferBlockFromSelection} from '@/components/block-composer/infer-selection'
 import type {FieldSetting} from 'logisheets-core'
 import {useToast} from '@/ui/notification/useToast'
 import {globalStore} from '@/store'
 import {useOps} from '@/core/engine/provider'
-import {Dialog} from '@/ui/dialog'
+import {Dialog, DialogTitle} from '@/ui/dialog'
 import type {HyperlinkInfo} from 'logisheets-web'
 import {getHyperlink} from '@/core/hyperlinks'
 import {
@@ -72,6 +53,27 @@ import {
     useFollowHyperlink,
     type HyperlinkTarget,
 } from '@/components/hyperlink'
+import {
+    AddCommentIcon,
+    AddIcon,
+    ClearLayersIcon,
+    DeleteIcon,
+    EditIcon,
+    EraserIcon,
+    GridIcon,
+    HiddenIcon,
+    ImageIcon,
+    ImageOffIcon,
+    LinkIcon,
+    OpenInNewIcon,
+    PaletteIcon,
+    RuleIcon,
+    TraceDependentsIcon,
+    TracePrecedentsIcon,
+    TuneIcon,
+    UnlinkIcon,
+    VisibleIcon,
+} from '@/ui/icons'
 
 /** Payload of the engine/session `contextMenu` event. */
 export interface ContextMenuTrigger {
@@ -439,9 +441,10 @@ export function CanvasContextMenu({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 1,
-                px: 2,
+                px: 1.25,
                 py: 0.5,
-                fontSize: 14,
+                fontSize: 13,
+                fontWeight: 500,
             }}
             // Adjusting the count must not close the menu.
             onClick={(e) => e.stopPropagation()}
@@ -452,8 +455,9 @@ export function CanvasContextMenu({
                 sx={{
                     display: 'flex',
                     alignItems: 'center',
-                    border: '1px solid #d0d0d0',
-                    borderRadius: 1,
+                    border: 1,
+                    borderColor: 'divider',
+                    borderRadius: tokens.radius.field,
                     overflow: 'hidden',
                 }}
             >
@@ -753,21 +757,21 @@ export function CanvasContextMenu({
           ? [
                 <ContextMenuItem
                     key="format"
-                    icon={<TuneOutlinedIcon />}
+                    icon={<TuneIcon />}
                     onClick={() => openFormat(ctx)}
                 >
                     {t('ui.menu.formatCells')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="clear"
-                    icon={<BackspaceOutlinedIcon />}
+                    icon={<EraserIcon />}
                     onClick={() => clearCells(ctx)}
                 >
                     {t('ui.menu.clearCells')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="comment"
-                    icon={<AddCommentOutlinedIcon />}
+                    icon={<AddCommentIcon />}
                     onClick={() => addComment(ctx)}
                 >
                     {t('ui.menu.addComment')}
@@ -776,7 +780,7 @@ export function CanvasContextMenu({
                     ? [
                           <ContextMenuItem
                               key="open-hyperlink"
-                              icon={<OpenInNewOutlinedIcon />}
+                              icon={<OpenInNewIcon />}
                               onClick={() => {
                                   close()
                                   void followLink(menuLink.target)
@@ -790,7 +794,7 @@ export function CanvasContextMenu({
                     ? [
                           <ContextMenuItem
                               key="edit-hyperlink"
-                              icon={<AddLinkOutlinedIcon />}
+                              icon={<LinkIcon />}
                               onClick={() => {
                                   close()
                                   setLinkDialog(menuLink.target)
@@ -806,7 +810,7 @@ export function CanvasContextMenu({
                     ? [
                           <ContextMenuItem
                               key="remove-hyperlink"
-                              icon={<LinkOffOutlinedIcon />}
+                              icon={<UnlinkIcon />}
                               onClick={() => {
                                   close()
                                   const {sheetIdx, row, col} = menuLink.target
@@ -836,28 +840,28 @@ export function CanvasContextMenu({
                     : []),
                 <ContextMenuItem
                     key="link"
-                    icon={<LinkOutlinedIcon />}
+                    icon={<LinkIcon />}
                     onClick={() => openLink(ctx)}
                 >
                     {t('ui.menu.linkToBlock')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="convert-block"
-                    icon={<GridOnOutlinedIcon />}
+                    icon={<GridIcon />}
                     onClick={() => convertToBlock(ctx)}
                 >
                     {t('ui.menu.convertToBlock')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="conditional-formatting"
-                    icon={<PaletteOutlinedIcon />}
+                    icon={<PaletteIcon />}
                     onClick={() => openConditionalFormatting(ctx)}
                 >
                     {t('ui.menu.conditionalFormatting')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="data-validation"
-                    icon={<RuleOutlinedIcon />}
+                    icon={<RuleIcon />}
                     onClick={() => openDataValidation(ctx)}
                 >
                     {t('ui.menu.dataValidation')}
@@ -866,7 +870,7 @@ export function CanvasContextMenu({
                     ? [
                           <ContextMenuItem
                               key="edit-block"
-                              icon={<EditOutlinedIcon />}
+                              icon={<EditIcon />}
                               onClick={openEditBlock}
                           >
                               {t('ui.menu.editBlock')}
@@ -876,14 +880,14 @@ export function CanvasContextMenu({
                 <Divider key="traced" />,
                 <ContextMenuItem
                     key="trace-prec"
-                    icon={<NorthEastOutlinedIcon />}
+                    icon={<TraceDependentsIcon />}
                     onClick={() => traceCell(ctx, 'precedents')}
                 >
                     {t('ui.menu.tracePrecedents')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="trace-dep"
-                    icon={<SouthWestOutlinedIcon />}
+                    icon={<TracePrecedentsIcon />}
                     onClick={() => traceCell(ctx, 'dependents')}
                 >
                     {t('ui.menu.traceDependents')}
@@ -892,7 +896,7 @@ export function CanvasContextMenu({
                     ? [
                           <ContextMenuItem
                               key="trace-clear"
-                              icon={<LayersClearOutlinedIcon />}
+                              icon={<ClearLayersIcon />}
                               onClick={() => {
                                   close()
                                   globalStore.clearTrace()
@@ -905,14 +909,14 @@ export function CanvasContextMenu({
                 <Divider key="imgd" />,
                 <ContextMenuItem
                     key="insert-image"
-                    icon={<ImageOutlinedIcon />}
+                    icon={<ImageIcon />}
                     onClick={() => insertImage(ctx)}
                 >
                     {t('ui.menu.insertImage')}
                 </ContextMenuItem>,
                 <ContextMenuItem
                     key="remove-image"
-                    icon={<HideImageOutlinedIcon />}
+                    icon={<ImageOffIcon />}
                     onClick={() => removeImage(ctx)}
                 >
                     {t('ui.menu.removeImage')}
@@ -922,14 +926,14 @@ export function CanvasContextMenu({
             ? [
                   <ContextMenuItem
                       key="ia"
-                      icon={<AddOutlinedIcon />}
+                      icon={<AddIcon />}
                       onClick={() => insertLines(ctx, 'row', 'before')}
                   >
                       {t('ui.menu.insertRowsAbove')}
                   </ContextMenuItem>,
                   <ContextMenuItem
                       key="ib"
-                      icon={<AddOutlinedIcon />}
+                      icon={<AddIcon />}
                       onClick={() => insertLines(ctx, 'row', 'after')}
                   >
                       {t('ui.menu.insertRowsBelow')}
@@ -938,21 +942,21 @@ export function CanvasContextMenu({
                   <Divider key="d1" />,
                   <ContextMenuItem
                       key="fmt"
-                      icon={<TuneOutlinedIcon />}
+                      icon={<TuneIcon />}
                       onClick={() => openFormat(ctx)}
                   >
                       {t('ui.menu.formatCellsShort')}
                   </ContextMenuItem>,
                   <ContextMenuItem
                       key="hide"
-                      icon={<VisibilityOffOutlinedIcon />}
+                      icon={<HiddenIcon />}
                       onClick={() => setLinesHidden(ctx, 'row', true)}
                   >
                       {t('ui.menu.hideRows')}
                   </ContextMenuItem>,
                   <ContextMenuItem
                       key="unhide"
-                      icon={<VisibilityOutlinedIcon />}
+                      icon={<VisibleIcon />}
                       onClick={() => setLinesHidden(ctx, 'row', false)}
                   >
                       {t('ui.menu.unhideRows')}
@@ -960,7 +964,7 @@ export function CanvasContextMenu({
                   <Divider key="d2" />,
                   <ContextMenuItem
                       key="del"
-                      icon={<DeleteOutlinedIcon />}
+                      icon={<DeleteIcon />}
                       danger
                       onClick={() => deleteLines(ctx, 'row')}
                   >
@@ -970,14 +974,14 @@ export function CanvasContextMenu({
             : [
                   <ContextMenuItem
                       key="il"
-                      icon={<AddOutlinedIcon />}
+                      icon={<AddIcon />}
                       onClick={() => insertLines(ctx, 'col', 'before')}
                   >
                       {t('ui.menu.insertColsLeft')}
                   </ContextMenuItem>,
                   <ContextMenuItem
                       key="ir"
-                      icon={<AddOutlinedIcon />}
+                      icon={<AddIcon />}
                       onClick={() => insertLines(ctx, 'col', 'after')}
                   >
                       {t('ui.menu.insertColsRight')}
@@ -986,21 +990,21 @@ export function CanvasContextMenu({
                   <Divider key="d1" />,
                   <ContextMenuItem
                       key="fmt"
-                      icon={<TuneOutlinedIcon />}
+                      icon={<TuneIcon />}
                       onClick={() => openFormat(ctx)}
                   >
                       {t('ui.menu.formatCellsShort')}
                   </ContextMenuItem>,
                   <ContextMenuItem
                       key="hide"
-                      icon={<VisibilityOffOutlinedIcon />}
+                      icon={<HiddenIcon />}
                       onClick={() => setLinesHidden(ctx, 'col', true)}
                   >
                       {t('ui.menu.hideCols')}
                   </ContextMenuItem>,
                   <ContextMenuItem
                       key="unhide"
-                      icon={<VisibilityOutlinedIcon />}
+                      icon={<VisibleIcon />}
                       onClick={() => setLinesHidden(ctx, 'col', false)}
                   >
                       {t('ui.menu.unhideCols')}
@@ -1008,7 +1012,7 @@ export function CanvasContextMenu({
                   <Divider key="d2" />,
                   <ContextMenuItem
                       key="del"
-                      icon={<DeleteOutlinedIcon />}
+                      icon={<DeleteIcon />}
                       danger
                       onClick={() => deleteLines(ctx, 'col')}
                   >
@@ -1090,12 +1094,12 @@ export function CanvasContextMenu({
                 open={linkOpen}
                 onClose={() => setLinkOpen(false)}
                 disableScrollLock
-                PaperProps={{sx: {zIndex: 2000, minWidth: 320, p: 2}}}
+                PaperProps={{sx: {zIndex: 2000, minWidth: 360, p: 3}}}
             >
-                <Box sx={{fontWeight: 600, fontSize: 15, mb: 1}}>
+                <DialogTitle sx={{p: 0, mb: 1}}>
                     {t('ui.menu.linkToBlockTitle')}
-                </Box>
-                <Box sx={{fontSize: 12.5, color: '#667', mb: 1.5}}>
+                </DialogTitle>
+                <Box sx={{fontSize: 12.5, color: 'text.secondary', mb: 1.5}}>
                     {linkTarget
                         ? `The selected range (${linkTarget.colCnt} column${
                               linkTarget.colCnt > 1 ? 's' : ''
@@ -1104,7 +1108,7 @@ export function CanvasContextMenu({
                 </Box>
                 <MenuItem
                     onClick={createNewBlock}
-                    sx={{borderRadius: 1, fontWeight: 600, color: '#2563eb'}}
+                    sx={{fontWeight: 600, color: 'primary.main'}}
                 >
                     ＋ Create a new block from selection
                 </MenuItem>
@@ -1117,7 +1121,6 @@ export function CanvasContextMenu({
                     <MenuItem
                         key={b.blockId}
                         onClick={() => pickBlock(b.blockId)}
-                        sx={{borderRadius: 1}}
                     >
                         {`Block #${b.blockId} · ${b.rowCnt}×${b.colCnt}${
                             b.schema?.name ? ` · ${b.schema.name}` : ''
@@ -1158,7 +1161,8 @@ const stepBtnStyle: React.CSSProperties = {
     width: 24,
     height: 24,
     border: 'none',
-    background: '#f5f5f5',
+    background: tokens.color.subtle,
+    color: tokens.color.ink,
     cursor: 'pointer',
     fontSize: 14,
     lineHeight: 1,
@@ -1168,9 +1172,11 @@ const stepInputStyle: React.CSSProperties = {
     width: 44,
     height: 24,
     border: 'none',
-    borderLeft: '1px solid #d0d0d0',
-    borderRight: '1px solid #d0d0d0',
+    borderLeft: `1px solid ${tokens.color.line}`,
+    borderRight: `1px solid ${tokens.color.line}`,
     textAlign: 'center',
+    color: tokens.color.ink,
+    fontFamily: tokens.font.data,
     fontSize: 12,
     MozAppearance: 'textfield',
 }

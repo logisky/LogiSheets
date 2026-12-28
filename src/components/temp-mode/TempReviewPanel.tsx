@@ -29,6 +29,9 @@
  * panel takes the keyboard when its chord opens it (`historyFocusTick`).
  */
 
+import {PanelHeader} from '@/ui/panel'
+import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
 import {
     useEffect,
     useRef,
@@ -40,11 +43,6 @@ import {observer} from 'mobx-react-lite'
 import {isErrorMessage, type TempStepInfo} from 'logisheets-web'
 import {useEngine} from '@/core/engine/provider'
 import {useTranslation} from 'react-i18next'
-import CloseIcon from '@mui/icons-material/Close'
-import ExpandIcon from '@mui/icons-material/ChevronRight'
-import SaveAsIcon from '@mui/icons-material/SaveAsOutlined'
-import NoteIcon from '@mui/icons-material/RateReviewOutlined'
-import VisibilityIcon from '@mui/icons-material/VisibilityOutlined'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import {useToast} from '@/ui/notification/useToast'
 import {saveWorkbookFile} from '@/core/save-workbook'
@@ -63,6 +61,14 @@ import {
 import {StepWhere, whereParts, wherePrefix} from './StepWhere'
 import {StepNote} from './StepNote'
 import styles from './temp-mode.module.scss'
+import {
+    ChevronRightIcon,
+    CloseIcon,
+    HistoryIcon,
+    NoteIcon,
+    SaveAsIcon,
+    VisibleIcon,
+} from '@/ui/icons'
 
 /** Fixed width of the panel (px); the workbook is pushed left by it. */
 export const TEMP_REVIEW_PANEL_WIDTH = 320
@@ -183,8 +189,8 @@ export const TempReviewPanel = observer(function TempReviewPanel({
 
     // A row's save button, shown under the pointer.
     const saveButton = (id: number) => (
-        <button
-            type="button"
+        <IconButton
+            size="small"
             className={styles.saveVersion}
             onClick={(e) => {
                 e.stopPropagation()
@@ -195,13 +201,13 @@ export const TempReviewPanel = observer(function TempReviewPanel({
             data-testid="history-save-version"
         >
             <SaveAsIcon fontSize="inherit" />
-        </button>
+        </IconButton>
     )
 
     // A pending row's note button, beside its save button.
     const noteButton = (id: number) => (
-        <button
-            type="button"
+        <IconButton
+            size="small"
             className={`${styles.saveVersion} ${styles.noteButton}`}
             onClick={(e) => {
                 e.stopPropagation()
@@ -212,7 +218,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
             data-testid="step-note-add"
         >
             <NoteIcon fontSize="inherit" />
-        </button>
+        </IconButton>
     )
 
     // The versions whose dots are in sight, top to bottom: a closed group's
@@ -385,7 +391,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         )}
                         data-testid="history-expand"
                     >
-                        <ExpandIcon fontSize="inherit" />
+                        <ChevronRightIcon fontSize="inherit" />
                     </button>
                 )}
                 <div className={styles.stepBody}>
@@ -468,9 +474,10 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 {saveButton(step.id)}
                 {opts.pending && !step.feedback && noteButton(step.id)}
                 {opts.keep && (
-                    <button
-                        type="button"
-                        className={`${styles.btn} ${styles.keep}`}
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        className={styles.keep}
                         onClick={(e) => {
                             e.stopPropagation()
                             onRollback(step.id)
@@ -478,7 +485,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         title={String(t('ui.tempMode.keepToHereTip'))}
                     >
                         {t('ui.tempMode.keepToHere')}
-                    </button>
+                    </Button>
                 )}
             </li>
         )
@@ -501,25 +508,22 @@ export const TempReviewPanel = observer(function TempReviewPanel({
             // the keyboard off the timeline being walked.
             data-keeps-focus
         >
-            <header className={styles.panelHead}>
-                <span className={styles.panelTitle}>
-                    {t('ui.history.title')}
-                </span>
-                <span className={styles.panelCount}>
-                    {t('ui.tempMode.steps', {
-                        count: entries.length + pending.length,
-                    })}
-                </span>
-                <button
-                    type="button"
-                    className={styles.iconBtn}
+            <PanelHeader
+                title={t('ui.history.title')}
+                icon={<HistoryIcon fontSize="small" />}
+                meta={t('ui.tempMode.steps', {
+                    count: entries.length + pending.length,
+                })}
+            >
+                <IconButton
+                    size="small"
                     onClick={() => globalStore.setTempReviewPanelOpen(false)}
                     title={String(t('ui.tempMode.hideTip'))}
                     aria-label={String(t('ui.tempMode.hideTip'))}
                 >
                     <CloseIcon fontSize="small" />
-                </button>
-            </header>
+                </IconButton>
+            </PanelHeader>
             <ol
                 ref={listRef}
                 className={styles.steps}
@@ -579,28 +583,28 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                         <span className={styles.sectionTitle}>
                             {t('ui.history.pending')}
                         </span>
-                        <span className={styles.panelCount}>
+                        <span className={styles.time}>
                             {t('ui.tempMode.steps', {count: pending.length})}
                         </span>
                         <span className={styles.sectionActions}>
-                            <button
-                                type="button"
-                                className={`${styles.btn} ${styles.commit}`}
+                            <Button
+                                size="small"
+                                variant="contained"
                                 onClick={onCommit}
                                 disabled={pending.length === 0}
                                 title={String(t('ui.tempMode.commitTip'))}
                                 data-testid="history-commit"
                             >
                                 {t('ui.tempMode.commit')}
-                            </button>
-                            <button
-                                type="button"
-                                className={`${styles.btn} ${styles.discard}`}
+                            </Button>
+                            <Button
+                                size="small"
+                                variant="outlined"
                                 onClick={onDiscard}
                                 title={String(t('ui.tempMode.discardTip'))}
                             >
                                 {t('ui.tempMode.discard')}
-                            </button>
+                            </Button>
                         </span>
                     </header>
                     <ol className={styles.steps} data-testid="temp-mode-steps">
@@ -626,7 +630,7 @@ export const TempReviewPanel = observer(function TempReviewPanel({
                 data-testid="history-menu"
             >
                 <ContextMenuItem
-                    icon={<VisibilityIcon />}
+                    icon={<VisibleIcon />}
                     onClick={() => {
                         const id = menu!.id
                         setMenu(null)

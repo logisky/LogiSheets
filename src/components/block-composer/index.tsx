@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {Box, Button, Typography, TextField} from '@mui/material'
+import {Box, Typography, TextField} from '@mui/material'
 import {
     getSelectedCellRange,
     SelectedData,

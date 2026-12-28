@@ -50,24 +50,11 @@ export class StandardColor {
         color.#alpha = ALPHA * a
         return color
     }
-    equal(c: StandardColor, exceptAlpha = false) {
-        return exceptAlpha ? c.rgb() === this.rgb() : c.argb() === this.argb()
-    }
-
     css() {
         const alpha = this.#alpha / ALPHA
         if (!this._valid()) return 'transparent'
         return `rgba(${this.#red}, ${this.#green}, ${this.#blue}, ${alpha})`
     }
-    rgb() {
-        if (!this._valid()) return ''
-        const transfer = (num: number) => num.toString(16).padStart(2, '0')
-        const r = transfer(this.#red ?? 0)
-        const g = transfer(this.#green ?? 0)
-        const b = transfer(this.#blue ?? 0)
-        return `${r}${g}${b}`
-    }
-
     argb() {
         if (!this._valid()) return ''
         const transfer = (num: number) => num.toString(16).padStart(2, '0')
@@ -78,9 +65,6 @@ export class StandardColor {
         return `${a}${r}${g}${b}`
     }
 
-    setAlpha(alpha: number) {
-        this.#alpha = alpha
-    }
     #red?: number
     #green?: number
     #blue?: number

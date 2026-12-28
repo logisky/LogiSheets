@@ -15,8 +15,6 @@ import {
     TextField,
     Typography,
 } from '@mui/material'
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
-import AddIcon from '@mui/icons-material/Add'
 import type {BlockSchemaFieldEntry} from 'logisheets-engine'
 import type {
     AggFunc,
@@ -25,6 +23,7 @@ import type {
     PivotFilter,
 } from 'logisheets-core'
 import {Dialog, DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
+import {AddIcon, DeleteIcon} from '@/ui/icons'
 
 export interface PivotSpecChoice {
     refName: string
@@ -362,6 +361,7 @@ export const PivotDialog = ({
                                     <Stack
                                         key={i}
                                         direction="row"
+                                        alignItems="flex-end"
                                         spacing={1}
                                         sx={{mb: 1}}
                                     >
@@ -455,7 +455,7 @@ export const PivotDialog = ({
                                                 )
                                             }
                                         >
-                                            <DeleteOutlinedIcon fontSize="small" />
+                                            <DeleteIcon fontSize="small" />
                                         </IconButton>
                                     </Stack>
                                 ))}
@@ -494,6 +494,7 @@ export const PivotDialog = ({
                                     <Stack
                                         key={i}
                                         direction="row"
+                                        alignItems="flex-end"
                                         spacing={1}
                                         sx={{mb: 1}}
                                     >
@@ -555,7 +556,7 @@ export const PivotDialog = ({
                                                 )
                                             }
                                         >
-                                            <DeleteOutlinedIcon fontSize="small" />
+                                            <DeleteIcon fontSize="small" />
                                         </IconButton>
                                     </Stack>
                                 ))}

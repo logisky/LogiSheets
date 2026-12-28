@@ -1,3 +1,5 @@
+@use '../../ui/theme/mixins' as *;
+
 // The layer never takes a pointer event: hover is a document-level hit test
 // in DiffLayer.tsx, so every click, drag and wheel reaches the grid.
 .diff-root {
@@ -34,10 +36,10 @@
     pointer-events: none;
     z-index: 2;
     padding: 0 5px;
-    border: 1px solid #f4c7c3;
+    border: 1px solid var(--ls-color-warning-line);
     border-radius: 4px;
-    background: #fff;
-    color: #b42318;
+    background: var(--ls-color-paper);
+    color: var(--ls-color-warning);
     font-size: 10px;
     line-height: 14px;
     white-space: nowrap;
@@ -51,10 +53,10 @@
     z-index: 2;
     transform: translateY(-50%);
     padding: 0 5px;
-    border: 1px solid #f1d39a;
+    border: 1px solid var(--ls-color-review-line);
     border-radius: 4px;
-    background: #fff;
-    color: #93590b;
+    background: var(--ls-color-paper);
+    color: var(--ls-color-review-ink);
     font-size: 10px;
     line-height: 14px;
     white-space: nowrap;
@@ -71,8 +73,8 @@
 }
 
 .block-tag-removed {
-    border-color: #f4c7c3;
-    color: #b42318;
+    border-color: var(--ls-color-warning-line);
+    color: var(--ls-color-warning);
 }
 
 .seam-tag-row {
@@ -85,8 +87,8 @@
 
 // Hidden, not gone: amber like the other "still here, changed" marks.
 .seam-tag-hidden {
-    border-color: #f1d49a;
-    color: #8a5a00;
+    border-color: var(--ls-color-review-line);
+    color: var(--ls-color-review-ink);
 }
 
 // The app's soft card: rounded, hairline border, soft shadow.
@@ -95,18 +97,14 @@
     width: 240px;
     box-sizing: border-box;
     padding: 8px 10px;
-    border: 1px solid #e4e7ec;
-    border-radius: 8px;
-    background: #fff;
-    box-shadow: 0 4px 14px rgba(16, 24, 40, 0.12);
-    color: #344054;
+    @include card;
     font-size: 12px;
     line-height: 1.45;
     z-index: 12;
 }
 
 .card-head {
-    color: #475467;
+    color: var(--ls-color-ink-muted);
     margin-bottom: 4px;
 }
 
@@ -124,18 +122,18 @@
 }
 
 .card-key {
-    color: #98a2b3;
+    color: var(--ls-color-ink-faint);
     font-size: 11px;
 }
 
 .card-old {
-    color: #98a2b3;
+    color: var(--ls-color-ink-faint);
     text-decoration: line-through;
 }
 
 .card-formula {
     margin-top: 2px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--ls-font-data);
     font-size: 11px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -148,31 +146,26 @@
     gap: 6px;
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid #f2f4f7;
-    color: #667085;
+    border-top: 1px solid var(--ls-color-line);
+    color: var(--ls-color-ink-muted);
     font-size: 11px;
     white-space: nowrap;
 }
 
 .card-author {
-    padding: 0 5px;
-    border-radius: 4px;
-    font-weight: 600;
+    @include author-tag;
 }
 
 .author-user {
-    background: #eef2f7;
-    color: #475569;
+    @include author-user;
 }
 
 .author-ai {
-    background: #ede9fe;
-    color: #5b21b6;
+    @include author-ai;
 }
 
 .author-craft {
-    background: #e0f2f1;
-    color: #0f766e;
+    @include author-craft;
 }
 
 .card-label {
@@ -188,7 +181,7 @@
     -webkit-line-clamp: 3;
     overflow: hidden;
     margin-top: 3px;
-    color: #475467;
+    color: var(--ls-color-ink-muted);
     font-size: 11px;
     line-height: 1.4;
     overflow-wrap: anywhere;
@@ -198,5 +191,5 @@
 .card-part + .card-part {
     margin-top: 4px;
     padding-top: 4px;
-    border-top: 1px solid #f2f4f7;
+    border-top: 1px solid var(--ls-color-line);
 }

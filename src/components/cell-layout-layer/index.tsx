@@ -12,6 +12,7 @@
  * layouts for its own sheet and scroll position.
  */
 
+import {tokens} from '@/ui/theme'
 import {observer} from 'mobx-react-lite'
 import Box from '@mui/material/Box'
 import {
@@ -96,14 +97,14 @@ export const CellLayoutLayer = observer(function CellLayoutLayer({
                         maxWidth: 260,
                         px: 1.25,
                         py: 0.75,
-                        bgcolor: '#fff',
+                        bgcolor: 'background.paper',
                         border: '1px solid',
                         borderColor: 'divider',
-                        borderRadius: 1,
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                        borderRadius: tokens.radius.control,
+                        boxShadow: tokens.shadow.raised,
                         fontSize: 12,
                         lineHeight: 1.45,
-                        color: '#374151',
+                        color: 'text.primary',
                         pointerEvents: 'none',
                         whiteSpace: 'pre-wrap',
                         zIndex: 5,

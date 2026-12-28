@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {FC} from 'react'
 import {useTranslation} from 'react-i18next'
 
@@ -40,11 +41,11 @@ export const ActiveViewBadge: FC<{active: boolean}> = ({active}) => {
                     height: 9,
                     borderRadius: '50%',
                     boxSizing: 'border-box',
-                    background: active ? '#1976d2' : 'transparent',
-                    border: active ? 'none' : '1.5px solid #bbb',
-                    boxShadow: active
-                        ? '0 0 0 3px rgba(25,118,210,0.25)'
-                        : 'none',
+                    background: active ? tokens.color.greenDeep : 'transparent',
+                    border: active
+                        ? 'none'
+                        : `1.5px solid ${tokens.color.lineStrong}`,
+                    boxShadow: active ? tokens.shadow.focus : 'none',
                     transition: 'background 0.15s, box-shadow 0.15s',
                 }}
             />

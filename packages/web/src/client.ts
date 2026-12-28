@@ -1,6 +1,5 @@
 import type {
     ErrorMessage,
-    SheetCoordinate,
     ActionEffect,
     SheetCellId,
     WorkbookMethods,

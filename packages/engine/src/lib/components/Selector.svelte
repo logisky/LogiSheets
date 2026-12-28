@@ -31,8 +31,8 @@
         position: absolute;
         pointer-events: none;
         box-sizing: border-box;
-        border: 2px solid #1a73e8;
-        background: rgba(26, 115, 232, 0.08);
+        border: 2px solid var(--logisheets-accent, #1a73e8);
+        background: var(--logisheets-accent-wash, rgba(26, 115, 232, 0.08));
         z-index: 10;
     }
 

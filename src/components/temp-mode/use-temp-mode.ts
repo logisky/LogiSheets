@@ -26,7 +26,6 @@ import type {
     TempStatusDiff,
     TempStepInfo,
 } from 'logisheets-web'
-import {isErrorMessage} from 'logisheets-engine'
 import {useEngine, useOps} from '@/core/engine/provider'
 import {globalStore} from '@/store'
 

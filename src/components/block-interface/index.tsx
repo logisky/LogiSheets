@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useEffect, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import {observer} from 'mobx-react-lite'
@@ -6,18 +7,7 @@ import {globalStore} from '@/store'
 import {Box, Button, IconButton, Tooltip, Typography} from '@mui/material'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import {
-    Settings as SettingsIcon,
-    Add as AddIcon,
-    ArrowUpward as ArrowUpwardIcon,
-    ArrowDownward as ArrowDownwardIcon,
-    Functions as FunctionsIcon,
-    RuleOutlined as RuleIcon,
-    Refresh as RefreshIcon,
-    ErrorOutline as ErrorOutlineIcon,
-} from '@mui/icons-material'
-import {
     Grid,
-    BlockManager,
     isErrorMessage,
     xForColStart,
     xForColEnd,
@@ -27,7 +17,7 @@ import {
 import {ZINDEX_BLOCK_OUTLINER} from '../const'
 import {MenuComponent} from './menu'
 import {BlockComposerComponent} from '@/components/block-composer'
-import {useEngine, useOps, useDataService} from '@/core/engine/provider'
+import {useOps, useDataService} from '@/core/engine/provider'
 import type {FieldInfo} from 'logisheets-engine'
 import {projectBlockFields} from '@/core/blocks/field-projection'
 import {
@@ -61,20 +51,37 @@ import {ImageCell} from './image'
 import {FieldRefCell} from './field-ref-cell'
 import {MultiFieldRefCell} from './multi-field-ref-cell'
 import {
+    BLOCK_BAR_RADIUS,
     BLOCK_BORDER_ACTIVE,
     BLOCK_BORDER_REST,
     BLOCK_BUTTON,
     BLOCK_BUTTON_HOVER,
+    BLOCK_DROP_LINE,
     BLOCK_FIELD_BG,
     BLOCK_FIELD_BG_HOVER,
+    BLOCK_FIELD_HEIGHT,
+    BLOCK_FIELD_RULE,
     BLOCK_GHOST_FILL,
     BLOCK_INVALID,
     BLOCK_INVALID_FILL,
     BLOCK_ON_SURFACE,
     BLOCK_TITLE_BG,
+    BLOCK_TITLE_HEIGHT,
+    BLOCK_TITLE_ICON,
 } from './chrome'
 import {Dialog, DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
 import {useHostWindow} from '@/ui/popout-window'
+import {
+    BlocksIcon,
+    AddIcon,
+    AlertIcon,
+    ArrowDownIcon,
+    ArrowUpIcon,
+    RefreshIcon,
+    RuleIcon,
+    SettingsIcon,
+    SigmaIcon,
+} from '@/ui/icons'
 
 export interface BlockInterfaceProps {
     grid: Grid
@@ -218,8 +225,6 @@ function cellAtCanvas(
 
 export const BlockInterfaceComponent = (props: BlockInterfaceProps) => {
     const {grid, canvasStartX, canvasStartY, navigateToCell} = props
-    const engine = useEngine()
-    const BLOCK_MANAGER = engine.getBlockManager()
     // Which block the pointer is over. Lifted here because the highlight it
     // drives lands on a DIFFERENT block — a block and its analysis are
     // siblings in this list, so neither can light the other up on its own.
@@ -388,7 +393,6 @@ export const BlockInterfaceComponent = (props: BlockInterfaceProps) => {
                         colCnt={info.colCnt}
                         colStart={info.colStart}
                         rowStart={info.rowStart}
-                        blockManager={BLOCK_MANAGER}
                         canvasStartX={canvasStartX}
                         canvasStartY={canvasStartY}
                         cells={info.cells}
@@ -473,7 +477,6 @@ interface BlockInterfaceInternalProps {
     colCnt: number
     colStart: number
     rowStart: number
-    blockManager: BlockManager
     canvasStartX: number
     canvasStartY: number
     cells: readonly BlockCellInfo[]
@@ -565,7 +568,6 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
         colStart,
         rowStart,
         title,
-        blockManager,
         canvasStartX,
         canvasStartY,
         cells,
@@ -970,9 +972,6 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
         }
     }
     const [clickMousePosition, setClickMousePosition] = useState({x: 0, y: 0})
-    const [descriptorUrl, setDescriptorUrl] = useState<string | undefined>()
-    const [error, setError] = useState<string | undefined>()
-    const [successMessage, setSuccessMessage] = useState<string | undefined>()
     // const [blockCellProps, setBlockCellProps] = useState<BlockCellProps[]>([])
 
     useEffect(() => {
@@ -1425,6 +1424,8 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     <Box
                         sx={{
                             position: 'absolute',
+                            // Over the end of the header bar.
+                            zIndex: 1,
                             ...(analyzes ? {bottom: '-12px'} : {top: '-12px'}),
                             right: '-12px',
                             width: 22,
@@ -1432,7 +1433,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            background: 'white',
+                            background: BLOCK_ON_SURFACE,
                             borderRadius: '50%',
                             boxShadow: 2,
                             border: `1.5px solid ${BLOCK_BUTTON}`,
@@ -1486,36 +1487,42 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                         <Box
                             sx={{
                                 position: 'absolute',
-                                top: '-72px',
+                                top: `${-(BLOCK_FIELD_HEIGHT + BLOCK_TITLE_HEIGHT)}px`,
                                 left: '6px',
-                                right: '6px',
-                                height: '24px',
+                                maxWidth: 'calc(100% - 12px)',
+                                height: `${BLOCK_TITLE_HEIGHT}px`,
                                 clipPath: `inset(${Math.max(
                                     0,
-                                    LeftTop.height - (y - 72)
-                                )}px 0 0 ${Math.max(
-                                    0,
-                                    LeftTop.width - (x + 6)
-                                )}px)`,
+                                    LeftTop.height -
+                                        (y -
+                                            6 -
+                                            BLOCK_FIELD_HEIGHT -
+                                            BLOCK_TITLE_HEIGHT)
+                                )}px 0 0 ${Math.max(0, LeftTop.width - x)}px)`,
                                 background: BLOCK_TITLE_BG,
-                                borderRadius: '4px',
+                                borderRadius: `${BLOCK_BAR_RADIUS} ${BLOCK_BAR_RADIUS} 0 0`,
                                 display: 'flex',
                                 alignItems: 'center',
-                                justifyContent: 'center',
+                                gap: 0.75,
                                 px: 1,
-                                boxShadow: 2,
                                 pointerEvents: 'auto',
                                 boxSizing: 'border-box',
                             }}
                         >
+                            <BlocksIcon
+                                sx={{
+                                    fontSize: 14,
+                                    flexShrink: 0,
+                                    color: BLOCK_TITLE_ICON,
+                                }}
+                            />
                             <Typography
                                 variant="caption"
                                 sx={{
                                     color: BLOCK_ON_SURFACE,
-                                    fontWeight: 600,
-                                    fontSize: '0.78rem',
-                                    letterSpacing: '0.02em',
-                                    textAlign: 'center',
+                                    fontWeight: 500,
+                                    fontFamily: tokens.font.data,
+                                    fontSize: 12,
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap',
@@ -1556,15 +1563,17 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                         <Box
                             sx={{
                                 position: 'absolute',
-                                top: '-12px',
+                                // Below the block: its top edge belongs to
+                                // the header bars.
+                                bottom: '-12px',
                                 left: '6px',
                                 height: 20,
                                 px: 0.75,
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: 0.5,
-                                background: 'rgb(211, 47, 47)',
-                                color: '#fff',
+                                background: BLOCK_INVALID,
+                                color: BLOCK_ON_SURFACE,
                                 borderRadius: '10px',
                                 fontSize: '0.68rem',
                                 fontWeight: 700,
@@ -1588,7 +1597,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                         >
                             {'broken' in pivotHealth ? (
                                 <>
-                                    <ErrorOutlineIcon sx={{fontSize: 13}} />
+                                    <AlertIcon sx={{fontSize: 13}} />
                                     {t('block.toast.recipeBroken')}
                                 </>
                             ) : (
@@ -1608,20 +1617,29 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     <Box
                         sx={{
                             position: 'absolute',
-                            top: '-40px',
+                            top: `${-BLOCK_FIELD_HEIGHT}px`,
                             left: '6px',
                             right: '6px',
-                            height: '32px',
+                            height: `${BLOCK_FIELD_HEIGHT}px`,
                             clipPath: `inset(${Math.max(
                                 0,
-                                LeftTop.height - (y - 40)
-                            )}px 0 0 ${Math.max(
-                                0,
-                                LeftTop.width - (x + 6)
-                            )}px)`,
+                                LeftTop.height - (y - 6 - BLOCK_FIELD_HEIGHT)
+                            )}px 0 -6px ${Math.max(0, LeftTop.width - x)}px)`,
                             display: 'flex',
-                            gap: '1px',
+                            borderTopRightRadius: BLOCK_BAR_RADIUS,
                             pointerEvents: 'none',
+                            // Reaches the outline without taking the pointer
+                            // there: that strip is where a block is grabbed.
+                            '&::after': {
+                                content: '""',
+                                position: 'absolute',
+                                top: '100%',
+                                left: 0,
+                                right: 0,
+                                height: '6px',
+                                background: BLOCK_FIELD_BG,
+                                pointerEvents: 'none',
+                            },
                         }}
                     >
                         {fieldInfo.map((f, idx) => {
@@ -1666,12 +1684,20 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                             width: `${width}px`,
                                             height: '100%',
                                             background: BLOCK_FIELD_BG,
-                                            borderRadius: '4px',
+                                            borderLeft:
+                                                idx > 0
+                                                    ? `1px solid ${BLOCK_FIELD_RULE}`
+                                                    : 'none',
+                                            '&:last-of-type': {
+                                                borderTopRightRadius:
+                                                    BLOCK_BAR_RADIUS,
+                                            },
                                             display: 'flex',
                                             alignItems: 'center',
-                                            justifyContent: 'center',
                                             px: 1,
-                                            boxShadow: 2,
+                                            // Centres the name on the bar as
+                                            // drawn, 6px taller than the box.
+                                            pt: '6px',
                                             pointerEvents: 'auto',
                                             boxSizing: 'border-box',
                                             userSelect: 'none',
@@ -1695,7 +1721,6 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                                 color: BLOCK_ON_SURFACE,
                                                 fontWeight: 600,
                                                 fontSize: '0.75rem',
-                                                textAlign: 'center',
                                                 overflow: 'hidden',
                                                 textOverflow: 'ellipsis',
                                                 whiteSpace: 'nowrap',
@@ -1718,7 +1743,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                         (c: {idx: number; width: number}) =>
                                             c.idx === colStart + j
                                     )
-                                    left += (ci?.width ?? 0) + 1
+                                    left += ci?.width ?? 0
                                 }
                                 return (
                                     <Box
@@ -1729,7 +1754,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                             width: '3px',
                                             height: '100%',
                                             borderRadius: '2px',
-                                            background: 'rgb(255, 193, 7)',
+                                            background: BLOCK_DROP_LINE,
                                             boxShadow: 1,
                                             pointerEvents: 'none',
                                             zIndex: 1,
@@ -1749,7 +1774,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     transformOrigin={{vertical: 'top', horizontal: 'center'}}
                 >
                     <ContextMenuItem
-                        icon={<ArrowUpwardIcon />}
+                        icon={<ArrowUpIcon />}
                         onClick={() =>
                             sortMenu && handleSortField(sortMenu.field, true)
                         }
@@ -1757,7 +1782,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                         {t('block.menu.sortAscending')}
                     </ContextMenuItem>
                     <ContextMenuItem
-                        icon={<ArrowDownwardIcon />}
+                        icon={<ArrowDownIcon />}
                         onClick={() =>
                             sortMenu && handleSortField(sortMenu.field, false)
                         }
@@ -1768,7 +1793,7 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                         is already in force, so the menu says what the column
                         does without having to open anything. */}
                     <ContextMenuItem
-                        icon={<FunctionsIcon />}
+                        icon={<SigmaIcon />}
                         onClick={() => {
                             if (!sortMenu) return
                             setRuleDialog({
@@ -1886,15 +1911,9 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
             {/* Menu */}
             {isMenuOpen && (
                 <MenuComponent
-                    sheetId={sheetId}
-                    sheetIdx={sheetIdx}
-                    blockId={blockId}
                     isOpen={isMenuOpen}
                     setIsOpen={setIsMenuOpen}
                     clickMousePosition={clickMousePosition}
-                    setDescriptorUrl={setDescriptorUrl}
-                    setError={setError}
-                    setSuccessMessage={setSuccessMessage}
                     onModify={() => setEditComposerOpen(true)}
                     analyzes={analyzes}
                     analyzedBy={analyzedBy}

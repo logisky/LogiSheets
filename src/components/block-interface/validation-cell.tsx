@@ -1,3 +1,5 @@
+import {AlertIcon} from '@/ui/icons'
+import {tokens} from '@/ui/theme'
 import {Box, Tooltip} from '@mui/material'
 import {useTranslation} from 'react-i18next'
 import {interpretValidation} from 'logisheets-core'
@@ -106,12 +108,12 @@ export const ValidationCell = (props: BlockCellProps) => {
                 <Box
                     component="span"
                     sx={{
-                        fontSize: '0.5rem',
-                        fontWeight: 600,
-                        color: isFormulaError ? '#d32f2f' : '#ed6c02',
+                        color: isFormulaError
+                            ? tokens.color.reviewInk
+                            : tokens.color.warning,
                         backgroundColor: isFormulaError
-                            ? 'rgba(211, 47, 47, 0.9)'
-                            : 'rgba(237, 108, 2, 0.9)',
+                            ? tokens.color.reviewTint
+                            : tokens.color.warningTint,
                         borderRadius: '2px',
                         px: 0.2,
                         py: 0.1,
@@ -124,7 +126,7 @@ export const ValidationCell = (props: BlockCellProps) => {
                         cursor: 'help',
                     }}
                 >
-                    {isFormulaError ? '⚠️' : '❗'}
+                    <AlertIcon sx={{fontSize: 12}} />
                 </Box>
             </Tooltip>
         </Box>

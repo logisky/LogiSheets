@@ -39,22 +39,5 @@ export function getEngine(): Engine {
     return _engine
 }
 
-/**
- * Check if engine is initialized.
- */
-export function isEngineInitialized(): boolean {
-    return _engine !== null
-}
-
-/**
- * Destroy the global engine instance.
- */
-export function destroyEngine(): void {
-    if (_engine) {
-        _engine.destroy()
-        _engine = null
-    }
-}
-
 export {Engine}
 export type {EngineConfig}

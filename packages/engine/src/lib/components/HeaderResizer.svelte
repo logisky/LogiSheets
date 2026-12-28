@@ -142,7 +142,7 @@
     }
 
     .handle:hover {
-        background: rgba(31, 187, 125, 0.3);
+        background: var(--logisheets-accent-wash, rgba(31, 187, 125, 0.3));
     }
 
     .guide {
@@ -156,7 +156,7 @@
     }
 
     .curr-guide {
-        background: rgba(31, 187, 125, 0.8);
+        background: var(--logisheets-accent, rgba(31, 187, 125, 0.8));
     }
 
     .badge {
@@ -165,7 +165,7 @@
         border-radius: 3px;
         font-size: 11px;
         color: #fff;
-        background: rgba(31, 187, 125, 0.85);
+        background: var(--logisheets-accent, rgba(31, 187, 125, 0.85));
         pointer-events: none;
         z-index: 4;
         white-space: nowrap;

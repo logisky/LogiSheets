@@ -9,11 +9,9 @@ import styles from './sheets-tab.module.scss'
 import Popover from '@mui/material/Popover'
 import Box from '@mui/material/Box'
 import Divider from '@mui/material/Divider'
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
-import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined'
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import {ZINDEX_UI} from '../const'
+import {DeleteIcon, EditIcon, PaletteIcon} from '@/ui/icons'
 
 export interface ContextMenuProps {
     readonly index: number
@@ -231,14 +229,14 @@ export const ContextMenuComponent = (props: ContextMenuProps) => {
                 MenuListProps={{onMouseLeave: scheduleCloseColorPopover}}
             >
                 <ContextMenuItem
-                    icon={<EditOutlinedIcon />}
+                    icon={<EditIcon />}
                     onClick={openRename}
                     onMouseEnter={closeColorPopover}
                 >
                     {t('ui.common.rename')}
                 </ContextMenuItem>
                 <ContextMenuItem
-                    icon={<PaletteOutlinedIcon />}
+                    icon={<PaletteIcon />}
                     onMouseEnter={(e) => {
                         openColorPopover(e.currentTarget as HTMLElement)
                     }}
@@ -247,7 +245,7 @@ export const ContextMenuComponent = (props: ContextMenuProps) => {
                 </ContextMenuItem>
                 <Divider />
                 <ContextMenuItem
-                    icon={<DeleteOutlinedIcon />}
+                    icon={<DeleteIcon />}
                     danger
                     onClick={deleteSheet}
                     onMouseEnter={closeColorPopover}
@@ -311,7 +309,8 @@ export const ContextMenuComponent = (props: ContextMenuProps) => {
                                 width: 16,
                                 height: 16,
                                 borderRadius: 0.5,
-                                border: '1px solid rgba(0,0,0,0.2)',
+                                border: '1px solid',
+                                borderColor: 'divider',
                                 backgroundColor: c,
                                 cursor: 'pointer',
                             }}
@@ -322,7 +321,6 @@ export const ContextMenuComponent = (props: ContextMenuProps) => {
             {renameIsOpen &&
                 createPortal(
                     <div
-                        className={styles['rename-inline']}
                         tabIndex={-1}
                         style={{
                             position: 'fixed',

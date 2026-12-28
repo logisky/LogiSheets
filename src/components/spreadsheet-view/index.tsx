@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useEffect, useRef, useState, useCallback} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useEngine} from '@/core/engine/provider'
@@ -224,12 +225,10 @@ export const SpreadsheetView = observer(function SpreadsheetView({
             style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 8,
                 flex: 1,
                 minWidth: 0,
                 height: '100%',
-                borderLeft: '1px solid #ddd',
-                paddingLeft: 8,
+                borderLeft: `1px solid ${tokens.color.line}`,
             }}
         >
             <div
