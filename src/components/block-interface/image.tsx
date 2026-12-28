@@ -11,13 +11,13 @@ import {
     Radio,
     Stack,
 } from '@mui/material'
-import CheckOutlinedIcon from '@mui/icons-material/CheckOutlined'
 import {useOps} from '@/core/engine/provider'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import {BlockCellProps, valueToString} from './cell'
 import {pxToPt, pxToWidth} from '@/core'
 import {useEditable} from '@/core/permissions/use-editable'
 import {Dialog, DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
+import {CheckIcon} from '@/ui/icons'
 
 type ImageSize = '50%' | '100%'
 
@@ -177,7 +177,7 @@ export const ImageCell = (props: BlockCellProps) => {
                     onClick={() => handleSizeChange('50%')}
                     selected={imageSize === '50%'}
                     icon={
-                        <CheckOutlinedIcon
+                        <CheckIcon
                             sx={{opacity: imageSize === '50%' ? 1 : 0}}
                         />
                     }
@@ -188,7 +188,7 @@ export const ImageCell = (props: BlockCellProps) => {
                     onClick={() => handleSizeChange('100%')}
                     selected={imageSize === '100%'}
                     icon={
-                        <CheckOutlinedIcon
+                        <CheckIcon
                             sx={{opacity: imageSize === '100%' ? 1 : 0}}
                         />
                     }

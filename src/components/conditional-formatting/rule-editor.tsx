@@ -6,6 +6,7 @@
  * while the format changes is worth more.
  */
 
+import {DialogActions, DialogContent} from '@/ui/dialog'
 import React from 'react'
 import {useTranslation} from 'react-i18next'
 import Box from '@mui/material/Box'
@@ -48,7 +49,8 @@ const ColorSwatch: React.FC<{
                     width: size,
                     height: size,
                     bgcolor: value,
-                    border: '1px solid #ccc',
+                    border: 1,
+                    borderColor: 'divider',
                     borderRadius: 1,
                     cursor: 'pointer',
                     flex: '0 0 auto',
@@ -96,251 +98,267 @@ export const RuleEditor: React.FC<RuleEditorProps> = ({
     const twoOperands = operandCount(value.operator) === 2
 
     return (
-        <Box sx={{p: 2, display: 'flex', flexDirection: 'column', gap: 2}}>
-            <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
-                <Typography variant="body2" sx={{width: 90}}>
-                    {t('ui.cf.ruleType')}
-                </Typography>
-                <Select
-                    size="small"
-                    value={value.ty}
-                    onChange={(e) => set('ty', e.target.value as EditableType)}
-                    sx={{minWidth: 200}}
-                >
-                    {(Object.keys(TYPE_LABELS) as EditableType[]).map((ty) => (
-                        <MenuItem key={ty} value={ty}>
-                            {t(TYPE_LABELS[ty])}
-                        </MenuItem>
-                    ))}
-                </Select>
-            </Box>
-
-            {value.ty === 'cellIs' && (
+        <>
+            <DialogContent
+                sx={{display: 'flex', flexDirection: 'column', gap: 2}}
+            >
                 <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
                     <Typography variant="body2" sx={{width: 90}}>
-                        {t('ui.cf.condition')}
+                        {t('ui.cf.ruleType')}
                     </Typography>
                     <Select
                         size="small"
-                        value={value.operator}
-                        onChange={(e) => set('operator', e.target.value)}
+                        value={value.ty}
+                        onChange={(e) =>
+                            set('ty', e.target.value as EditableType)
+                        }
                         sx={{minWidth: 200}}
                     >
-                        {CELL_IS_OPERATORS.map((o) => (
-                            <MenuItem key={o.value} value={o.value}>
-                                {t(o.label)}
-                            </MenuItem>
-                        ))}
-                    </Select>
-                    <TextField
-                        size="small"
-                        placeholder={String(t('ui.cf.valuePlaceholder'))}
-                        value={value.operand1}
-                        onChange={(e) => set('operand1', e.target.value)}
-                        sx={{width: 110}}
-                    />
-                    {twoOperands && (
-                        <>
-                            <Typography variant="body2">and</Typography>
-                            <TextField
-                                size="small"
-                                placeholder={String(
-                                    t('ui.cf.valuePlaceholder')
-                                )}
-                                value={value.operand2}
-                                onChange={(e) =>
-                                    set('operand2', e.target.value)
-                                }
-                                sx={{width: 110}}
-                            />
-                        </>
-                    )}
-                </Box>
-            )}
-
-            {value.ty === 'containsText' && (
-                <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
-                    <Typography variant="body2" sx={{width: 90}}>
-                        Text
-                    </Typography>
-                    <TextField
-                        size="small"
-                        placeholder={String(t('ui.cf.textPlaceholder'))}
-                        value={value.text}
-                        onChange={(e) => set('text', e.target.value)}
-                        sx={{width: 260}}
-                    />
-                </Box>
-            )}
-
-            {value.ty === 'colorScale' && (
-                <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
-                    <Typography variant="body2" sx={{width: 90}}>
-                        {t('ui.cf.colours')}
-                    </Typography>
-                    {value.colors.map((c, i) => (
-                        <ColorSwatch
-                            key={i}
-                            value={c}
-                            onChange={(css) => {
-                                const next = [...value.colors]
-                                next[i] = css
-                                set('colors', next)
-                            }}
-                        />
-                    ))}
-                    <Button
-                        size="small"
-                        onClick={() =>
-                            set(
-                                'colors',
-                                value.colors.length === 2
-                                    ? [
-                                          value.colors[0],
-                                          '#ffeb84',
-                                          value.colors[1],
-                                      ]
-                                    : [value.colors[0], value.colors[2]]
+                        {(Object.keys(TYPE_LABELS) as EditableType[]).map(
+                            (ty) => (
+                                <MenuItem key={ty} value={ty}>
+                                    {t(TYPE_LABELS[ty])}
+                                </MenuItem>
                             )
-                        }
-                    >
-                        {value.colors.length === 2 ? '3 colours' : '2 colours'}
-                    </Button>
-                </Box>
-            )}
-
-            {value.ty === 'dataBar' && (
-                <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
-                    <Typography variant="body2" sx={{width: 90}}>
-                        {t('ui.cf.barColour')}
-                    </Typography>
-                    <ColorSwatch
-                        value={value.colors[0]}
-                        onChange={(css) =>
-                            set('colors', [css, ...value.colors.slice(1)])
-                        }
-                    />
-                </Box>
-            )}
-
-            {/* The visual types carry their own appearance, so a differential
-                format would have nothing to apply. */}
-            {!visual && (
-                <>
-                    <Typography variant="subtitle2">
-                        {t('ui.cf.format')}
-                    </Typography>
-                    <Box sx={{display: 'flex', alignItems: 'center', gap: 2}}>
-                        <FormControlLabel
-                            control={
-                                <Checkbox
-                                    size="small"
-                                    checked={value.useFill}
-                                    onChange={(e) =>
-                                        set('useFill', e.target.checked)
-                                    }
-                                />
-                            }
-                            label={t('ui.cf.fill')}
-                        />
-                        {value.useFill && (
-                            <ColorSwatch
-                                value={value.fillColor}
-                                onChange={(css) => set('fillColor', css)}
-                            />
                         )}
-                        <FormControlLabel
-                            control={
-                                <Checkbox
-                                    size="small"
-                                    checked={value.useFontColor}
-                                    onChange={(e) =>
-                                        set('useFontColor', e.target.checked)
-                                    }
-                                />
-                            }
-                            label={t('ui.cf.textColour')}
-                        />
-                        {value.useFontColor && (
-                            <ColorSwatch
-                                value={value.fontColor}
-                                onChange={(css) => set('fontColor', css)}
-                            />
-                        )}
-                    </Box>
-                    <Box sx={{display: 'flex', alignItems: 'center', gap: 2}}>
-                        <FormControlLabel
-                            control={
-                                <Checkbox
-                                    size="small"
-                                    checked={value.bold}
-                                    onChange={(e) =>
-                                        set('bold', e.target.checked)
-                                    }
-                                />
-                            }
-                            label={t('ui.cf.bold')}
-                        />
-                        <FormControlLabel
-                            control={
-                                <Checkbox
-                                    size="small"
-                                    checked={value.italic}
-                                    onChange={(e) =>
-                                        set('italic', e.target.checked)
-                                    }
-                                />
-                            }
-                            label={t('ui.cf.italic')}
-                        />
-                        <Box
-                            sx={{
-                                px: 2,
-                                py: 0.5,
-                                border: '1px solid #ddd',
-                                borderRadius: 1,
-                                bgcolor: value.useFill
-                                    ? value.fillColor
-                                    : 'transparent',
-                                color: value.useFontColor
-                                    ? value.fontColor
-                                    : 'inherit',
-                                fontWeight: value.bold ? 700 : 400,
-                                fontStyle: value.italic ? 'italic' : 'normal',
-                            }}
+                    </Select>
+                </Box>
+
+                {value.ty === 'cellIs' && (
+                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
+                        <Typography variant="body2" sx={{width: 90}}>
+                            {t('ui.cf.condition')}
+                        </Typography>
+                        <Select
+                            size="small"
+                            value={value.operator}
+                            onChange={(e) => set('operator', e.target.value)}
+                            sx={{minWidth: 200}}
                         >
-                            {t('ui.cf.preview')}
-                        </Box>
+                            {CELL_IS_OPERATORS.map((o) => (
+                                <MenuItem key={o.value} value={o.value}>
+                                    {t(o.label)}
+                                </MenuItem>
+                            ))}
+                        </Select>
+                        <TextField
+                            size="small"
+                            placeholder={String(t('ui.cf.valuePlaceholder'))}
+                            value={value.operand1}
+                            onChange={(e) => set('operand1', e.target.value)}
+                            sx={{width: 110}}
+                        />
+                        {twoOperands && (
+                            <>
+                                <Typography variant="body2">and</Typography>
+                                <TextField
+                                    size="small"
+                                    placeholder={String(
+                                        t('ui.cf.valuePlaceholder')
+                                    )}
+                                    value={value.operand2}
+                                    onChange={(e) =>
+                                        set('operand2', e.target.value)
+                                    }
+                                    sx={{width: 110}}
+                                />
+                            </>
+                        )}
                     </Box>
-                </>
-            )}
+                )}
 
-            <FormControlLabel
-                control={
-                    <Checkbox
-                        size="small"
-                        checked={value.stopIfTrue}
-                        onChange={(e) => set('stopIfTrue', e.target.checked)}
-                    />
-                }
-                label={t('ui.cf.stopIfTrue')}
-            />
+                {value.ty === 'containsText' && (
+                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
+                        <Typography variant="body2" sx={{width: 90}}>
+                            Text
+                        </Typography>
+                        <TextField
+                            size="small"
+                            placeholder={String(t('ui.cf.textPlaceholder'))}
+                            value={value.text}
+                            onChange={(e) => set('text', e.target.value)}
+                            sx={{width: 260}}
+                        />
+                    </Box>
+                )}
 
-            {error && (
-                <Typography variant="body2" color="error">
-                    {error}
-                </Typography>
-            )}
+                {value.ty === 'colorScale' && (
+                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
+                        <Typography variant="body2" sx={{width: 90}}>
+                            {t('ui.cf.colours')}
+                        </Typography>
+                        {value.colors.map((c, i) => (
+                            <ColorSwatch
+                                key={i}
+                                value={c}
+                                onChange={(css) => {
+                                    const next = [...value.colors]
+                                    next[i] = css
+                                    set('colors', next)
+                                }}
+                            />
+                        ))}
+                        <Button
+                            size="small"
+                            onClick={() =>
+                                set(
+                                    'colors',
+                                    value.colors.length === 2
+                                        ? [
+                                              value.colors[0],
+                                              '#ffeb84',
+                                              value.colors[1],
+                                          ]
+                                        : [value.colors[0], value.colors[2]]
+                                )
+                            }
+                        >
+                            {value.colors.length === 2
+                                ? '3 colours'
+                                : '2 colours'}
+                        </Button>
+                    </Box>
+                )}
 
-            <Box
-                sx={{
-                    display: 'flex',
-                    justifyContent: 'flex-end',
-                    gap: 1,
-                    pt: 1,
-                }}
-            >
-                <Button onClick={onCancel}>{t('ui.common.cancel')}</Button>
+                {value.ty === 'dataBar' && (
+                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
+                        <Typography variant="body2" sx={{width: 90}}>
+                            {t('ui.cf.barColour')}
+                        </Typography>
+                        <ColorSwatch
+                            value={value.colors[0]}
+                            onChange={(css) =>
+                                set('colors', [css, ...value.colors.slice(1)])
+                            }
+                        />
+                    </Box>
+                )}
+
+                {/* The visual types carry their own appearance, so a differential
+                format would have nothing to apply. */}
+                {!visual && (
+                    <>
+                        <Typography variant="subtitle2">
+                            {t('ui.cf.format')}
+                        </Typography>
+                        <Box
+                            sx={{display: 'flex', alignItems: 'center', gap: 2}}
+                        >
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        size="small"
+                                        checked={value.useFill}
+                                        onChange={(e) =>
+                                            set('useFill', e.target.checked)
+                                        }
+                                    />
+                                }
+                                label={t('ui.cf.fill')}
+                            />
+                            {value.useFill && (
+                                <ColorSwatch
+                                    value={value.fillColor}
+                                    onChange={(css) => set('fillColor', css)}
+                                />
+                            )}
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        size="small"
+                                        checked={value.useFontColor}
+                                        onChange={(e) =>
+                                            set(
+                                                'useFontColor',
+                                                e.target.checked
+                                            )
+                                        }
+                                    />
+                                }
+                                label={t('ui.cf.textColour')}
+                            />
+                            {value.useFontColor && (
+                                <ColorSwatch
+                                    value={value.fontColor}
+                                    onChange={(css) => set('fontColor', css)}
+                                />
+                            )}
+                        </Box>
+                        <Box
+                            sx={{display: 'flex', alignItems: 'center', gap: 2}}
+                        >
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        size="small"
+                                        checked={value.bold}
+                                        onChange={(e) =>
+                                            set('bold', e.target.checked)
+                                        }
+                                    />
+                                }
+                                label={t('ui.cf.bold')}
+                            />
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        size="small"
+                                        checked={value.italic}
+                                        onChange={(e) =>
+                                            set('italic', e.target.checked)
+                                        }
+                                    />
+                                }
+                                label={t('ui.cf.italic')}
+                            />
+                            <Box
+                                sx={{
+                                    px: 2,
+                                    py: 0.5,
+                                    border: 1,
+                                    borderColor: 'divider',
+                                    borderRadius: 1,
+                                    bgcolor: value.useFill
+                                        ? value.fillColor
+                                        : 'transparent',
+                                    color: value.useFontColor
+                                        ? value.fontColor
+                                        : 'inherit',
+                                    fontWeight: value.bold ? 700 : 400,
+                                    fontStyle: value.italic
+                                        ? 'italic'
+                                        : 'normal',
+                                }}
+                            >
+                                {t('ui.cf.preview')}
+                            </Box>
+                        </Box>
+                    </>
+                )}
+
+                <FormControlLabel
+                    control={
+                        <Checkbox
+                            size="small"
+                            checked={value.stopIfTrue}
+                            onChange={(e) =>
+                                set('stopIfTrue', e.target.checked)
+                            }
+                        />
+                    }
+                    label={t('ui.cf.stopIfTrue')}
+                />
+
+                {error && (
+                    <Typography variant="body2" color="error">
+                        {error}
+                    </Typography>
+                )}
+            </DialogContent>
+            <DialogActions>
+                <Button variant="outlined" onClick={onCancel}>
+                    {t('ui.common.cancel')}
+                </Button>
                 <Button
                     variant="contained"
                     onClick={onSubmit}
@@ -348,8 +366,8 @@ export const RuleEditor: React.FC<RuleEditorProps> = ({
                 >
                     {submitLabel}
                 </Button>
-            </Box>
-        </Box>
+            </DialogActions>
+        </>
     )
 }
 

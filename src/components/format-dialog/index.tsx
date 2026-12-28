@@ -50,7 +50,7 @@ export const FormatDialogContent: React.FC<FormatDialogContentProps> = ({
                 flexDirection: 'column',
             }}
         >
-            <Box sx={{borderBottom: '1px solid #eee', px: 1}}>
+            <Box sx={{borderBottom: 1, borderColor: 'divider', px: 1}}>
                 <Tabs
                     value={tab}
                     onChange={(_, v) => setTab(v)}
@@ -96,14 +96,17 @@ export const FormatDialogContent: React.FC<FormatDialogContentProps> = ({
 
             <Box
                 sx={{
-                    borderTop: '1px solid #eee',
+                    borderTop: 1,
+                    borderColor: 'divider',
                     p: 1.5,
                     display: 'flex',
                     justifyContent: 'flex-end',
                     gap: 1,
                 }}
             >
-                <Button onClick={onCancel}>{t('ui.common.cancel')}</Button>
+                <Button variant="outlined" onClick={onCancel}>
+                    {t('ui.common.cancel')}
+                </Button>
                 <Button
                     variant="contained"
                     onClick={() => {

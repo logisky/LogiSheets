@@ -28,19 +28,21 @@ import {
     visibilityLine,
 } from './geometry'
 import {valueToString} from './types'
+import {tokens} from '@/ui/theme'
 
-/** Temp mode's amber (see temp-mode.module.scss). */
-const FILL = '#fcefd4'
-const EDGE = '#e9b44c'
-const GHOST = '#98a2b3'
+const {color, font} = tokens
+
+const FILL = color.reviewTint
+const EDGE = color.reviewMark
+const GHOST = color.inkFaint
 /** How far the marks of steps not in focus fade. */
 export const FADED = 0.3
 const CORNER = 6
 /** An inserted run's header tint, a shade stronger than the cell fill. */
-const HEADER_FILL = '#f7dca4'
-const SEAM = '#d14343'
+const HEADER_FILL = color.reviewLine
+const SEAM = color.warning
 /** A removed block's tint, under its red outline. */
-const REMOVED_FILL = '#fdecea'
+const REMOVED_FILL = color.warningTint
 /** The bar on a header edge whose row height or column width was set. */
 const SIZE_BAR = 3
 
@@ -334,7 +336,7 @@ export function ghostText(
     ctx.beginPath()
     ctx.rect(r.x, r.y, r.w, r.h)
     ctx.clip()
-    ctx.font = `${size}px system-ui, sans-serif`
+    ctx.font = `${size}px ${font.interface}`
     ctx.fillStyle = GHOST
     ctx.textBaseline = 'middle'
     const x = r.x + 3

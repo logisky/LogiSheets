@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {Box, Tooltip} from '@mui/material'
 import {useTranslation} from 'react-i18next'
 import {BlockCellProps} from './cell'
@@ -39,16 +40,17 @@ export const RequiredCell = (props: BlockCellProps) => {
                 <Box
                     component="span"
                     sx={{
-                        fontSize: '0.5rem',
+                        fontSize: 12,
                         fontWeight: 700,
-                        color: '#fff',
-                        backgroundColor: 'rgba(211, 47, 47, 0.9)',
+                        color: tokens.color.warning,
+                        backgroundColor: tokens.color.warningTint,
                         borderRadius: '2px',
                         px: 0.2,
                         py: 0.1,
                         lineHeight: 1,
                         display: 'flex',
                         alignItems: 'center',
+                        justifyContent: 'center',
                         minWidth: '10px',
                         minHeight: '10px',
                         pointerEvents: 'auto',

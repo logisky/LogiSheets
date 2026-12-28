@@ -1,0 +1,47 @@
+@use '../theme/mixins' as *;
+
+.header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 var(--ls-size-panel-header);
+    box-sizing: border-box;
+    height: var(--ls-size-panel-header);
+    padding: 0 12px 0 20px;
+    border-bottom: 1px solid var(--ls-color-line);
+    background: var(--ls-color-subtle);
+    color: var(--ls-color-ink-muted);
+}
+
+.icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    margin-right: 2px;
+    color: var(--ls-color-green-content);
+}
+
+.system {
+    color: var(--ls-color-blue-system);
+}
+
+.title {
+    flex: 0 0 auto;
+    color: var(--ls-color-ink);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+}
+
+.meta {
+    @include data(11.5px);
+    @include ellipsis;
+    min-width: 0;
+}
+
+.actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+    margin-left: auto;
+}

@@ -58,14 +58,6 @@ export function useDataService() {
 }
 
 /**
- * Hook to access the BlockManager
- */
-export function useBlockManager() {
-    const engine = useEngine()
-    return engine.getBlockManager()
-}
-
-/**
  * Hook to access the engine-neutral operation layer (logisheets-core).
  *
  * High-level workbook operations live in WorkbookOps so they are shared with

@@ -1,8 +1,8 @@
 import {useEffect, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import Tooltip from '@mui/material/Tooltip'
-import {GitHub as GitHubIcon, Star as StarIcon} from '@mui/icons-material'
 import styles from './toolbar.module.scss'
+import {GithubIcon, StarIcon} from '@/ui/icons'
 
 const REPO_URL = 'https://github.com/logisky/LogiSheets'
 const API_URL = 'https://api.github.com/repos/logisky/LogiSheets'
@@ -45,7 +45,7 @@ export const GithubStar = () => {
                 target="_blank"
                 rel="noopener noreferrer"
             >
-                <GitHubIcon fontSize="small" />
+                <GithubIcon fontSize="small" />
                 {stars !== null && (
                     <span className={styles.githubStars}>
                         <StarIcon className={styles.githubStarIcon} />

@@ -1,7 +1,7 @@
+import {tokens} from '@/ui/theme'
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
-import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import type {Grid} from 'logisheets-engine'
 import {xForColEnd, yForRowEnd} from 'logisheets-engine'
 import {isErrorMessage} from 'logisheets-web'
@@ -20,6 +20,7 @@ import {
     traceBox,
     type Point,
 } from './trace-geometry'
+import {TableIcon} from '@/ui/icons'
 
 export interface TraceLayerProps {
     grid: Grid
@@ -139,10 +140,10 @@ export const TraceLayer = observer(
     }
 )
 
-const BLUE = '#2563eb'
-const AMBER = '#d97706'
+const BLUE = tokens.color.blueSystem
+const AMBER = tokens.color.reviewMark
 /** Rough size of a sheet tag, to place it before it has rendered. */
-const tagSize = (label: string) => ({w: label.length * 6.5 + 30, h: 22})
+const tagSize = (label: string) => ({w: label.length * 6.8 + 30, h: 22})
 
 interface Ends {
     from: Point
@@ -423,16 +424,16 @@ const SheetTag = ({
                     padding: '0 6px',
                     border: `1px solid ${BLUE}`,
                     borderRadius: 4,
-                    background: '#fff',
+                    background: tokens.color.paper,
                     color: BLUE,
-                    font: '11px/1 system-ui, sans-serif',
+                    font: `500 11px/1 ${tokens.font.data}`,
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
                     pointerEvents: 'auto',
-                    boxShadow: '0 1px 2px rgba(16, 24, 40, 0.08)',
+                    boxShadow: tokens.shadow.raised,
                 }}
             >
-                <TableChartOutlinedIcon sx={{fontSize: 13}} />
+                <TableIcon sx={{fontSize: 13}} />
                 {tag.label}
             </button>
             {many && (
@@ -444,7 +445,7 @@ const SheetTag = ({
                     {tag.targets.map((x, i) => (
                         <ContextMenuItem
                             key={i}
-                            icon={<TableChartOutlinedIcon fontSize="small" />}
+                            icon={<TableIcon fontSize="small" />}
                             onClick={() => go(x)}
                         >
                             {x.ref}

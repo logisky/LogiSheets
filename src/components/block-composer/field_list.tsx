@@ -11,16 +11,13 @@ import {
     Tooltip,
 } from '@mui/material'
 import {
-    Add as AddIcon,
-    DragIndicator as DragIndicatorIcon,
-} from '@mui/icons-material'
-import {
     DragDropContext,
     Droppable,
     Draggable,
     DropResult,
 } from 'react-beautiful-dnd'
 import type {FieldSetting} from 'logisheets-core'
+import {AddIcon, DragHandleIcon} from '@/ui/icons'
 
 interface FieldListProps {
     fields: FieldSetting[]
@@ -168,7 +165,7 @@ export const FieldList = ({
                                                             borderLeftColor:
                                                                 'primary.main',
                                                             bgcolor:
-                                                                'primary.50',
+                                                                'action.selected',
                                                         },
                                                     }}
                                                 >
@@ -182,7 +179,7 @@ export const FieldList = ({
                                                             color: 'text.disabled',
                                                         }}
                                                     >
-                                                        <DragIndicatorIcon fontSize="small" />
+                                                        <DragHandleIcon fontSize="small" />
                                                     </Box>
                                                     <ListItemText
                                                         primary={
@@ -294,7 +291,7 @@ export const FieldList = ({
                                         borderLeft: '3px solid transparent',
                                         '&.Mui-selected': {
                                             borderLeftColor: 'primary.main',
-                                            bgcolor: 'primary.50',
+                                            bgcolor: 'action.selected',
                                         },
                                     }}
                                 >
@@ -306,7 +303,7 @@ export const FieldList = ({
                                             color: 'text.disabled',
                                         }}
                                     >
-                                        <DragIndicatorIcon fontSize="small" />
+                                        <DragHandleIcon fontSize="small" />
                                     </Box>
                                     <ListItemText
                                         primary={

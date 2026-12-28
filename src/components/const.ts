@@ -1,8 +1,6 @@
 import {StandardColor} from '@/core/standable'
 
 export const ZINDEX_UI = 1000
-export const ZINDEX_HEADER = 800
-export const ZINDEX_MODAL = 900
 // Block-interface root wrapper z-index. Must sit ABOVE the diff layer
 // (z-index 1 in diff-layer.module.scss) so the block's per-cell overlays
 // — validation warning marker, required marker, bool widget, enum chip,
@@ -21,8 +19,6 @@ export const HIGHLIGHT_COLORS: string[] = [
     '00B0F0',
     'FFC000',
 ]
-
-export const EOF = '\n'
 
 export function getHighlightColor(index: number): StandardColor {
     return StandardColor.fromRgb(

@@ -15,7 +15,6 @@ import {
     getSelectedCellRange,
     getSelectedLines,
     getSelectedRows,
-    toA1notation,
     Grid,
 } from 'logisheets-engine'
 import {Cell, ErrorMessage} from 'logisheets-engine'
@@ -23,7 +22,6 @@ import {useEngine, useOps} from '@/core/engine/provider'
 import {BlockComposerComponent} from '@/components/block-composer'
 import {ConditionalFormattingDialog} from '@/components/conditional-formatting'
 import {DataValidationDialog} from '@/components/data-validation'
-import RuleOutlinedIcon from '@mui/icons-material/RuleOutlined'
 import {NameManagerDialog} from '@/components/name-manager'
 import {goToNameRange, rangeRefersTo} from '@/core/defined-names'
 import {BorderSettingComponent} from './border-setting'
@@ -62,24 +60,6 @@ import {historyKeyLabel} from '@/components/temp-mode/use-history-key'
 import {showDocumentName} from '@/core/document-title'
 import {saveWorkbookFile} from '@/core/save-workbook'
 import IconButton from '@mui/material/IconButton'
-import FunctionsIcon from '@mui/icons-material/Functions'
-import SearchIcon from '@mui/icons-material/Search'
-import BackspaceIcon from '@mui/icons-material/Backspace'
-import AddCommentOutlinedIcon from '@mui/icons-material/AddCommentOutlined'
-import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
-import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined'
-import ViewWeekOutlinedIcon from '@mui/icons-material/ViewWeekOutlined'
-import ZoomInIcon from '@mui/icons-material/ZoomIn'
-import TextIncreaseIcon from '@mui/icons-material/TextIncrease'
-import TextDecreaseIcon from '@mui/icons-material/TextDecrease'
-import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline'
-import ZoomOutIcon from '@mui/icons-material/ZoomOut'
-import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong'
-import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined'
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
-import ExtensionIcon from '@mui/icons-material/Extension'
-import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
 import Popover from '@mui/material/Popover'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
@@ -88,37 +68,6 @@ import Tab from '@mui/material/Tab'
 import FormControl from '@mui/material/FormControl'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Switch from '@mui/material/Switch'
-import {
-    FolderOpen as FolderOpenIcon,
-    Visibility as VisibilityIcon,
-    Save as SaveIcon,
-    Undo as UndoIcon,
-    Redo as RedoIcon,
-    Science as ScienceIcon,
-    History as HistoryIcon,
-    FormatPaint as FormatPaintIcon,
-    FormatBold as FormatBoldIcon,
-    FormatItalic as FormatItalicIcon,
-    FormatUnderlined as FormatUnderlinedIcon,
-    FormatColorText as FormatColorTextIcon,
-    FormatColorFill as FormatColorFillIcon,
-    BorderClear as BorderIcon,
-    ArrowDropDown as ArrowDropDownIcon,
-    NorthEastOutlined as NorthEastOutlinedIcon,
-    SouthWestOutlined as SouthWestOutlinedIcon,
-    LayersClearOutlined as LayersClearOutlinedIcon,
-    LabelOutlined as LabelOutlinedIcon,
-    PaletteOutlined as PaletteOutlinedIcon,
-    TextIncrease,
-    TextDecrease,
-    AlignHorizontalCenterOutlined,
-    WrapText as WrapTextIcon,
-    StrikethroughS,
-    BarChart as BarChartIcon,
-    GridViewOutlined as GridViewIcon,
-    Download as DownloadIcon,
-    UploadFile as UploadFileIcon,
-} from '@mui/icons-material'
 import {isErrorMessage, type SheetInfo} from 'logisheets-web'
 import {StandardColor, StandardFont} from '@/core/standable'
 import {useToast} from '@/ui/notification/useToast'
@@ -128,6 +77,54 @@ import {Dialog} from '@/ui/dialog'
 import {authorKind, authorText} from '@/components/temp-mode/step-text'
 import {FollowBar, FollowDialog, useFollow} from '@/components/follow'
 import {canFollow} from '@/core/follow'
+import {
+    AddCommentIcon,
+    BlocksIcon,
+    BoldIcon,
+    BorderClearIcon,
+    ChartIcon,
+    ChevronDownIcon,
+    ClearLayersIcon,
+    ColumnsIcon,
+    CommentIcon,
+    CraftIcon,
+    DownloadIcon,
+    EraserIcon,
+    FillColorIcon,
+    FocusIcon,
+    FolderOpenIcon,
+    HelpIcon,
+    HistoryIcon,
+    ImageIcon,
+    ItalicIcon,
+    MergeCellsIcon,
+    NameTagIcon,
+    PainterIcon,
+    PaletteIcon,
+    RedoIcon,
+    RemoveIcon,
+    ReviewModeIcon,
+    RowsIcon,
+    RuleIcon,
+    SaveIcon,
+    SearchIcon,
+    SigmaIcon,
+    SparklesIcon,
+    StrikethroughIcon,
+    TextColorIcon,
+    TextDecreaseIcon,
+    TextIncreaseIcon,
+    TraceDependentsIcon,
+    TracePrecedentsIcon,
+    UnderlineIcon,
+    UndoIcon,
+    UploadFileIcon,
+    VisibleIcon,
+    WrapTextIcon,
+    ZoomInIcon,
+    ZoomOutIcon,
+} from '@/ui/icons'
+import {BrandFold, BrandWordmark} from '@/ui/brand'
 
 // Common, widely-available font families offered in the picker. If the current
 // cell's font isn't in the list it's shown as an extra option so the value is
@@ -214,35 +211,6 @@ const FONT_PT_CHOICES = [
  * degrade in too. `B`/`I`/`U` keep their bare glyphs: those are universal, and
  * labelling them would push everything else off the row.
  */
-/**
- * Merge cells.
- *
- * Material's `Merge` is the version-control arrow — two branches joining — so
- * on a spreadsheet toolbar it reads as anything but "make these cells one".
- * This draws the operation instead: a divided bottom row under a single wide
- * cell, which is the before and after in one glyph.
- */
-const MergeCellsIcon: FC<{fontSize?: 'small' | 'inherit'}> = () => (
-    <svg
-        viewBox="0 0 24 24"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{fontSize: 18}}
-        aria-hidden="true"
-        focusable="false"
-    >
-        <rect x="3.5" y="5" width="17" height="14" rx="1.5" />
-        {/* the merged cell above, two cells below */}
-        <path d="M3.5 12h17" />
-        <path d="M12 12v7" />
-    </svg>
-)
-
 const ToolButton: FC<{
     label: string
     tip?: string
@@ -547,7 +515,6 @@ export const Toolbar = observer(
         // Alignment popover
         const [alignAnchor, setAlignAnchor] = useState<HTMLElement | null>(null)
         const [chartAnchor, setChartAnchor] = useState<HTMLElement | null>(null)
-        const [alignment, setAlignment] = useState<string | null>(null)
         const [wrapText, setWrapText] = useState(false)
         const [bookName, setBookName] = useState(() =>
             t('toolbar.doc.namePlaceholder')
@@ -607,7 +574,6 @@ export const Toolbar = observer(
             if (!selectedData || !selectedData.data) {
                 setFontColor('#000')
                 setFillColor('#000')
-                setAlignment(null)
                 setMergedOn(null)
                 return
             }
@@ -620,18 +586,6 @@ export const Toolbar = observer(
                     if (isErrorMessage(ci)) return
                     const style = ci.getStyle()
                     const a = style.alignment
-                    let h = null
-                    let v = null
-                    if (a?.horizontal === 'center') h = 'center'
-                    else if (a?.horizontal === 'left') h = 'left'
-                    else if (a?.horizontal === 'right') h = 'right'
-                    if (a?.vertical === 'center') v = 'center'
-                    else if (a?.vertical === 'top') v = 'top'
-                    else if (a?.vertical === 'bottom') v = 'bottom'
-                    if (h && v) setAlignment(`${h}-${v}`)
-                    else if (h) setAlignment(`${h}-center`)
-                    else if (v) setAlignment(`center-${v}`)
-                    else setAlignment(null)
                     const pf = getPatternFill(style.fill)
 
                     if (a?.wrapText || false) setWrapText(a.wrapText)
@@ -902,7 +856,7 @@ export const Toolbar = observer(
             ops.setAlignment(DATA_SERVICE.getCurrentSheetIdx(), selectedData, {
                 horizontal: v.split('-')[0] as HorizontalAlignment,
                 vertical: v.split('-')[1] as VerticalAlignment,
-            }).then(() => setAlignment(v))
+            })
             setAlignAnchor(null)
         }
 
@@ -1034,21 +988,14 @@ export const Toolbar = observer(
          */
         const createBlockButton = (
             <Button
-                variant="outlined"
+                variant="tonal"
                 size="small"
-                color="primary"
                 onClick={() => setComposerOpen(true)}
-                startIcon={<GridViewIcon />}
+                startIcon={<BlocksIcon />}
                 disabled={
                     selectedData === undefined ||
                     getSelectedCellRange(selectedData) === undefined
                 }
-                sx={{
-                    borderRadius: '8px',
-                    fontWeight: 600,
-                    px: 1.25,
-                    whiteSpace: 'nowrap',
-                }}
             >
                 {t('toolbar.advanced.createBlock')}
             </Button>
@@ -1128,24 +1075,6 @@ export const Toolbar = observer(
                     {size: rounded}
                 )
             )
-        }
-
-        const onFontSizeChange = async (ty: 'increase' | 'decrease') => {
-            if (!selectedData) return
-            const firstCell = getFirstCell(selectedData)
-            const cellInfo = await DATA_SERVICE.getCellInfo(
-                DATA_SERVICE.getCurrentSheetIdx(),
-                firstCell.y,
-                firstCell.x
-            )
-            if (isErrorMessage(cellInfo)) return
-            const fontSize = cellInfo.getStyle().font.sz ?? 10
-            const payloads = generateFontPayload(
-                DATA_SERVICE.getCurrentSheetIdx(),
-                selectedData,
-                {size: ty === 'increase' ? fontSize + 1 : fontSize - 1}
-            )
-            applyAndFitRows(payloads)
         }
 
         const onMergeOrSplitClick = () => {
@@ -1416,16 +1345,18 @@ export const Toolbar = observer(
                     line holding only five tabs, left two bands of empty space.
                     Merged, the row is full and the chrome is ~30px shorter. */}
                 <div className={styles.topRow}>
-                    <img
-                        src="/logo.png"
-                        alt="LogiSheets"
-                        className={styles.logo}
-                    />
+                    <span className={styles.logo}>
+                        <BrandFold height={24} />
+                        <span className={styles.wordmark}>
+                            <BrandWordmark height={12} />
+                        </span>
+                    </span>
+                    <span className={styles.topDivider} />
                     <Button
                         size="small"
                         variant="text"
                         startIcon={<FolderOpenIcon fontSize="small" />}
-                        endIcon={<ArrowDropDownIcon fontSize="small" />}
+                        endIcon={<ChevronDownIcon fontSize="small" />}
                         onClick={openFileMenu}
                     >
                         {t('toolbar.doc.file')}
@@ -1470,11 +1401,10 @@ export const Toolbar = observer(
                                 closeFileMenu()
                                 onOpenClick()
                             }}
-                            sx={{fontSize: 12}}
                         >
                             <FolderOpenIcon
                                 fontSize="small"
-                                style={{marginRight: 8}}
+                                className={styles.menuIcon}
                             />
                             {t('toolbar.doc.open')}
                         </MenuItem>
@@ -1484,12 +1414,11 @@ export const Toolbar = observer(
                                     closeFileMenu()
                                     setFollowPicker(true)
                                 }}
-                                sx={{fontSize: 12}}
                                 data-testid="follow-menu"
                             >
-                                <VisibilityIcon
+                                <VisibleIcon
                                     fontSize="small"
-                                    style={{marginRight: 8}}
+                                    className={styles.menuIcon}
                                 />
                                 {t('ui.follow.menu')}
                             </MenuItem>
@@ -1499,11 +1428,10 @@ export const Toolbar = observer(
                                 closeFileMenu()
                                 onSave()
                             }}
-                            sx={{fontSize: 12}}
                         >
                             <SaveIcon
                                 fontSize="small"
-                                style={{marginRight: 8}}
+                                className={styles.menuIcon}
                             />
                             {t('toolbar.doc.save')}
                         </MenuItem>
@@ -1512,11 +1440,10 @@ export const Toolbar = observer(
                                 closeFileMenu()
                                 csvInputRef.current?.click()
                             }}
-                            sx={{fontSize: 12}}
                         >
                             <UploadFileIcon
                                 fontSize="small"
-                                style={{marginRight: 8}}
+                                className={styles.menuIcon}
                             />
                             {t('toolbar.doc.importCsv')}
                         </MenuItem>
@@ -1525,11 +1452,10 @@ export const Toolbar = observer(
                                 closeFileMenu()
                                 onExportCsv()
                             }}
-                            sx={{fontSize: 12}}
                         >
                             <DownloadIcon
                                 fontSize="small"
-                                style={{marginRight: 8}}
+                                className={styles.menuIcon}
                             />
                             {t('toolbar.doc.exportCsv')}
                         </MenuItem>
@@ -1537,19 +1463,7 @@ export const Toolbar = observer(
                     <Tabs
                         value={activeTab}
                         onChange={(_, v) => setActiveTab(v)}
-                        sx={{
-                            minHeight: 0,
-                            // The temp-mode bar to the right gives way, not
-                            // the tabs.
-                            flexShrink: 0,
-                            '& .MuiTab-root': {
-                                minHeight: 0,
-                                minWidth: 0,
-                                padding: '4px 10px',
-                                fontSize: 12,
-                                textTransform: 'none',
-                            },
-                        }}
+                        className={styles.tabs}
                     >
                         <Tab value="home" label={t('toolbar.tabs.home')} />
                         <Tab value="insert" label={t('toolbar.tabs.insert')} />
@@ -1597,23 +1511,23 @@ export const Toolbar = observer(
                                 )
                             }
                         >
-                            <ChatBubbleOutlineIcon fontSize="small" />
+                            <CommentIcon fontSize="small" />
                         </IconButton>
                     </Tooltip>
                     <Tooltip title={t('toolbar.doc.downloadTip')}>
                         <span>
-                            <button
-                                type="button"
-                                className={styles.saveBtn}
+                            <Button
+                                variant="contained"
+                                size="small"
                                 aria-label={t('toolbar.doc.saveWorkbook')}
                                 disabled={saving}
                                 onClick={saveWorkbook}
+                                startIcon={<SaveIcon />}
                             >
-                                <SaveIcon fontSize="small" />
                                 {saving
                                     ? t('toolbar.doc.saving')
                                     : t('toolbar.doc.save')}
-                            </button>
+                            </Button>
                         </span>
                     </Tooltip>
                     <GithubStar />
@@ -1706,14 +1620,7 @@ export const Toolbar = observer(
                                             }
                                             label={item.label}
                                             labelPlacement="start"
-                                            sx={{
-                                                m: 0,
-                                                gap: '6px',
-                                                '& .MuiFormControlLabel-label':
-                                                    {
-                                                        fontSize: 12,
-                                                    },
-                                            }}
+                                            sx={{m: 0, gap: '6px'}}
                                         />
                                     </div>
                                 ))}
@@ -1739,11 +1646,7 @@ export const Toolbar = observer(
                                                 e.target.value as Locale
                                             )
                                         }
-                                        sx={{
-                                            minWidth: 110,
-                                            maxHeight: 30,
-                                            fontSize: 12,
-                                        }}
+                                        sx={{minWidth: 110}}
                                         inputProps={{
                                             'aria-label': String(
                                                 t('app.language')
@@ -1751,11 +1654,7 @@ export const Toolbar = observer(
                                         }}
                                     >
                                         {SUPPORTED_LOCALES.map((l) => (
-                                            <MenuItem
-                                                key={l}
-                                                value={l}
-                                                sx={{fontSize: 12}}
-                                            >
+                                            <MenuItem key={l} value={l}>
                                                 {t(`app.languageName.${l}`)}
                                             </MenuItem>
                                         ))}
@@ -1801,9 +1700,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.view.resetZoom')}
                                     tip={t('toolbar.view.resetZoomTip')}
-                                    icon={
-                                        <CenterFocusStrongIcon fontSize="small" />
-                                    }
+                                    icon={<FocusIcon fontSize="small" />}
                                     onClick={() => engine.resetZoom()}
                                 />
                             </div>
@@ -1824,7 +1721,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.insert.chart')}
                                     tip={t('toolbar.insert.chartTip')}
-                                    icon={<BarChartIcon fontSize="small" />}
+                                    icon={<ChartIcon fontSize="small" />}
                                     onClick={(e) =>
                                         setChartAnchor(e.currentTarget)
                                     }
@@ -1858,18 +1755,14 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.insert.image')}
                                     tip={t('toolbar.insert.imageTip')}
-                                    icon={
-                                        <ImageOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<ImageIcon fontSize="small" />}
                                     onClick={insertImage}
                                     disabled={!hasSelectedData}
                                 />
                                 <ToolButton
                                     label={t('toolbar.insert.comment')}
                                     tip={t('toolbar.insert.commentTip')}
-                                    icon={
-                                        <AddCommentOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<AddCommentIcon fontSize="small" />}
                                     onClick={addComment}
                                     disabled={!hasSelectedData}
                                 />
@@ -1883,7 +1776,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.formulas.autoSum')}
                                     tip={t('toolbar.formulas.autoSumTip')}
-                                    icon={<FunctionsIcon fontSize="small" />}
+                                    icon={<SigmaIcon fontSize="small" />}
                                     onClick={autoSum}
                                     disabled={!hasSelectedData}
                                 />
@@ -1899,7 +1792,7 @@ export const Toolbar = observer(
                                     label={t('toolbar.formulas.precedents')}
                                     tip={t('toolbar.formulas.precedentsTip')}
                                     icon={
-                                        <NorthEastOutlinedIcon fontSize="small" />
+                                        <TraceDependentsIcon fontSize="small" />
                                     }
                                     onClick={() => traceCell('precedents')}
                                     disabled={!hasSelectedData}
@@ -1908,7 +1801,7 @@ export const Toolbar = observer(
                                     label={t('toolbar.formulas.dependents')}
                                     tip={t('toolbar.formulas.dependentsTip')}
                                     icon={
-                                        <SouthWestOutlinedIcon fontSize="small" />
+                                        <TracePrecedentsIcon fontSize="small" />
                                     }
                                     onClick={() => traceCell('dependents')}
                                     disabled={!hasSelectedData}
@@ -1916,9 +1809,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.formulas.clearArrows')}
                                     tip={t('toolbar.formulas.clearArrowsTip')}
-                                    icon={
-                                        <LayersClearOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<ClearLayersIcon fontSize="small" />}
                                     onClick={() => globalStore.clearTrace()}
                                     disabled={!globalStore.traceResult}
                                 />
@@ -1933,9 +1824,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.formulas.nameManager')}
                                     tip={t('toolbar.formulas.nameManagerTip')}
-                                    icon={
-                                        <LabelOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<NameTagIcon fontSize="small" />}
                                     onClick={() => void openNameManager()}
                                 />
                             </div>
@@ -1961,9 +1850,7 @@ export const Toolbar = observer(
                                     <ToolButton
                                         label={t('toolbar.advanced.watson')}
                                         tip={t('toolbar.advanced.watsonTip')}
-                                        icon={
-                                            <AutoAwesomeIcon fontSize="small" />
-                                        }
+                                        icon={<SparklesIcon fontSize="small" />}
                                         onClick={onToggleWatson}
                                         active={watsonActive}
                                     />
@@ -1972,9 +1859,7 @@ export const Toolbar = observer(
                                     <ToolButton
                                         label={t('toolbar.advanced.crafts')}
                                         tip={t('toolbar.advanced.craftsTip')}
-                                        icon={
-                                            <ExtensionIcon fontSize="small" />
-                                        }
+                                        icon={<CraftIcon fontSize="small" />}
                                         onClick={onToggleCraft}
                                         active={craftActive}
                                     />
@@ -1990,7 +1875,7 @@ export const Toolbar = observer(
                                                   'toolbar.advanced.tempModeEnterTip'
                                               )
                                     }
-                                    icon={<ScienceIcon fontSize="small" />}
+                                    icon={<ReviewModeIcon fontSize="small" />}
                                     onClick={() => void onToggleTempMode()}
                                     active={globalStore.isTempMode}
                                 />
@@ -2015,7 +1900,7 @@ export const Toolbar = observer(
                                         target="_blank"
                                         rel="noreferrer noopener"
                                     >
-                                        <HelpOutlineIcon fontSize="small" />
+                                        <HelpIcon fontSize="small" />
                                         {t('toolbar.advanced.help')}
                                     </a>
                                 </Tooltip>
@@ -2033,16 +1918,14 @@ export const Toolbar = observer(
                                     tip={t(
                                         'toolbar.data.conditionalFormattingTip'
                                     )}
-                                    icon={
-                                        <PaletteOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<PaletteIcon fontSize="small" />}
                                     disabled={!hasSelectedData}
                                     onClick={openConditionalFormatting}
                                 />
                                 <ToolButton
                                     label={t('toolbar.data.dataValidation')}
                                     tip={t('toolbar.data.dataValidationTip')}
-                                    icon={<RuleOutlinedIcon fontSize="small" />}
+                                    icon={<RuleIcon fontSize="small" />}
                                     disabled={!hasSelectedData}
                                     onClick={openDataValidation}
                                 />
@@ -2114,7 +1997,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.home.painter')}
                                     tip={t('toolbar.home.painterTip')}
-                                    icon={<FormatPaintIcon fontSize="small" />}
+                                    icon={<PainterIcon fontSize="small" />}
                                     onClick={onFormatPainter}
                                     disabled={!hasSelectedData}
                                     active={!!formatBrushOn}
@@ -2132,11 +2015,7 @@ export const Toolbar = observer(
                                     value={fontName}
                                     onChange={onFontNameChange}
                                     disabled={!hasSelectedData}
-                                    sx={{
-                                        minWidth: 120,
-                                        maxHeight: 30,
-                                        fontSize: 12,
-                                    }}
+                                    sx={{minWidth: 120}}
                                 >
                                     {(FONT_FAMILIES.includes(fontName)
                                         ? FONT_FAMILIES
@@ -2145,7 +2024,7 @@ export const Toolbar = observer(
                                         <MenuItem
                                             key={f}
                                             value={f}
-                                            sx={{fontSize: 12, fontFamily: f}}
+                                            sx={{fontFamily: f}}
                                         >
                                             {f}
                                         </MenuItem>
@@ -2205,7 +2084,7 @@ export const Toolbar = observer(
                                                     )
                                                 }
                                             >
-                                                <ArrowDropDownIcon fontSize="small" />
+                                                <ChevronDownIcon fontSize="small" />
                                             </IconButton>
                                         </span>
                                     </Tooltip>
@@ -2239,10 +2118,7 @@ export const Toolbar = observer(
                                             <MenuItem
                                                 key={pt}
                                                 selected={pt === fontPt}
-                                                sx={{
-                                                    fontSize: 12,
-                                                    minHeight: 28,
-                                                }}
+                                                sx={{minHeight: 28}}
                                                 onClick={() => {
                                                     setFontSizeAnchor(null)
                                                     applyFontSize(pt)
@@ -2306,7 +2182,7 @@ export const Toolbar = observer(
                                             color={bold ? 'primary' : 'default'}
                                             disabled={!hasSelectedData}
                                         >
-                                            <FormatBoldIcon fontSize="small" />
+                                            <BoldIcon fontSize="small" />
                                         </IconButton>
                                     </span>
                                 </Tooltip>
@@ -2323,7 +2199,7 @@ export const Toolbar = observer(
                                             }
                                             disabled={!hasSelectedData}
                                         >
-                                            <FormatItalicIcon fontSize="small" />
+                                            <ItalicIcon fontSize="small" />
                                         </IconButton>
                                     </span>
                                 </Tooltip>
@@ -2342,7 +2218,7 @@ export const Toolbar = observer(
                                             }
                                             disabled={!hasSelectedData}
                                         >
-                                            <FormatUnderlinedIcon fontSize="small" />
+                                            <UnderlineIcon fontSize="small" />
                                         </IconButton>
                                     </span>
                                 </Tooltip>
@@ -2361,13 +2237,7 @@ export const Toolbar = observer(
                                             }
                                             disabled={!hasSelectedData}
                                         >
-                                            <StrikethroughS
-                                                fontSize="small"
-                                                style={{
-                                                    textDecoration:
-                                                        'line-through',
-                                                }}
-                                            />
+                                            <StrikethroughIcon fontSize="small" />
                                         </IconButton>
                                     </span>
                                 </Tooltip>
@@ -2382,9 +2252,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.home.textColor')}
                                     tip={t('toolbar.home.textColorTip')}
-                                    icon={
-                                        <FormatColorTextIcon fontSize="small" />
-                                    }
+                                    icon={<TextColorIcon fontSize="small" />}
                                     onClick={() => setColorPicking('font')}
                                     disabled={!hasSelectedData}
                                 />
@@ -2392,7 +2260,10 @@ export const Toolbar = observer(
                                     label={t('toolbar.home.fillColor')}
                                     tip={t('toolbar.home.fillColorTip')}
                                     icon={
-                                        <FormatColorFillIcon fontSize="small" />
+                                        <FillColorIcon
+                                            fontSize="small"
+                                            className={styles['fill-glyph']}
+                                        />
                                     }
                                     onClick={() => setColorPicking('fill')}
                                     disabled={!hasSelectedData}
@@ -2400,7 +2271,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.home.borders')}
                                     tip={t('toolbar.home.bordersTip')}
-                                    icon={<BorderIcon fontSize="small" />}
+                                    icon={<BorderClearIcon fontSize="small" />}
                                     onClick={() => setBorderOpen(true)}
                                     disabled={!hasSelectedData}
                                 />
@@ -2415,9 +2286,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.home.align')}
                                     tip={t('toolbar.home.alignTip')}
-                                    icon={
-                                        <ArrowDropDownIcon fontSize="small" />
-                                    }
+                                    icon={<ChevronDownIcon fontSize="small" />}
                                     onClick={onAlignClick}
                                     disabled={!hasSelectedData}
                                 />
@@ -2452,43 +2321,27 @@ export const Toolbar = observer(
                                     onChange={onNumberFormatChange}
                                     displayEmpty
                                     disabled={!hasSelectedData}
-                                    sx={{
-                                        minWidth: 100,
-                                        maxHeight: 30,
-                                        fontSize: 12,
-                                    }}
+                                    sx={{minWidth: 100}}
                                 >
-                                    <MenuItem
-                                        value="general"
-                                        sx={{fontSize: 12}}
-                                    >
+                                    <MenuItem value="general">
                                         {t('toolbar.numberFormat.general')}
                                     </MenuItem>
-                                    <MenuItem
-                                        value="number"
-                                        sx={{fontSize: 12}}
-                                    >
+                                    <MenuItem value="number">
                                         {t('toolbar.numberFormat.number')}
                                     </MenuItem>
-                                    <MenuItem
-                                        value="fraction"
-                                        sx={{fontSize: 12}}
-                                    >
+                                    <MenuItem value="fraction">
                                         {t('toolbar.numberFormat.fraction')}
                                     </MenuItem>
-                                    <MenuItem
-                                        value="percent"
-                                        sx={{fontSize: 12}}
-                                    >
+                                    <MenuItem value="percent">
                                         {t('toolbar.numberFormat.percent')}
                                     </MenuItem>
-                                    <MenuItem value="text" sx={{fontSize: 12}}>
+                                    <MenuItem value="text">
                                         {t('toolbar.numberFormat.text')}
                                     </MenuItem>
-                                    <MenuItem value="date" sx={{fontSize: 12}}>
+                                    <MenuItem value="date">
                                         {t('toolbar.numberFormat.date')}
                                     </MenuItem>
-                                    <MenuItem value="time" sx={{fontSize: 12}}>
+                                    <MenuItem value="time">
                                         {t('toolbar.numberFormat.time')}
                                     </MenuItem>
                                 </Select>
@@ -2506,9 +2359,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.home.rows')}
                                     tip={t('toolbar.home.rowsTip')}
-                                    icon={
-                                        <TableRowsOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<RowsIcon fontSize="small" />}
                                     onClick={() => lineOp('row', 'insert')}
                                     disabled={!hasSelectedData}
                                 />
@@ -2526,16 +2377,14 @@ export const Toolbar = observer(
                                                 lineOp('row', 'delete')
                                             }
                                         >
-                                            <RemoveCircleOutlineIcon fontSize="small" />
+                                            <RemoveIcon fontSize="small" />
                                         </IconButton>
                                     </span>
                                 </Tooltip>
                                 <ToolButton
                                     label={t('toolbar.home.cols')}
                                     tip={t('toolbar.home.colsTip')}
-                                    icon={
-                                        <ViewWeekOutlinedIcon fontSize="small" />
-                                    }
+                                    icon={<ColumnsIcon fontSize="small" />}
                                     onClick={() => lineOp('col', 'insert')}
                                     disabled={!hasSelectedData}
                                 />
@@ -2553,7 +2402,7 @@ export const Toolbar = observer(
                                                 lineOp('col', 'delete')
                                             }
                                         >
-                                            <RemoveCircleOutlineIcon fontSize="small" />
+                                            <RemoveIcon fontSize="small" />
                                         </IconButton>
                                     </span>
                                 </Tooltip>
@@ -2568,7 +2417,7 @@ export const Toolbar = observer(
                                 <ToolButton
                                     label={t('toolbar.home.clear')}
                                     tip={t('toolbar.home.clearTip')}
-                                    icon={<BackspaceIcon fontSize="small" />}
+                                    icon={<EraserIcon fontSize="small" />}
                                     onClick={clearCells}
                                     disabled={!hasSelectedData}
                                 />

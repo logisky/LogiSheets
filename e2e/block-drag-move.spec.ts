@@ -152,6 +152,11 @@ test('dropping a block onto another block is refused with a toast', async ({
         .locator('[data-testid="block-interface"][data-col-start="1"]')
         .first()
     await expect(blockA).toBeVisible()
+    // Both must be on the sheet before the drag: `createBlockAt` only waits for
+    // A block, which the first one already satisfies.
+    await expect(
+        page.locator('[data-testid="block-interface"][data-col-start="5"]')
+    ).toBeVisible({timeout: 15_000})
 
     // Grab A's LEFT border (→ cell A3) and drag right onto E3: delta (E - A) =
     // 4 columns lands A's master on F3, exactly over block B.

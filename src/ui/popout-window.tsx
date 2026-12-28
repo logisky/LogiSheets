@@ -10,6 +10,7 @@ import {createPortal} from 'react-dom'
 import createCache from '@emotion/cache'
 import {CacheProvider} from '@emotion/react'
 import {ThemeProvider, createTheme} from '@mui/material/styles'
+import {appTheme} from '@/ui/theme'
 import {isTauri, tauriInvoke} from '@/core/tauri'
 
 /**
@@ -155,12 +156,12 @@ export function PopoutWindow({
 
     // MUI portals into the anchor's document when it has one, but an
     // unanchored Modal or Popper (a Dialog, a Popover at a point) falls back
-    // to the global body — the main window. Point those defaults here. The
-    // rest is MUI's default theme, which is what the app runs without one.
+    // to the global body — the main window. Point those defaults here; the
+    // rest is the app's theme.
     const theme = useMemo(
         () =>
             doc
-                ? createTheme({
+                ? createTheme(appTheme, {
                       components: {
                           MuiModal: {
                               defaultProps: {container: doc.body},

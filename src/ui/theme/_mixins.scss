@@ -1,0 +1,81 @@
+// Patterns shared by the CSS modules. Colours, fonts and radii always come
+// from the tokens (tokens.ts, as `--ls-*`); a module never writes its own —
+// src/ui/theme/tokens.test.ts checks that.
+
+// Values, addresses, counts, formulas: whatever the workbook would show.
+@mixin data($size: 12px) {
+    font-family: var(--ls-font-data);
+    font-size: $size;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+// The small capital label above a section ("SOURCE / D4").
+@mixin eyebrow {
+    @include data(10.5px);
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ls-color-ink-muted);
+}
+
+@mixin ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// A bare <input>/<textarea>/<select>, matching MUI's outlined input.
+@mixin field {
+    box-sizing: border-box;
+    padding: 7px 10px;
+    border: 1px solid var(--ls-color-line);
+    border-radius: var(--ls-radius-field);
+    background: var(--ls-color-paper);
+    color: var(--ls-color-ink);
+    font: inherit;
+    outline: none;
+    transition:
+        border-color var(--ls-motion-quick),
+        box-shadow var(--ls-motion-quick);
+
+    &::placeholder {
+        color: var(--ls-color-ink-muted);
+    }
+    &:hover {
+        border-color: var(--ls-color-line-strong);
+    }
+    &:focus {
+        border-color: var(--ls-color-green-deep);
+        box-shadow: var(--ls-shadow-focus);
+    }
+}
+
+// A floating card: hover cards, the comment thread, the find bar.
+@mixin card {
+    border: 1px solid var(--ls-color-line);
+    border-radius: var(--ls-radius-card);
+    background: var(--ls-color-paper);
+    color: var(--ls-color-ink);
+    box-shadow: var(--ls-shadow-popover);
+}
+
+// Who made a change. Used by the review panel and the change cards.
+@mixin author-tag {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+}
+@mixin author-user {
+    background: var(--ls-color-hover);
+    color: var(--ls-color-ink-muted);
+}
+@mixin author-ai {
+    background: var(--ls-color-blue-tint);
+    color: var(--ls-color-blue-system);
+}
+@mixin author-craft {
+    background: var(--ls-color-green-tint);
+    color: var(--ls-color-green-content);
+}

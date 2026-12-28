@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useTranslation} from 'react-i18next'
 import {
     Alert,
@@ -314,7 +315,9 @@ export const CraftManager = ({
                         // One height for every tab, so switching tabs does
                         // not make the dialog jump.
                         height: 440,
-                        outline: dragging ? '2px dashed #90a4ae' : 'none',
+                        outline: dragging
+                            ? `2px dashed ${tokens.color.greenDeep}`
+                            : 'none',
                         outlineOffset: -8,
                     }}
                 >

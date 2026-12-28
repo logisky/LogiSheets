@@ -14,11 +14,7 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Typography from '@mui/material/Typography'
-import Divider from '@mui/material/Divider'
 import Tooltip from '@mui/material/Tooltip'
-import AddOutlinedIcon from '@mui/icons-material/AddOutlined'
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import type {CfRuleInfo} from 'logisheets-engine'
 import {isErrorMessage} from 'logisheets-engine'
 import type {DataService, Payload, Transaction} from 'logisheets-engine'
@@ -32,6 +28,8 @@ import {
     type RuleForm,
 } from './rule-spec'
 import {globalStore} from '@/store'
+import {DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
+import {AddIcon, DeleteIcon, EditIcon} from '@/ui/icons'
 
 export interface ConditionalFormattingDialogProps {
     dataSvc: DataService
@@ -57,7 +55,8 @@ const RulePreview: React.FC<{rule: CfRuleInfo}> = ({rule}) => {
                 px: 1,
                 py: 0.25,
                 textAlign: 'center',
-                border: '1px solid #ddd',
+                border: 1,
+                borderColor: 'divider',
                 borderRadius: 0.5,
                 bgcolor: bg ?? 'transparent',
                 color: cssColor(font?.color) ?? 'inherit',
@@ -181,12 +180,12 @@ export const ConditionalFormattingDialog: React.FC<
 
     if (form) {
         return (
-            <Box sx={{width: 620}}>
-                <Typography variant="h6" sx={{px: 2, pt: 2}}>
+            <Box sx={{width: 620, maxWidth: '100%'}}>
+                <DialogTitle>
                     {editingId === null
                         ? t('ui.cf.newRuleFor', {range: rangeLabel(range)})
                         : t('ui.cf.editRule')}
-                </Typography>
+                </DialogTitle>
                 <RuleEditor
                     value={form}
                     onChange={setForm}
@@ -206,7 +205,7 @@ export const ConditionalFormattingDialog: React.FC<
                     <Typography
                         variant="body2"
                         color="error"
-                        sx={{px: 2, pb: 2}}
+                        sx={{px: 3.5, pb: 3}}
                     >
                         {failure}
                     </Typography>
@@ -216,23 +215,20 @@ export const ConditionalFormattingDialog: React.FC<
     }
 
     return (
-        <Box sx={{width: 620, display: 'flex', flexDirection: 'column'}}>
-            <Box
-                sx={{
-                    px: 2,
-                    pt: 2,
-                    pb: 1,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                }}
-            >
-                <Typography variant="h6" sx={{flex: 1}}>
-                    {t('ui.cf.title')}
-                </Typography>
+        <Box
+            sx={{
+                width: 620,
+                maxWidth: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+            }}
+        >
+            <Box sx={{display: 'flex', alignItems: 'center', pr: 3.5}}>
+                <DialogTitle sx={{flex: 1}}>{t('ui.cf.title')}</DialogTitle>
                 <Button
                     size="small"
-                    startIcon={<AddOutlinedIcon />}
+                    variant="tonal"
+                    startIcon={<AddIcon />}
                     onClick={() => {
                         setForm(DEFAULT_FORM)
                         setEditingId(null)
@@ -241,8 +237,7 @@ export const ConditionalFormattingDialog: React.FC<
                     {t('ui.cf.newRule')}
                 </Button>
             </Box>
-            <Divider />
-            <Box sx={{maxHeight: 360, overflowY: 'auto', px: 2, py: 1}}>
+            <DialogContent sx={{maxHeight: 360}}>
                 {loading && (
                     <Typography variant="body2" color="text.secondary">
                         {t('ui.common.loading')}
@@ -263,7 +258,8 @@ export const ConditionalFormattingDialog: React.FC<
                                 alignItems: 'center',
                                 gap: 1.5,
                                 py: 0.75,
-                                borderBottom: '1px solid #f0f0f0',
+                                borderBottom: 1,
+                                borderColor: 'divider',
                             }}
                         >
                             <RulePreview rule={r} />
@@ -292,7 +288,7 @@ export const ConditionalFormattingDialog: React.FC<
                                         disabled={!editable}
                                         onClick={() => startEdit(r)}
                                     >
-                                        <EditOutlinedIcon fontSize="small" />
+                                        <EditIcon fontSize="small" />
                                     </IconButton>
                                 </span>
                             </Tooltip>
@@ -300,21 +296,20 @@ export const ConditionalFormattingDialog: React.FC<
                                 size="small"
                                 onClick={() => void remove(r.ruleId)}
                             >
-                                <DeleteOutlinedIcon fontSize="small" />
+                                <DeleteIcon fontSize="small" />
                             </IconButton>
                         </Box>
                     )
                 })}
-            </Box>
+            </DialogContent>
             {failure && (
-                <Typography variant="body2" color="error" sx={{px: 2}}>
+                <Typography variant="body2" color="error" sx={{px: 3.5}}>
                     {failure}
                 </Typography>
             )}
-            <Divider />
-            <Box sx={{display: 'flex', justifyContent: 'flex-end', p: 1.5}}>
+            <DialogActions>
                 <Button onClick={onClose}>{t('ui.common.close')}</Button>
-            </Box>
+            </DialogActions>
         </Box>
     )
 }

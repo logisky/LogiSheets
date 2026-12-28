@@ -132,9 +132,10 @@ export const NumFmtPanel = forwardRef<NumFmtPanelHandle, NumFmtPanelProps>(
                         <Box
                             sx={{
                                 height: 40,
-                                border: '1px solid #e0e0e0',
+                                border: 1,
+                                borderColor: 'divider',
                                 borderRadius: 1,
-                                bgcolor: '#fafafa',
+                                bgcolor: 'background.default',
                                 px: 1,
                                 display: 'flex',
                                 alignItems: 'center',
@@ -178,9 +179,10 @@ export const NumFmtPanel = forwardRef<NumFmtPanelHandle, NumFmtPanelProps>(
                     <Box
                         sx={{
                             height: 40,
-                            border: '1px solid #e0e0e0',
+                            border: 1,
+                            borderColor: 'divider',
                             borderRadius: 1,
-                            bgcolor: '#fafafa',
+                            bgcolor: 'background.default',
                             px: 1,
                             display: 'flex',
                             alignItems: 'center',
@@ -225,7 +227,8 @@ export const NumFmtPanel = forwardRef<NumFmtPanelHandle, NumFmtPanelProps>(
                     gridTemplateColumns: '220px 1fr',
                     borderRadius: 1,
                     bgcolor: 'background.paper',
-                    border: '1px solid #e0e0e0',
+                    border: 1,
+                    borderColor: 'divider',
                     overflow: 'hidden',
                 }}
             >
@@ -234,7 +237,8 @@ export const NumFmtPanel = forwardRef<NumFmtPanelHandle, NumFmtPanelProps>(
                         gridColumn: '1 / span 2',
                         px: 2,
                         py: 1.5,
-                        borderBottom: '1px solid #eee',
+                        borderBottom: 1,
+                        borderColor: 'divider',
                     }}
                 >
                     <Typography variant="subtitle1">
@@ -243,7 +247,8 @@ export const NumFmtPanel = forwardRef<NumFmtPanelHandle, NumFmtPanelProps>(
                 </Box>
                 <Box
                     sx={{
-                        borderRight: '1px solid #eee',
+                        borderRight: 1,
+                        borderColor: 'divider',
                         overflowY: 'auto',
                         minHeight: 0,
                     }}

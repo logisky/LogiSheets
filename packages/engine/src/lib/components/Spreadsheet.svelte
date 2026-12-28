@@ -3296,16 +3296,16 @@ let isDragging = false; // True while user is drag-selecting
         justify-content: center;
         gap: 4px;
         padding: 8px;
-        background: #fafafa;
+        background: var(--logisheets-header-bg, #fafafa);
         border: 1px dashed #b0b0b0;
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
         text-align: center;
         overflow: hidden;
     }
     .chart-preserved-kind {
         font-size: 14px;
         font-weight: 600;
-        color: #3c4043;
+        color: var(--logisheets-text, #3c4043);
     }
     .chart-preserved-note {
         font-size: 12px;
@@ -3339,7 +3339,7 @@ let isDragging = false; // True while user is drag-selecting
     }
 
     .chart-box.selected {
-        outline: 2px solid #1a73e8;
+        outline: 2px solid var(--logisheets-accent, #1a73e8);
         outline-offset: 1px;
     }
 
@@ -3348,8 +3348,8 @@ let isDragging = false; // True while user is drag-selecting
         position: absolute;
         width: 10px;
         height: 10px;
-        background: #fff;
-        border: 1px solid #1a73e8;
+        background: var(--logisheets-surface, #fff);
+        border: 1px solid var(--logisheets-accent, #1a73e8);
         border-radius: 2px;
         pointer-events: auto;
         z-index: 1;
@@ -3390,24 +3390,24 @@ let isDragging = false; // True while user is drag-selecting
     .chart-settings-btn {
         font-size: 12px;
         padding: 2px 4px;
-        border: 1px solid #1a73e8;
+        border: 1px solid var(--logisheets-accent, #1a73e8);
         border-radius: 3px;
-        background: #fff;
+        background: var(--logisheets-surface, #fff);
         cursor: pointer;
-        color: #202124;
+        color: var(--logisheets-text, #202124);
     }
 
     .chart-settings-btn.active {
-        background: #e8f0fe;
+        background: var(--logisheets-accent-wash, #e8f0fe);
     }
 
     .corner-cell {
         position: absolute;
         left: 0;
         top: 0;
-        background: #f5f5f5;
-        border-right: 1px solid #e0e0e0;
-        border-bottom: 1px solid #e0e0e0;
+        background: var(--logisheets-header-bg, #f5f5f5);
+        border-right: 1px solid var(--logisheets-line, #e0e0e0);
+        border-bottom: 1px solid var(--logisheets-line, #e0e0e0);
         pointer-events: none;
         z-index: 2;
     }
@@ -3436,8 +3436,8 @@ let isDragging = false; // True while user is drag-selecting
         pointer-events: none;
         z-index: 0;
         font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        color: #111;
-        background: #fff;
+        color: var(--logisheets-text, #111);
+        background: var(--logisheets-surface, #fff);
         caret-color: transparent;
     }
     .grid-key-sink.composing {
@@ -3445,7 +3445,7 @@ let isDragging = false; // True while user is drag-selecting
         field-sizing: content;
         opacity: 1;
         z-index: 5;
-        border: 2px solid #1a73e8;
+        border: 2px solid var(--logisheets-accent, #1a73e8);
         caret-color: auto;
     }
 
@@ -3458,7 +3458,7 @@ let isDragging = false; // True while user is drag-selecting
         width: 7px;
         height: 7px;
         box-sizing: border-box;
-        background: #1a73e8;
+        background: var(--logisheets-accent, #1a73e8);
         border: 1px solid #fff;
         cursor: crosshair;
         z-index: 11;
@@ -3472,8 +3472,8 @@ let isDragging = false; // True while user is drag-selecting
         position: absolute;
         pointer-events: none;
         box-sizing: border-box;
-        border: 1px dashed #1a73e8;
-        background: rgba(26, 115, 232, 0.04);
+        border: 1px dashed var(--logisheets-accent, #1a73e8);
+        background: var(--logisheets-accent-wash, rgba(26, 115, 232, 0.04));
         z-index: 9;
     }
 
@@ -3489,7 +3489,7 @@ let isDragging = false; // True while user is drag-selecting
         overflow: hidden;
         text-overflow: ellipsis;
         color: #fff;
-        background: #3c4043;
+        background: var(--logisheets-tooltip-bg, #3c4043);
         border-radius: 3px;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
     }

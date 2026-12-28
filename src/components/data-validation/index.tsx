@@ -21,6 +21,7 @@ import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import {DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
 import {isErrorMessage, toA1notation} from 'logisheets-engine'
 import type {DataService, DataValidationSpec} from 'logisheets-engine'
 import {CELL_IS_OPERATORS} from '@/components/conditional-formatting/rule-spec'
@@ -138,8 +139,8 @@ export const DataValidationDialog: React.FC<DataValidationDialogProps> = ({
 
     return (
         <Box sx={{width: 560, display: 'flex', flexDirection: 'column'}}>
-            <Box sx={{px: 2, pt: 2, pb: 1}}>
-                <Typography variant="h6">{t('ui.dv.title')}</Typography>
+            <DialogTitle>
+                {t('ui.dv.title')}
                 <Typography variant="body2" color="text.secondary">
                     {t('ui.dv.appliesTo', {range: label})}
                 </Typography>
@@ -148,10 +149,9 @@ export const DataValidationDialog: React.FC<DataValidationDialogProps> = ({
                         {t('ui.dv.sharedRule', {sqref: existingSqref})}
                     </Typography>
                 )}
-            </Box>
-            <Divider />
-            <Box
-                sx={{p: 2, display: 'flex', flexDirection: 'column', gap: 1.5}}
+            </DialogTitle>
+            <DialogContent
+                sx={{display: 'flex', flexDirection: 'column', gap: 1.5}}
             >
                 <Row label={t('ui.dv.allow')}>
                     <Select
@@ -362,18 +362,16 @@ export const DataValidationDialog: React.FC<DataValidationDialogProps> = ({
                         {failure ?? formError}
                     </Typography>
                 )}
-            </Box>
-            <Divider />
-            <Box sx={{display: 'flex', gap: 1, px: 2, py: 1.5}}>
-                <Button size="small" onClick={() => void dispatch(null)}>
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={() => void dispatch(null)}>
                     {t('ui.dv.clearAll')}
                 </Button>
                 <Box sx={{flex: 1}} />
-                <Button size="small" onClick={onClose}>
+                <Button variant="outlined" onClick={onClose}>
                     {t('ui.common.cancel')}
                 </Button>
                 <Button
-                    size="small"
                     variant="contained"
                     disabled={!!formError}
                     onClick={() => {
@@ -382,7 +380,7 @@ export const DataValidationDialog: React.FC<DataValidationDialogProps> = ({
                 >
                     {t('ui.common.ok')}
                 </Button>
-            </Box>
+            </DialogActions>
         </Box>
     )
 }

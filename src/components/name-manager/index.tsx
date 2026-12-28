@@ -8,6 +8,7 @@
  * refuses.
  */
 
+import {tokens} from '@/ui/theme'
 import React from 'react'
 import {useTranslation} from 'react-i18next'
 import Box from '@mui/material/Box'
@@ -16,9 +17,6 @@ import IconButton from '@mui/material/IconButton'
 import TextField from '@mui/material/TextField'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
-import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined'
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
-import ArrowOutwardIcon from '@mui/icons-material/ArrowOutward'
 import type {DataService, DefinedNameInfo} from 'logisheets-engine'
 import {
     commitNamePayload,
@@ -26,6 +24,8 @@ import {
     parseNameRange,
     type NameRange,
 } from '@/core/defined-names'
+import {DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
+import {ArrowUpRightIcon, DeleteIcon, EditIcon} from '@/ui/icons'
 
 export interface NameManagerDialogProps {
     dataSvc: DataService
@@ -102,156 +102,169 @@ export const NameManagerDialog: React.FC<NameManagerDialogProps> = ({
     }
 
     return (
-        <Box sx={{width: 560, p: 2}}>
-            <Typography variant="h6" sx={{mb: 1}}>
-                {t('ui.nameManager.title')}
-            </Typography>
-            {names.length === 0 ? (
-                <Typography variant="body2" color="text.secondary" sx={{py: 1}}>
-                    {t('ui.nameManager.empty')}
-                </Typography>
-            ) : (
-                <Box
-                    sx={{
-                        maxHeight: 260,
-                        overflowY: 'auto',
-                        border: '1px solid #e4e7ec',
-                        borderRadius: 1,
-                    }}
-                >
-                    {names.map((n) => {
-                        const range = parseNameRange(n.formula)
-                        return (
-                            <Box
-                                key={n.name}
-                                sx={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 1,
-                                    px: 1.5,
-                                    py: 0.5,
-                                    borderBottom: '1px solid #f2f4f7',
-                                    bgcolor:
-                                        form.original === n.name
-                                            ? '#f5f8ff'
-                                            : 'transparent',
-                                }}
-                            >
-                                <Typography
-                                    variant="body2"
-                                    sx={{fontWeight: 600, flex: '0 0 140px'}}
-                                    noWrap
+        <Box sx={{width: 580, maxWidth: '100%'}}>
+            <DialogTitle>{t('ui.nameManager.title')}</DialogTitle>
+            <DialogContent>
+                {names.length === 0 ? (
+                    <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{py: 1}}
+                    >
+                        {t('ui.nameManager.empty')}
+                    </Typography>
+                ) : (
+                    <Box
+                        sx={{
+                            maxHeight: 260,
+                            overflowY: 'auto',
+                            border: 1,
+                            borderColor: 'divider',
+                            borderRadius: 1,
+                        }}
+                    >
+                        {names.map((n) => {
+                            const range = parseNameRange(n.formula)
+                            return (
+                                <Box
+                                    key={n.name}
+                                    sx={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 1,
+                                        px: 1.5,
+                                        py: 0.5,
+                                        borderBottom: 1,
+                                        borderColor: 'divider',
+                                        bgcolor:
+                                            form.original === n.name
+                                                ? 'action.selected'
+                                                : 'transparent',
+                                    }}
                                 >
-                                    {n.name}
-                                </Typography>
-                                <Typography
-                                    variant="body2"
-                                    color="text.secondary"
-                                    sx={{flex: 1, fontFamily: 'monospace'}}
-                                    noWrap
-                                    title={n.formula}
-                                >
-                                    {n.formula}
-                                </Typography>
-                                <Tooltip title={t('ui.nameManager.goTo')}>
-                                    <span>
+                                    <Typography
+                                        variant="body2"
+                                        sx={{
+                                            fontWeight: 600,
+                                            flex: '0 0 140px',
+                                        }}
+                                        noWrap
+                                    >
+                                        {n.name}
+                                    </Typography>
+                                    <Typography
+                                        variant="body2"
+                                        color="text.secondary"
+                                        sx={{
+                                            flex: 1,
+                                            fontFamily: tokens.font.data,
+                                        }}
+                                        noWrap
+                                        title={n.formula}
+                                    >
+                                        {n.formula}
+                                    </Typography>
+                                    <Tooltip title={t('ui.nameManager.goTo')}>
+                                        <span>
+                                            <IconButton
+                                                size="small"
+                                                aria-label={String(
+                                                    t('ui.nameManager.goTo')
+                                                )}
+                                                disabled={!range}
+                                                onClick={() =>
+                                                    range && onGoTo(range)
+                                                }
+                                            >
+                                                <ArrowUpRightIcon fontSize="small" />
+                                            </IconButton>
+                                        </span>
+                                    </Tooltip>
+                                    <Tooltip title={t('ui.nameManager.edit')}>
                                         <IconButton
                                             size="small"
                                             aria-label={String(
-                                                t('ui.nameManager.goTo')
+                                                t('ui.nameManager.edit')
                                             )}
-                                            disabled={!range}
-                                            onClick={() =>
-                                                range && onGoTo(range)
-                                            }
+                                            onClick={() => {
+                                                setFailure(null)
+                                                setForm({
+                                                    original: n.name,
+                                                    name: n.name,
+                                                    refersTo: n.formula,
+                                                })
+                                            }}
                                         >
-                                            <ArrowOutwardIcon fontSize="small" />
+                                            <EditIcon fontSize="small" />
                                         </IconButton>
-                                    </span>
-                                </Tooltip>
-                                <Tooltip title={t('ui.nameManager.edit')}>
-                                    <IconButton
-                                        size="small"
-                                        aria-label={String(
-                                            t('ui.nameManager.edit')
-                                        )}
-                                        onClick={() => {
-                                            setFailure(null)
-                                            setForm({
-                                                original: n.name,
-                                                name: n.name,
-                                                refersTo: n.formula,
-                                            })
-                                        }}
-                                    >
-                                        <EditOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                </Tooltip>
-                                <Tooltip title={t('ui.common.delete')}>
-                                    <IconButton
-                                        size="small"
-                                        aria-label={String(
-                                            t('ui.common.delete')
-                                        )}
-                                        onClick={() => void remove(n.name)}
-                                    >
-                                        <DeleteOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                </Tooltip>
-                            </Box>
-                        )
-                    })}
-                </Box>
-            )}
+                                    </Tooltip>
+                                    <Tooltip title={t('ui.common.delete')}>
+                                        <IconButton
+                                            size="small"
+                                            aria-label={String(
+                                                t('ui.common.delete')
+                                            )}
+                                            onClick={() => void remove(n.name)}
+                                        >
+                                            <DeleteIcon fontSize="small" />
+                                        </IconButton>
+                                    </Tooltip>
+                                </Box>
+                            )
+                        })}
+                    </Box>
+                )}
 
-            <Typography variant="subtitle2" sx={{mt: 2, mb: 1}}>
-                {form.original === null
-                    ? t('ui.nameManager.newName')
-                    : t('ui.nameManager.editName', {name: form.original})}
-            </Typography>
-            <Box sx={{display: 'flex', gap: 1}}>
-                <TextField
-                    size="small"
-                    label={t('ui.nameManager.name')}
-                    placeholder={String(t('ui.nameManager.namePlaceholder'))}
-                    value={form.name}
-                    onChange={(e) => setForm({...form, name: e.target.value})}
-                    sx={{flex: '0 0 170px'}}
-                    autoFocus
-                />
-                <TextField
-                    size="small"
-                    label={t('ui.nameManager.refersTo')}
-                    value={form.refersTo}
-                    onChange={(e) =>
-                        setForm({...form, refersTo: e.target.value})
-                    }
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') void save()
-                    }}
-                    sx={{flex: 1}}
-                    slotProps={{htmlInput: {style: {fontFamily: 'monospace'}}}}
-                />
-            </Box>
-            {failure && (
-                <Typography
-                    variant="body2"
-                    color="error"
-                    sx={{mt: 1, wordBreak: 'break-word'}}
-                >
-                    {failure}
+                <Typography variant="subtitle2" sx={{mt: 2, mb: 1}}>
+                    {form.original === null
+                        ? t('ui.nameManager.newName')
+                        : t('ui.nameManager.editName', {name: form.original})}
                 </Typography>
-            )}
-            <Box
-                sx={{
-                    display: 'flex',
-                    justifyContent: 'flex-end',
-                    gap: 1,
-                    mt: 2,
-                }}
-            >
+                <Box sx={{display: 'flex', gap: 1}}>
+                    <TextField
+                        size="small"
+                        label={t('ui.nameManager.name')}
+                        placeholder={String(
+                            t('ui.nameManager.namePlaceholder')
+                        )}
+                        value={form.name}
+                        onChange={(e) =>
+                            setForm({...form, name: e.target.value})
+                        }
+                        sx={{flex: '0 0 170px'}}
+                        autoFocus
+                    />
+                    <TextField
+                        size="small"
+                        label={t('ui.nameManager.refersTo')}
+                        value={form.refersTo}
+                        onChange={(e) =>
+                            setForm({...form, refersTo: e.target.value})
+                        }
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') void save()
+                        }}
+                        sx={{flex: 1}}
+                        slotProps={{
+                            htmlInput: {style: {fontFamily: tokens.font.data}},
+                        }}
+                    />
+                </Box>
+                {failure && (
+                    <Typography
+                        variant="body2"
+                        color="error"
+                        sx={{mt: 1, wordBreak: 'break-word'}}
+                    >
+                        {failure}
+                    </Typography>
+                )}
+            </DialogContent>
+            <DialogActions>
                 {form.original !== null && (
-                    <Button onClick={resetForm}>{t('ui.common.cancel')}</Button>
+                    <Button variant="outlined" onClick={resetForm}>
+                        {t('ui.common.cancel')}
+                    </Button>
                 )}
                 <Button onClick={onClose}>{t('ui.common.close')}</Button>
                 <Button
@@ -263,7 +276,7 @@ export const NameManagerDialog: React.FC<NameManagerDialogProps> = ({
                         ? t('ui.common.create')
                         : t('ui.common.save')}
                 </Button>
-            </Box>
+            </DialogActions>
         </Box>
     )
 }

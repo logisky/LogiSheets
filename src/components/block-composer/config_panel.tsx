@@ -18,12 +18,6 @@ import {
     Popover,
     Tooltip,
 } from '@mui/material'
-import {
-    Add as AddIcon,
-    Delete as DeleteIcon,
-    Circle as CircleIcon,
-    Edit as EditIcon,
-} from '@mui/icons-material'
 import type {FieldSetting, EnumValue, FieldTypeEnum} from 'logisheets-core'
 import {COLORS} from './types'
 import {
@@ -45,6 +39,7 @@ export interface ExternalField {
 }
 import {useToast} from '@/ui/notification/useToast'
 import {Dialog, DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
+import {AddIcon, DeleteIcon, DotIcon, EditIcon} from '@/ui/icons'
 
 interface FieldConfigPanelProps {
     field: FieldSetting
@@ -339,7 +334,12 @@ export const FieldConfigPanel = ({
                     </Typography>
                 </Box>
                 <Box display="flex" gap={1}>
-                    <Button onClick={onCancel} size="small" sx={buttonSx}>
+                    <Button
+                        variant="outlined"
+                        onClick={onCancel}
+                        size="small"
+                        sx={buttonSx}
+                    >
                         {t('block.common.cancel')}
                     </Button>
                     <Button
@@ -769,7 +769,7 @@ export const FieldConfigPanel = ({
                                                             alignItems="center"
                                                             gap={1}
                                                         >
-                                                            <CircleIcon
+                                                            <DotIcon
                                                                 sx={{
                                                                     color: v.color,
                                                                     fontSize: 12,
@@ -1260,7 +1260,6 @@ export const FieldConfigPanel = ({
                                 color="error"
                                 startIcon={<DeleteIcon />}
                                 onClick={onDelete}
-                                sx={{textTransform: 'none'}}
                             >
                                 {t('block.composer.deleteField')}
                             </Button>
@@ -1411,7 +1410,6 @@ export const FieldConfigPanel = ({
                                     size="small"
                                     startIcon={<AddIcon />}
                                     onClick={handleAddEditingVariant}
-                                    sx={{textTransform: 'none'}}
                                 >
                                     {t('block.enumSet.addVariant')}
                                 </Button>
@@ -1512,7 +1510,7 @@ export const FieldConfigPanel = ({
                     </Stack>
                 </DialogContent>
                 <DialogActions sx={{p: 2.5}}>
-                    <Button onClick={handleCancelCreate}>
+                    <Button variant="outlined" onClick={handleCancelCreate}>
                         {t('block.common.cancel')}
                     </Button>
                     <Button
@@ -1600,7 +1598,6 @@ export const FieldConfigPanel = ({
                                     size="small"
                                     startIcon={<AddIcon />}
                                     onClick={handleAddEditingVariant}
-                                    sx={{textTransform: 'none'}}
                                 >
                                     {t('block.enumSet.addVariant')}
                                 </Button>
@@ -1701,7 +1698,7 @@ export const FieldConfigPanel = ({
                     </Stack>
                 </DialogContent>
                 <DialogActions sx={{p: 2.5}}>
-                    <Button onClick={handleCancelEdit}>
+                    <Button variant="outlined" onClick={handleCancelEdit}>
                         {t('block.common.cancel')}
                     </Button>
                     <Button

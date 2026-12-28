@@ -9,13 +9,11 @@
  * is skipped, since writing over it would replace the formula with a constant.
  */
 
+import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
 import {FC, useCallback, useEffect, useRef, useState} from 'react'
 import {useTranslation} from 'react-i18next'
 import type {Engine} from 'logisheets-engine'
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
-import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
-import CloseIcon from '@mui/icons-material/Close'
-import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import type {Payload} from 'logisheets-web'
 import {useOps} from '@/core/engine/provider'
 import {useToast} from '@/ui/notification/useToast'
@@ -29,6 +27,12 @@ import {
     type FoundCell,
 } from './find-engine'
 import styles from './find-dialog.module.scss'
+import {
+    ChevronDownIcon,
+    ChevronRightIcon,
+    ChevronUpIcon,
+    CloseIcon,
+} from '@/ui/icons'
 
 export interface FindOverlayProps {
     open: boolean
@@ -259,17 +263,15 @@ export const FindOverlay: FC<FindOverlayProps> = ({
         // otherwise hand the keyboard to the grid mid-search.
         <div className={styles.findBar} onKeyDown={onKeyDown} data-keeps-focus>
             <div className={styles.row}>
-                <button
-                    type="button"
-                    className={`${styles.iconBtn} ${styles.toggle} ${
-                        showReplace ? styles.toggleOpen : ''
-                    }`}
+                <IconButton
+                    size="small"
+                    className={showReplace ? styles.toggleOpen : undefined}
                     title={String(t('ui.find.toggleReplace'))}
                     aria-expanded={showReplace}
                     onClick={() => setShowReplace((v) => !v)}
                 >
                     <ChevronRightIcon fontSize="small" />
-                </button>
+                </IconButton>
                 <input
                     ref={inputRef}
                     className={`${styles.input} ${
@@ -280,32 +282,29 @@ export const FindOverlay: FC<FindOverlayProps> = ({
                     onChange={(e) => setQuery(e.target.value)}
                 />
                 <span className={styles.count}>{countLabel}</span>
-                <button
-                    type="button"
-                    className={styles.iconBtn}
+                <IconButton
+                    size="small"
                     title={String(t('ui.find.previous'))}
                     disabled={navDisabled}
                     onClick={() => go('prev')}
                 >
-                    <KeyboardArrowUpIcon fontSize="small" />
-                </button>
-                <button
-                    type="button"
-                    className={styles.iconBtn}
+                    <ChevronUpIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                    size="small"
                     title={String(t('ui.find.next'))}
                     disabled={navDisabled}
                     onClick={() => go('next')}
                 >
-                    <KeyboardArrowDownIcon fontSize="small" />
-                </button>
-                <button
-                    type="button"
-                    className={styles.iconBtn}
+                    <ChevronDownIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                    size="small"
                     title={String(t('ui.find.close'))}
                     onClick={onClose}
                 >
                     <CloseIcon fontSize="small" />
-                </button>
+                </IconButton>
             </div>
             {showReplace ? (
                 <div className={styles.row}>
@@ -325,24 +324,24 @@ export const FindOverlay: FC<FindOverlayProps> = ({
                                 : replaceOne())
                         }}
                     />
-                    <button
-                        type="button"
-                        className={styles.textBtn}
+                    <Button
+                        size="small"
+                        variant="outlined"
                         title={String(t('ui.find.replaceTip'))}
                         disabled={navDisabled}
                         onClick={() => void replaceOne()}
                     >
                         {t('ui.find.replace')}
-                    </button>
-                    <button
-                        type="button"
-                        className={styles.textBtn}
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="outlined"
                         title={String(t('ui.find.replaceAllTip'))}
                         disabled={navDisabled}
                         onClick={() => void replaceAll()}
                     >
                         {t('ui.find.replaceAll')}
-                    </button>
+                    </Button>
                 </div>
             ) : null}
             <div className={styles.options}>

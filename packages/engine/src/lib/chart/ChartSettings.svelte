@@ -531,12 +531,12 @@
         overflow-y: auto;
         padding: 8px 10px 10px;
         box-sizing: border-box;
-        background: #fff;
-        border: 1px solid #d0d0d0;
+        background: var(--logisheets-surface, #fff);
+        border: 1px solid var(--logisheets-line, #d0d0d0);
         border-radius: 6px;
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
         font-size: 12px;
-        color: #202124;
+        color: var(--logisheets-text, #202124);
         pointer-events: auto;
         z-index: 3;
         cursor: default;
@@ -556,7 +556,7 @@
         font-size: 16px;
         line-height: 1;
         cursor: pointer;
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
         padding: 0 2px;
     }
 
@@ -569,7 +569,7 @@
 
     .field > span {
         flex: 0 0 62px;
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
     }
 
     .field input,
@@ -578,9 +578,9 @@
         min-width: 0;
         font-size: 12px;
         padding: 2px 4px;
-        border: 1px solid #dadce0;
+        border: 1px solid var(--logisheets-line, #dadce0);
         border-radius: 3px;
-        background: #fff;
+        background: var(--logisheets-surface, #fff);
     }
 
     .check {
@@ -591,7 +591,7 @@
     }
 
     .group {
-        border-top: 1px solid #eee;
+        border-top: 1px solid var(--logisheets-line, #eee);
         margin-top: 8px;
         padding-top: 6px;
     }
@@ -607,9 +607,9 @@
         gap: 2px;
         margin-bottom: 6px;
         padding: 6px 8px;
-        border-left: 3px solid #4c6ef5;
+        border-left: 3px solid var(--logisheets-accent, #4c6ef5);
         border-radius: 3px;
-        background: #eef2ff;
+        background: var(--logisheets-accent-wash, #eef2ff);
         line-height: 1.35;
     }
 
@@ -618,7 +618,7 @@
     }
 
     .bound span {
-        color: #4a5568;
+        color: var(--logisheets-text-muted, #4a5568);
         font-size: 11px;
     }
 
@@ -642,7 +642,7 @@
     .series-row input[type='text'] {
         font-size: 12px;
         padding: 2px 4px;
-        border: 1px solid #dadce0;
+        border: 1px solid var(--logisheets-line, #dadce0);
         border-radius: 3px;
     }
 
@@ -651,16 +651,16 @@
         width: 22px;
         height: 20px;
         padding: 0;
-        border: 1px solid #dadce0;
+        border: 1px solid var(--logisheets-line, #dadce0);
         border-radius: 3px;
-        background: #fff;
+        background: var(--logisheets-surface, #fff);
     }
 
     .series-remove {
         flex: 0 0 auto;
         border: none;
         background: none;
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
         font-size: 14px;
         line-height: 1;
         cursor: pointer;
@@ -669,12 +669,12 @@
 
     .add-series {
         margin-top: 2px;
-        border: 1px dashed #dadce0;
-        background: #fff;
+        border: 1px dashed var(--logisheets-line, #dadce0);
+        background: var(--logisheets-surface, #fff);
         border-radius: 3px;
         font-size: 12px;
         padding: 2px 6px;
         cursor: pointer;
-        color: #1a73e8;
+        color: var(--logisheets-accent, #1a73e8);
     }
 </style>

@@ -5,62 +5,40 @@ import ListItemText from '@mui/material/ListItemText'
 import type {ReactNode} from 'react'
 import type {SxProps, Theme} from '@mui/material/styles'
 import {useHostDocument} from '@/ui/popout-window'
+import {mergeSx, tokens} from '@/ui/theme'
 
 /**
- * Shared look for the app's right-click / context menus so they're all
- * consistent: rounded paper with a soft shadow and a hairline border, one fixed
- * width, uniform item metrics, and a single icon convention (an outlined MUI
- * icon in a fixed slot, red for destructive actions).
+ * The app's right-click / context menus: one width, uniform item metrics and
+ * a single icon convention (an icon from `@/ui/icons` in a fixed slot, red
+ * for destructive actions). The paper, hover and type come from the theme,
+ * so these and plain MUI menus (File, selects) match.
  *
  * Use `<ContextMenu>` in place of MUI `<Menu>` and `<ContextMenuItem>` for its
  * items. Both forward all MUI props and merge any caller `sx`, so per-menu
  * behaviour (positioning, hover submenus, transitions) is preserved.
  */
 
-// Merge our base styles with a caller-supplied `sx` (object, array, or fn),
-// normalising to the array form MUI accepts.
-const mergeSx = (
-    base: SxProps<Theme>,
-    extra: SxProps<Theme> | undefined
-): SxProps<Theme> => [
-    ...(Array.isArray(base) ? base : [base]),
-    ...(Array.isArray(extra) ? extra : extra != null ? [extra] : []),
-]
-
 const paperSx: SxProps<Theme> = {
-    minWidth: 200,
-    borderRadius: 2,
-    border: '1px solid',
-    borderColor: 'divider',
-    boxShadow: '0 8px 28px rgba(0, 0, 0, 0.14)',
-    overflow: 'hidden',
-    '& .MuiDivider-root': {my: 0.5},
+    minWidth: 212,
+    '& .MuiDivider-root': {my: 0.75},
 }
 
-const listSx: SxProps<Theme> = {py: 0.5}
-
 const itemSx: SxProps<Theme> = {
-    minHeight: 34,
-    px: 1.5,
-    py: 0.625,
     gap: 1.25,
-    fontSize: '0.8125rem',
-    lineHeight: 1.5,
     '& .MuiListItemIcon-root': {
         minWidth: 0,
         color: 'text.secondary',
-        '& > svg': {fontSize: '1.125rem'},
+        '& > svg': {fontSize: 18},
     },
-    '& .MuiListItemText-primary': {
-        fontSize: 'inherit',
-        lineHeight: 'inherit',
-    },
+    '& .MuiListItemText-primary': {font: 'inherit'},
 }
 
 const dangerSx: SxProps<Theme> = {
     color: 'error.main',
     '& .MuiListItemIcon-root': {color: 'error.main'},
-    '&:hover': {backgroundColor: 'rgba(211, 47, 47, 0.08)'},
+    '&:hover, &.Mui-focusVisible': {
+        backgroundColor: tokens.color.warningTint,
+    },
 }
 
 /** MUI `<Menu>` pre-styled for context menus. Pass menu props as usual. */
@@ -86,7 +64,6 @@ export function ContextMenu({
             MenuListProps={{
                 autoFocusItem: false,
                 ...MenuListProps,
-                sx: mergeSx(listSx, MenuListProps?.sx),
             }}
         />
     )
@@ -94,7 +71,7 @@ export function ContextMenu({
 
 export interface ContextMenuItemProps extends MenuItemProps {
     /**
-     * Leading icon — an `@mui/icons-material` element. Provide one on every item
+     * Leading icon — an element from `@/ui/icons`. Provide one on every item
      * in a menu so their labels stay aligned; for a "no glyph" row (e.g. a
      * toggle's unselected state) pass a hidden icon rather than omitting it.
      */

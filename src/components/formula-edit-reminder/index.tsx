@@ -5,6 +5,8 @@
  * target cell, mirrors the live formula, and offers confirm/cancel (Enter/Esc
  * still work since the hidden editor keeps focus).
  */
+import Button from '@mui/material/Button'
+import {tokens} from '@/ui/theme'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
@@ -40,12 +42,12 @@ export const FormulaEditReminder = observer(function FormulaEditReminder() {
                 gap: 12,
                 maxWidth: '90%',
                 padding: '6px 12px',
-                background: '#fffbe6',
-                border: '1px solid #f0c36d',
-                borderRadius: 6,
-                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                background: tokens.color.reviewTint,
+                border: `1px solid ${tokens.color.reviewLine}`,
+                borderRadius: tokens.radius.card,
+                boxShadow: tokens.shadow.raised,
                 fontSize: 13,
-                color: '#5c4813',
+                color: tokens.color.reviewInk,
             }}
         >
             <span style={{whiteSpace: 'nowrap'}}>
@@ -59,46 +61,33 @@ export const FormulaEditReminder = observer(function FormulaEditReminder() {
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    background: '#fff',
-                    border: '1px solid #e6d8a8',
+                    background: tokens.color.paper,
+                    border: `1px solid ${tokens.color.reviewLine}`,
                     borderRadius: 4,
                     padding: '2px 6px',
-                    fontFamily: 'Consolas, Monaco, "Courier New", monospace',
+                    fontFamily: tokens.font.data,
                 }}
             >
                 {snap.text || '='}
             </code>
-            <button
-                type="button"
+            <Button
+                size="small"
+                variant="contained"
                 onMouseDown={keepFocus}
                 onClick={() => formulaEditCoordinator.commitActive()}
-                style={btnStyle('#2e7d32')}
             >
                 {t('ui.formulaEdit.confirm')}
-            </button>
-            <button
-                type="button"
+            </Button>
+            <Button
+                size="small"
+                variant="outlined"
                 onMouseDown={keepFocus}
                 onClick={() => formulaEditCoordinator.cancelActive()}
-                style={btnStyle('#b0680f')}
             >
                 {t('ui.formulaEdit.cancel')}
-            </button>
+            </Button>
         </div>
     )
 })
-
-function btnStyle(color: string): React.CSSProperties {
-    return {
-        cursor: 'pointer',
-        border: `1px solid ${color}`,
-        color,
-        background: '#fff',
-        borderRadius: 4,
-        padding: '2px 8px',
-        fontSize: 12,
-        whiteSpace: 'nowrap',
-    }
-}
 
 export default FormulaEditReminder

@@ -2,7 +2,6 @@ import {describe, it, expect, beforeEach} from 'vitest'
 import {Workbook} from '../src/api/workbook'
 import {isErrorMessage} from '../src/api/utils'
 import {CalcException, CustomFunc} from '../src/api/calculator'
-import type {Value} from '../src/bindings'
 
 describe('Workbook integration (real WASM)', () => {
     beforeEach(() => {

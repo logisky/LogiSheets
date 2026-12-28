@@ -13,6 +13,10 @@ import {initCraftRegistry} from '@/core/craft-packages'
 import {autoInstallCrafts} from '@/core/craft-packages/auto-install'
 import './core/i18n/i18n'
 import 'logisheets-engine/style.css'
+import {AppTheme, installTokens} from '@/ui/theme'
+
+// Before anything renders: stylesheets and the engine read these.
+installTokens()
 
 // Pick the device-scoped craft-storage backend (localStorage / Tauri app-data)
 // before any craft iframe can mount.
@@ -34,9 +38,11 @@ Promise.all([
 
     root.render(
         <React.StrictMode>
-            <EngineProvider engine={engine}>
-                <App />
-            </EngineProvider>
+            <AppTheme>
+                <EngineProvider engine={engine}>
+                    <App />
+                </EngineProvider>
+            </AppTheme>
         </React.StrictMode>
     )
 })

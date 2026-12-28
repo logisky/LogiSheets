@@ -1,3 +1,4 @@
+import {tokens} from '@/ui/theme'
 import {useEffect, useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import type {Grid} from 'logisheets-engine'
@@ -95,9 +96,9 @@ export const LinkLayer = observer(({grid, activeSheet}: LinkLayerProps) => {
                     width: b.width,
                     height: b.height,
                     boxSizing: 'border-box',
-                    border: '2px dashed #7c3aed',
+                    border: `2px dashed ${tokens.color.blueSystem}`,
                     borderRadius: 2,
-                    background: 'rgba(124, 58, 237, 0.06)',
+                    background: 'transparent',
                     pointerEvents: 'none',
                 }}
             />

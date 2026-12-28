@@ -1,21 +1,7 @@
-// Temp mode's amber, shared with the toolbar chip so the two read as one
-// state rather than two features.
-$edge: #f3c86b;
-$fill: #fdf5e4;
-$ink: #92620a;
+@use '../../ui/theme/mixins' as *;
 
-// Everything that is not temp mode wears the app's chrome: the toolbar's
-// neutral ramp and its one blue accent (see toolbar.module.scss).
-$c-ink: #1f2937;
-$c-ink-muted: #5b6472;
-$c-ink-faint: #98a2b3;
-$c-line: #e4e7ec;
-$c-line-strong: #d0d5dd;
-$c-surface: #ffffff;
-$c-hover: #f2f4f7;
-$c-sunken: #f9fafb;
-$c-accent: #1d4ed8;
-$c-accent-wash: #e8eefc;
+// Pending changes wear the `review` colours; everything else here wears the
+// app's own. Buttons are MUI's, from the theme.
 
 // The bar sits in the top bar, beside the document actions.
 .wrap {
@@ -43,17 +29,17 @@ $c-accent-wash: #e8eefc;
     gap: 10px;
     height: 32px;
     padding: 0 8px 0 12px;
-    border: 1px solid $edge;
+    border: 1px solid var(--ls-color-review-line);
     border-radius: 8px;
-    background: $fill;
-    color: $ink;
+    background: var(--ls-color-review-tint);
+    color: var(--ls-color-review-ink);
     font-size: 12px;
     white-space: nowrap;
 }
 
 // Over the grid it needs lifting off the cells; in the top bar it does not.
 .floating .bar {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--ls-shadow-popover);
 }
 
 .icon {
@@ -65,57 +51,26 @@ $c-accent-wash: #e8eefc;
     text-overflow: ellipsis;
 }
 
-.btn {
-    flex: 0 0 auto;
-    height: 22px;
-    padding: 0 10px;
-    border-radius: 5px;
-    border: 1px solid transparent;
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.commit {
-    background: #1d4ed8;
-    border-color: #1d4ed8;
-    color: #fff;
-
-    &:hover {
-        background: #1a43b8;
-    }
-}
-
-.discard {
-    background: #fff;
-    border-color: $edge;
-    color: $ink;
-
-    &:hover {
-        background: #fbedd0;
-    }
-}
-
-.keep {
-    margin-left: auto;
-    background: #fff;
-    border-color: $edge;
-    color: $ink;
-    font-weight: 500;
-    // Only the row under the pointer offers it, so the list stays quiet.
-    visibility: hidden;
-
-    &:hover {
-        background: #fbedd0;
-    }
-}
-
 .nav {
     min-width: 0;
     display: flex;
     align-items: center;
     gap: 2px;
+}
+
+.bar :global(.MuiButton-root) {
+    flex: 0 0 auto;
+    height: 24px;
+}
+
+.bar :global(.MuiIconButton-root) {
+    width: 24px;
+    height: 24px;
+    color: inherit;
+
+    &:hover {
+        background: var(--ls-color-review-hover);
+    }
 }
 
 .outOfView {
@@ -124,36 +79,12 @@ $c-accent-wash: #e8eefc;
     overflow: hidden;
     text-overflow: ellipsis;
     margin-left: 4px;
-    color: #b07d1c;
+    color: var(--ls-color-review-ink);
     font-size: 11px;
 }
 
-// A quiet square button for an icon: ↑ ↓, the eye, the panel's close.
-.iconBtn {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 22px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-
-    &:hover {
-        background: #fbedd0;
-    }
-}
-
-.on {
-    color: $ink;
-}
-
-.pressed {
-    background: #fbedd0;
+.bar .pressed {
+    background: var(--ls-color-review-hover);
 }
 
 // The review panel: docked right below the toolbar, like the left dock.
@@ -165,47 +96,10 @@ $c-accent-wash: #e8eefc;
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    background: #fff;
-    border-left: 1px solid #e4e7ec;
-    box-shadow: -2px 0 8px rgba(16, 24, 40, 0.06);
-    color: #344054;
+    background: var(--ls-color-paper);
+    border-left: 1px solid var(--ls-color-line);
+    color: var(--ls-color-ink);
     font-size: 13px;
-}
-
-.panelHead {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 8px 0 14px;
-    border-bottom: 1px solid $c-line;
-    color: $c-ink-faint;
-}
-
-.panelTitle {
-    color: $c-ink;
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.panelCount {
-    flex: 1;
-    font-size: 12px;
-}
-
-// The panel's own icon buttons: the toolbar's quiet squares.
-.panel .iconBtn {
-    width: 28px;
-    height: 28px;
-    border: none;
-    border-radius: 4px;
-    color: $c-ink-muted;
-
-    &:hover {
-        background: $c-hover;
-        color: $c-ink;
-    }
 }
 
 .steps {
@@ -223,7 +117,7 @@ $c-accent-wash: #e8eefc;
 
 .empty {
     padding: 6px 8px;
-    color: $c-ink-faint;
+    color: var(--ls-color-ink-faint);
 }
 
 .step {
@@ -238,11 +132,7 @@ $c-accent-wash: #e8eefc;
     cursor: pointer;
 
     &:hover {
-        background: $c-hover;
-
-        .keep {
-            visibility: visible;
-        }
+        background: var(--ls-color-hover);
     }
 }
 
@@ -250,34 +140,42 @@ $c-accent-wash: #e8eefc;
 // its cells on the grid. Blue like every other selection in the app; the
 // pending section below keeps temp mode's amber.
 .stepSelected {
-    background: $c-accent-wash;
-    border-color: #c7d5f6;
+    background: var(--ls-color-green-tint);
+    border-color: var(--ls-color-line-selection);
 
     &:hover {
-        background: $c-accent-wash;
+        background: var(--ls-color-green-tint);
     }
 }
 
 .stepPointed {
-    background: $c-sunken;
+    background: var(--ls-color-subtle);
 }
 
 .pendingSection .step:hover {
-    background: #fffaf0;
+    background: var(--ls-color-review-tint);
 }
 
 .pendingSection .stepSelected,
 .pendingSection .stepSelected:hover {
-    background: $fill;
-    border-color: $edge;
+    background: var(--ls-color-review-tint);
+    border-color: var(--ls-color-review-line);
 }
 
 .pendingSection .stepPointed {
-    background: #fffaf0;
+    background: var(--ls-color-review-tint);
 }
 
 // The row's own "keep up to here" floats over its top right instead of
 // holding a column that would squeeze the list of what the step changed.
+// Only the row under the pointer offers it, so the list stays quiet.
+.panel .keep {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+    visibility: hidden;
+}
+
 .step > .keep {
     position: absolute;
     top: 6px;
@@ -287,33 +185,23 @@ $c-accent-wash: #e8eefc;
 // Save this version as a file: only the row under the pointer (or holding
 // the keyboard) offers it, like keep-to-here. Bottom right, clear of the
 // time (and of keep-to-here) on the first line.
-.saveVersion {
+.panel .saveVersion {
     position: absolute;
     bottom: 4px;
     right: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 1px solid $c-line;
-    border-radius: 5px;
-    background: $c-surface;
-    color: $c-ink-muted;
-    font-size: 15px;
-    cursor: pointer;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--ls-color-line);
+    background: var(--ls-color-paper);
     visibility: hidden;
 
-    &:hover {
-        background: $c-hover;
-        border-color: $c-line-strong;
-        color: $c-ink;
+    svg {
+        font-size: 15px;
     }
 }
 
-.step:hover > .saveVersion,
-.step:focus-within > .saveVersion {
+.panel .step:hover > .saveVersion,
+.panel .step:focus-within > .saveVersion {
     visibility: visible;
 }
 
@@ -331,6 +219,10 @@ $c-accent-wash: #e8eefc;
     gap: 6px;
     min-width: 0;
     min-height: 20px;
+}
+
+.panel .step:hover .keep {
+    visibility: visible;
 }
 
 // The timeline down the left: a dot per version, joined by a line. Each row
@@ -351,7 +243,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
         position: absolute;
         left: 50%;
         margin-left: -0.5px;
-        border-left: 1px solid $c-line-strong;
+        border-left: 1px solid var(--ls-color-line-strong);
     }
 
     // Row padding (7px) plus the row's 1px border: reach the next row.
@@ -403,7 +295,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
         width: 8px;
         height: 8px;
         border-radius: 50%;
-        background: $c-ink-faint;
+        background: var(--ls-color-ink-faint);
         transition:
             transform 0.1s ease,
             background 0.1s ease;
@@ -411,19 +303,19 @@ $dot-y: 10px; // the dot's centre, level with the title line
 
     &:hover::before {
         transform: scale(1.35);
-        background: $c-accent;
+        background: var(--ls-color-green-deep);
     }
 }
 
 // Not made in the version on show: hollow.
 .dotFuture::before {
-    border: 1.5px solid $c-ink-faint;
-    background: $c-surface;
+    border: 1.5px solid var(--ls-color-ink-faint);
+    background: var(--ls-color-paper);
 }
 
 .dotFuture:hover::before {
-    border-color: $c-accent;
-    background: $c-surface;
+    border-color: var(--ls-color-green-deep);
+    background: var(--ls-color-paper);
 }
 
 // The version on show.
@@ -431,8 +323,8 @@ $dot-y: 10px; // the dot's centre, level with the title line
 .dotCurrent:hover::before {
     width: 10px;
     height: 10px;
-    background: $c-accent;
-    box-shadow: 0 0 0 3px $c-accent-wash;
+    background: var(--ls-color-green-deep);
+    box-shadow: 0 0 0 3px var(--ls-color-green-tint);
 }
 
 // A step inside a committed group: a smaller dot.
@@ -443,16 +335,16 @@ $dot-y: 10px; // the dot's centre, level with the title line
 
 .pendingSection .dot:hover::before,
 .pendingSection .dotCurrent::before {
-    background: #e9b44c;
+    background: var(--ls-color-review-mark);
 }
 
 .pendingSection .dotFuture:hover::before {
-    border-color: #e9b44c;
-    background: $c-surface;
+    border-color: var(--ls-color-review-mark);
+    background: var(--ls-color-paper);
 }
 
 .pendingSection .dotCurrent::before {
-    box-shadow: 0 0 0 3px #fbedd0;
+    box-shadow: 0 0 0 3px var(--ls-color-review-hover);
 }
 
 // A step with nothing to select (its changes are gone, or it has none).
@@ -473,7 +365,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
     min-width: 0;
     display: inline-flex;
     align-items: center;
-    color: $c-ink-muted;
+    color: var(--ls-color-ink-muted);
     white-space: nowrap;
 }
 
@@ -482,41 +374,35 @@ $dot-y: 10px; // the dot's centre, level with the title line
     margin-top: 2px;
     font-size: 13px;
     line-height: 20px;
-    color: #475467;
+    color: var(--ls-color-ink-muted);
 }
 
 .author {
+    @include author-tag;
     flex: 0 0 auto;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 600;
 }
 
 .user {
-    background: #eef2f7;
-    color: #475569;
+    @include author-user;
 }
 
 .ai {
-    background: #ede9fe;
-    color: #5b21b6;
+    @include author-ai;
 }
 
 .craft {
-    background: #e0f2f1;
-    color: #0f766e;
+    @include author-craft;
 }
 
 .stepLabel {
-    color: $c-ink;
+    color: var(--ls-color-ink);
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .stepSummary {
-    color: $c-ink-muted;
+    color: var(--ls-color-ink-muted);
     font-size: 12px;
 }
 
@@ -528,7 +414,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
-    color: #475467;
+    color: var(--ls-color-ink-muted);
     font-size: 12px;
     line-height: 1.4;
     margin: 2px 0;
@@ -539,7 +425,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #e9b44c;
+    background: var(--ls-color-review-mark);
 }
 
 // What a step changed, where: one line per change, each going to it.
@@ -566,12 +452,12 @@ $dot-y: 10px; // the dot's centre, level with the title line
     font: inherit;
     font-size: 13px;
     line-height: 20px;
-    color: #475467;
+    color: var(--ls-color-ink-muted);
     text-align: left;
     cursor: pointer;
 
     &:hover {
-        background: rgba(233, 180, 76, 0.16);
+        background: var(--ls-color-review-hover);
     }
 }
 
@@ -580,16 +466,16 @@ $dot-y: 10px; // the dot's centre, level with the title line
     flex: 0 0 auto;
     padding: 0 4px;
     border-radius: 3px;
-    background: #fdf3df;
-    color: #8a5a00;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--ls-color-review-tint);
+    color: var(--ls-color-review-ink);
+    font-family: var(--ls-font-data);
     font-size: 12px;
     line-height: 18px;
 }
 
 .whereAddrRemoved {
-    background: #fdecea;
-    color: #b42318;
+    background: var(--ls-color-warning-tint);
+    color: var(--ls-color-warning);
     text-decoration: line-through;
 }
 
@@ -606,29 +492,29 @@ $dot-y: 10px; // the dot's centre, level with the title line
 }
 
 .whereOld {
-    color: #98a2b3;
+    color: var(--ls-color-ink-faint);
     text-decoration: line-through;
 }
 
 .whereArrow {
     margin: 0 4px;
-    color: #b7791f;
+    color: var(--ls-color-review-ink);
 }
 
 .whereNew {
-    color: #1d2939;
+    color: var(--ls-color-ink);
     font-weight: 500;
 }
 
 .whereRemoved {
-    color: #b42318;
+    color: var(--ls-color-warning);
 }
 
 .whereMore {
     display: flex;
     gap: 10px;
     padding-left: 0;
-    color: #98a2b3;
+    color: var(--ls-color-ink-faint);
     font-size: 12px;
 }
 
@@ -641,22 +527,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
     cursor: pointer;
 
     &:hover {
-        color: #475467;
-        text-decoration: underline;
-    }
-}
-
-// "↗ Jump to" after a step whose changes are all out of view.
-.jump {
-    margin-left: 6px;
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    color: $c-accent;
-    cursor: pointer;
-
-    &:hover {
+        color: var(--ls-color-ink-muted);
         text-decoration: underline;
     }
 }
@@ -668,7 +539,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
 
 // "Viewing step k" in the bar, and its way back.
 .viewing {
-    color: #8a5a00;
+    color: var(--ls-color-review-ink);
     font-weight: 600;
 }
 
@@ -681,7 +552,7 @@ $dot-y: 10px; // the dot's centre, level with the title line
 .stepCount,
 .time {
     flex: 0 0 auto;
-    color: #98a2b3;
+    color: var(--ls-color-ink-faint);
     font-size: 11px;
 }
 
@@ -691,20 +562,20 @@ $dot-y: 10px; // the dot's centre, level with the title line
 }
 
 .undone {
-    color: $c-ink-faint;
+    color: var(--ls-color-ink-faint);
 }
 
 .undone .stepLabel {
-    color: $c-ink-faint;
+    color: var(--ls-color-ink-faint);
     font-weight: 400;
 }
 
 .startRow {
-    color: $c-ink-muted;
+    color: var(--ls-color-ink-muted);
     font-size: 12px;
 
     .stepLabel {
-        color: $c-ink-muted;
+        color: var(--ls-color-ink-muted);
     }
 }
 
@@ -718,13 +589,13 @@ $dot-y: 10px; // the dot's centre, level with the title line
     border: none;
     border-radius: 4px;
     background: none;
-    color: $c-ink-faint;
+    color: var(--ls-color-ink-faint);
     font-size: 16px;
     cursor: pointer;
 
     &:hover {
-        background: $c-line;
-        color: $c-ink;
+        background: var(--ls-color-line);
+        color: var(--ls-color-ink);
     }
 
     svg {
@@ -741,8 +612,8 @@ $dot-y: 10px; // the dot's centre, level with the title line
     flex-direction: column;
     max-height: 55%;
     min-height: 0;
-    border-top: 1px solid $edge;
-    background: #fffcf5;
+    border-top: 1px solid var(--ls-color-review-line);
+    background: var(--ls-color-paper);
 }
 
 .sectionHead {
@@ -755,82 +626,23 @@ $dot-y: 10px; // the dot's centre, level with the title line
 }
 
 .sectionTitle {
-    color: $ink;
+    color: var(--ls-color-review-ink);
     font-weight: 600;
     font-size: 12px;
-}
-
-// Panel buttons: the top bar's Save button, and its primary sibling.
-.panel .btn {
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 6px;
-    font-weight: 500;
-    transition:
-        background 0.12s ease,
-        border-color 0.12s ease;
-}
-
-.panel .commit {
-    background: $c-accent;
-    border-color: $c-accent;
-    color: #fff;
-
-    &:hover:not(:disabled) {
-        background: #1a43b8;
-        border-color: #1a43b8;
-    }
-
-    &:disabled {
-        opacity: 0.45;
-        cursor: default;
-    }
-}
-
-.panel .discard,
-.panel .keep {
-    background: $c-surface;
-    border-color: $c-line;
-    color: $c-ink;
-
-    &:hover {
-        background: $c-hover;
-        border-color: $c-line-strong;
-    }
-}
-
-.panel .keep {
-    height: 22px;
-    padding: 0 8px;
-    font-size: 11px;
 }
 
 // An earlier version on show, outside temp mode: the app's chrome, not
 // temp mode's amber — nothing is pending, it is just a place in time.
 .viewBar {
     gap: 8px;
-    height: 26px;
     padding: 0 4px 0 10px;
-    border-color: $c-line;
+    border-color: var(--ls-color-line);
     border-radius: 6px;
-    background: $c-surface;
-    color: $c-ink;
+    background: var(--ls-color-paper);
+    color: var(--ls-color-ink);
 
     .icon {
-        color: $c-accent;
-    }
-}
-
-.viewBar .back {
-    height: 20px;
-    padding: 0 8px;
-    border: none;
-    border-radius: 4px;
-    background: $c-accent-wash;
-    color: $c-accent;
-
-    &:hover {
-        background: #dbe5fa;
+        color: var(--ls-color-green-deep);
     }
 }
 
@@ -841,8 +653,8 @@ $dot-y: 10px; // the dot's centre, level with the title line
 }
 
 // A pending row's note button sits left of its save button.
-.noteButton {
-    right: 32px;
+.panel .noteButton {
+    right: 34px;
 }
 
 // The reviewer's note on a pending step, for the agent that proposed it.
@@ -856,10 +668,10 @@ $dot-y: 10px; // the dot's centre, level with the title line
     margin: 4px 0 2px;
     padding: 4px 8px;
     border: none;
-    border-left: 2px solid #d99a2b;
+    border-left: 2px solid var(--ls-color-review-mark);
     border-radius: 0 4px 4px 0;
-    background: #fdf3df;
-    color: $ink;
+    background: var(--ls-color-review-tint);
+    color: var(--ls-color-review-ink);
     font: inherit;
     font-size: 12px;
     line-height: 1.4;
@@ -867,13 +679,13 @@ $dot-y: 10px; // the dot's centre, level with the title line
     cursor: text;
 
     &:hover {
-        background: #fbeacb;
+        background: var(--ls-color-review-hover);
     }
 }
 
 .noteTag {
     flex: none;
-    color: #9a6a12;
+    color: var(--ls-color-review-ink);
     font-weight: 600;
 }
 
@@ -891,31 +703,15 @@ $dot-y: 10px; // the dot's centre, level with the title line
 }
 
 .noteBox {
+    @include field;
     width: 100%;
-    box-sizing: border-box;
-    padding: 6px 8px;
-    border: 1px solid $edge;
-    border-radius: 6px;
-    background: #fff;
-    color: $ink;
-    font: inherit;
     font-size: 12px;
     line-height: 1.4;
     resize: vertical;
-
-    &:focus {
-        outline: none;
-        border-color: #d99a2b;
-        box-shadow: 0 0 0 2px rgba(217, 154, 43, 0.18);
-    }
 }
 
 .noteActions {
     display: flex;
     justify-content: flex-end;
     gap: 6px;
-}
-
-.noteRemove {
-    margin-right: auto;
 }

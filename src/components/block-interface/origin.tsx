@@ -1,14 +1,8 @@
+import {tokens} from '@/ui/theme'
 import {useState, type ReactNode} from 'react'
 import {useTranslation} from 'react-i18next'
 import type {TFunction} from 'i18next'
 import {Box, Button, ButtonBase, Tooltip, Typography} from '@mui/material'
-import StorageIcon from '@mui/icons-material/StorageOutlined'
-import ExtensionIcon from '@mui/icons-material/ExtensionOutlined'
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined'
-import PersonIcon from '@mui/icons-material/PersonOutlined'
-import HelpIcon from '@mui/icons-material/HelpOutlined'
-import DescriptionIcon from '@mui/icons-material/DescriptionOutlined'
-import VerifiedIcon from '@mui/icons-material/VerifiedOutlined'
 import type {BlockOrigin, BlockSource} from 'logisheets-engine'
 import {WATSON_CRAFT_ID} from 'logisheets-logician'
 import {Dialog, DialogActions, DialogContent, DialogTitle} from '@/ui/dialog'
@@ -16,6 +10,15 @@ import {craftName, craftToolStep} from '@/core/craft-packages/step-names'
 import {getLocale} from '@/core/i18n/i18n'
 import {BLOCK_ON_SURFACE} from './chrome'
 import {makerOf, type Maker} from './origin-maker'
+import {
+    CraftIcon,
+    DatabaseIcon,
+    FileTextIcon,
+    HelpIcon,
+    PersonIcon,
+    SparklesIcon,
+    VerifiedIcon,
+} from '@/ui/icons'
 
 /**
  * How a block came to be, for the person reading it: a chip on the title bar
@@ -40,13 +43,13 @@ function sourceKind(s: BlockSource, t: TFunction): string {
 }
 
 function chipIcon(maker: Maker, source: BlockSource | undefined) {
-    if (source?.kind === 'sql') return StorageIcon
-    if (source) return DescriptionIcon
+    if (source?.kind === 'sql') return DatabaseIcon
+    if (source) return FileTextIcon
     switch (maker.kind) {
         case 'craft':
-            return ExtensionIcon
+            return CraftIcon
         case 'ai':
-            return AutoAwesomeIcon
+            return SparklesIcon
         case 'user':
             return PersonIcon
         default:
@@ -95,9 +98,9 @@ export function OriginChip({
                     borderRadius: '9px',
                     color: BLOCK_ON_SURFACE,
                     fontSize: '0.7rem',
-                    background: 'rgba(255, 255, 255, 0.16)',
+                    background: tokens.color.inkHover,
                     '&:hover, &:focus-visible': {
-                        background: 'rgba(255, 255, 255, 0.3)',
+                        background: tokens.color.inkLine,
                     },
                 }}
             >
@@ -201,7 +204,7 @@ function Statement({label, text}: {label: string; text: string}) {
                     border: '1px solid',
                     borderColor: 'divider',
                     borderRadius: 1.5,
-                    background: 'rgba(15, 23, 42, 0.03)',
+                    background: tokens.color.subtle,
                     fontSize: '0.8rem',
                     lineHeight: 1.5,
                     whiteSpace: 'pre-wrap',

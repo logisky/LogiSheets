@@ -170,8 +170,8 @@
         overflow: hidden;
         overflow: clip;
         z-index: 1;
-        background: #fafafa;
-        border-right: 1px solid #e0e0e0;
+        background: var(--logisheets-header-bg, #fafafa);
+        border-right: 1px solid var(--logisheets-line, #e0e0e0);
     }
 
     .row-header {
@@ -183,22 +183,23 @@
         justify-content: center;
         background: transparent;
         border: none;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid var(--logisheets-line, #eee);
         cursor: pointer;
+        font-family: var(--logisheets-font, inherit);
         font-size: 12px;
-        color: #333;
+        color: var(--logisheets-header-text, #333);
         padding: 0;
         box-sizing: border-box;
         user-select: none;
     }
 
     .row-header:hover {
-        background: #e8e8e8;
+        background: var(--logisheets-header-hover, #e8e8e8);
     }
 
     .row-header.selected {
-        background: #e3f2fd;
-        color: #0d47a1;
+        background: var(--logisheets-header-selected-bg, #e3f2fd);
+        color: var(--logisheets-header-selected-text, #0d47a1);
         font-weight: 600;
     }
 </style>

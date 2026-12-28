@@ -269,8 +269,8 @@
         position: fixed;
         min-width: 180px;
         max-width: 300px;
-        background: #ffffff;
-        border: 1px solid #d0d0d0;
+        background: var(--logisheets-surface, #ffffff);
+        border: 1px solid var(--logisheets-line, #d0d0d0);
         border-radius: 6px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
         padding: 4px 0;
@@ -292,13 +292,13 @@
         background: transparent;
         cursor: pointer;
         text-align: left;
-        color: #333;
+        color: var(--logisheets-text, #333);
         gap: 8px;
         transition: background 0.1s;
     }
 
     .menu-item:hover:not(.disabled) {
-        background: #f0f0f0;
+        background: var(--logisheets-header-hover, #f0f0f0);
     }
 
     .menu-item.disabled {
@@ -325,20 +325,20 @@
     }
 
     .menu-shortcut {
-        color: #888;
+        color: var(--logisheets-text-muted, #888);
         font-size: 11px;
         margin-left: 16px;
     }
 
     .menu-arrow {
         font-size: 10px;
-        color: #666;
+        color: var(--logisheets-text-muted, #666);
         margin-left: 8px;
     }
 
     .menu-separator {
         height: 1px;
-        background: #e0e0e0;
+        background: var(--logisheets-line, #e0e0e0);
         margin: 4px 8px;
     }
 
@@ -347,8 +347,8 @@
         left: 100%;
         top: 0;
         min-width: 160px;
-        background: #ffffff;
-        border: 1px solid #d0d0d0;
+        background: var(--logisheets-surface, #ffffff);
+        border: 1px solid var(--logisheets-line, #d0d0d0);
         border-radius: 6px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
         padding: 4px 0;
@@ -360,13 +360,13 @@
         align-items: center;
         gap: 8px;
         padding: 4px 12px;
-        color: #333;
+        color: var(--logisheets-text, #333);
     }
 
     .stepper-control {
         display: flex;
         align-items: center;
-        border: 1px solid #d0d0d0;
+        border: 1px solid var(--logisheets-line, #d0d0d0);
         border-radius: 4px;
         overflow: hidden;
     }
@@ -375,8 +375,8 @@
         width: 22px;
         height: 22px;
         border: none;
-        background: #f5f5f5;
-        color: #333;
+        background: var(--logisheets-header-bg, #f5f5f5);
+        color: var(--logisheets-text, #333);
         cursor: pointer;
         font-size: 14px;
         line-height: 1;
@@ -386,18 +386,18 @@
     }
 
     .stepper-btn:hover {
-        background: #e8e8e8;
+        background: var(--logisheets-header-hover, #e8e8e8);
     }
 
     .stepper-input {
         width: 40px;
         height: 22px;
         border: none;
-        border-left: 1px solid #d0d0d0;
-        border-right: 1px solid #d0d0d0;
+        border-left: 1px solid var(--logisheets-line, #d0d0d0);
+        border-right: 1px solid var(--logisheets-line, #d0d0d0);
         text-align: center;
         font-size: 12px;
-        color: #333;
+        color: var(--logisheets-text, #333);
         -moz-appearance: textfield;
         appearance: textfield;
     }

@@ -8,6 +8,7 @@ A standalone spreadsheet engine built with Svelte 5. This package provides a com
 - 🚀 Web Worker-based architecture for optimal performance
 - 🎨 OffscreenCanvas rendering for smooth scrolling
 - 📦 Works with .xlsx files via WASM-powered parser
+- 🖌️ Themeable from outside with CSS custom properties
 - 🔧 Highly configurable with clean external interfaces
 - 📑 Built-in sheet tabs for multi-sheet workbooks
 - 📜 Smooth scrollbars with auto-hide
@@ -67,6 +68,23 @@ This will open the engine in your default browser at `http://localhost:5173`.
     />
 </div>
 ```
+
+## Theming
+
+The headers, selection, scrollbars, menus and chart panels read CSS custom
+properties, each with a built-in default. Set any of them on `:root` (or on an
+ancestor of the grid) to match your app:
+
+| Property | Colours |
+| --- | --- |
+| `--logisheets-accent`, `--logisheets-accent-wash` | selection outline and handles; the fill behind them |
+| `--logisheets-header-bg`, `-text`, `-hover` | row and column headers |
+| `--logisheets-header-selected-bg`, `-selected-text` | headers of the selected cells |
+| `--logisheets-line` | hairlines around headers, menus and fields |
+| `--logisheets-surface`, `--logisheets-text`, `--logisheets-text-muted` | popups and panels |
+| `--logisheets-tooltip-bg` | tooltips |
+| `--logisheets-scroll-track`, `-thumb`, `-thumb-hover` | scrollbars |
+| `--logisheets-font` | the font of the row and column headers |
 
 ## API
 

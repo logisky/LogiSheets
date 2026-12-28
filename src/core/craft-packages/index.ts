@@ -8,12 +8,7 @@ import {isTauri} from '@/core/tauri'
 import {parseCraftPackage, type ParsedCraftPackage} from './validate'
 
 export * from './types'
-export {
-    KNOWN_CAPABILITIES,
-    hostCapabilities,
-    missingCapabilities,
-    type Capability,
-} from './capabilities'
+export {hostCapabilities, missingCapabilities} from './capabilities'
 export {
     CraftPackageError,
     type CraftPackageErrorCode,

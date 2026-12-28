@@ -81,7 +81,11 @@ export const WorkbookLoadConfirm: React.FC = () => {
                 <Button onClick={() => settle(false)}>
                     {t('ui.common.cancel')}
                 </Button>
-                <Button onClick={() => settle(true)} color="primary" autoFocus>
+                <Button
+                    onClick={() => settle(true)}
+                    variant="contained"
+                    autoFocus
+                >
                     {t('ui.dialog.replace')}
                 </Button>
             </DialogActions>

@@ -73,11 +73,6 @@ export class IdbConversationStore implements ConversationStore {
         this.db = new WatsonDB(opts.dbName ?? 'watson')
     }
 
-    /** Force-close the underlying Dexie connection. Useful for tests. */
-    close(): void {
-        this.db.close()
-    }
-
     // ----- Conversations -----
 
     async createConversation(

@@ -207,16 +207,16 @@
         inset: 0;
         display: flex;
         box-sizing: border-box;
-        background: #f0f0f0;
+        background: var(--logisheets-scroll-track, #f0f0f0);
         user-select: none;
     }
     .scrollbar.x {
         flex-direction: row;
-        border-top: 1px solid #d6d6d6;
+        border-top: 1px solid var(--logisheets-line, #d6d6d6);
     }
     .scrollbar.y {
         flex-direction: column;
-        border-left: 1px solid #d6d6d6;
+        border-left: 1px solid var(--logisheets-line, #d6d6d6);
     }
 
     /* End buttons — square (sized off the strip thickness via aspect-ratio). */
@@ -227,7 +227,7 @@
         justify-content: center;
         padding: 0;
         border: none;
-        background: #f0f0f0;
+        background: var(--logisheets-scroll-track, #f0f0f0);
         cursor: pointer;
     }
     .scrollbar.x .btn {
@@ -239,10 +239,10 @@
         aspect-ratio: 1;
     }
     .btn:hover {
-        background: #dadada;
+        background: var(--logisheets-line, #dadada);
     }
     .btn:active {
-        background: #b8b8b8;
+        background: var(--logisheets-scroll-thumb, #b8b8b8);
     }
 
     /* Arrow glyphs drawn as CSS triangles so they stay crisp at any DPR. */
@@ -253,22 +253,22 @@
     .scrollbar.x .arrow.start {
         border-top: 4px solid transparent;
         border-bottom: 4px solid transparent;
-        border-right: 5px solid #5a5a5a;
+        border-right: 5px solid var(--logisheets-text-muted, #5a5a5a);
     }
     .scrollbar.x .arrow.end {
         border-top: 4px solid transparent;
         border-bottom: 4px solid transparent;
-        border-left: 5px solid #5a5a5a;
+        border-left: 5px solid var(--logisheets-text-muted, #5a5a5a);
     }
     .scrollbar.y .arrow.start {
         border-left: 4px solid transparent;
         border-right: 4px solid transparent;
-        border-bottom: 5px solid #5a5a5a;
+        border-bottom: 5px solid var(--logisheets-text-muted, #5a5a5a);
     }
     .scrollbar.y .arrow.end {
         border-left: 4px solid transparent;
         border-right: 4px solid transparent;
-        border-top: 5px solid #5a5a5a;
+        border-top: 5px solid var(--logisheets-text-muted, #5a5a5a);
     }
     .btn:active .arrow {
         filter: brightness(0.6);
@@ -277,12 +277,12 @@
     .track {
         position: relative;
         flex: 1 1 auto;
-        background: #f0f0f0;
+        background: var(--logisheets-scroll-track, #f0f0f0);
     }
 
     .thumb {
         position: absolute;
-        background: #c1c1c1;
+        background: var(--logisheets-scroll-thumb, #c1c1c1);
         border-radius: 3px;
         cursor: default;
     }
@@ -297,9 +297,9 @@
         min-height: 20px;
     }
     .thumb:hover {
-        background: #a8a8a8;
+        background: var(--logisheets-scroll-thumb-hover, #a8a8a8);
     }
     .thumb:active {
-        background: #7a7a7a;
+        background: var(--logisheets-scroll-thumb-hover, #7a7a7a);
     }
 </style>

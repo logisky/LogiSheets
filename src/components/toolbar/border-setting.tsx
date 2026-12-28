@@ -13,21 +13,23 @@ import {
     ToggleButtonGroup,
     ToggleButton,
 } from '@mui/material'
-import BorderAllIcon from '@mui/icons-material/BorderAll'
-import BorderBottomIcon from '@mui/icons-material/BorderBottom'
-import BorderClearIcon from '@mui/icons-material/BorderClear'
-import BorderHorizontalIcon from '@mui/icons-material/BorderHorizontal'
-import BorderInnerIcon from '@mui/icons-material/BorderInner'
-import BorderOuterIcon from '@mui/icons-material/BorderOuter'
-import BorderRightIcon from '@mui/icons-material/BorderRight'
-import BorderTopIcon from '@mui/icons-material/BorderTop'
-import BorderVerticalIcon from '@mui/icons-material/BorderVertical'
-import BorderLeftIcon from '@mui/icons-material/BorderLeft'
 import {ColorResult, SketchPicker} from 'react-color'
 import {borderStyleNames, PreviewLineComponent} from './preview-line'
 import {StBorderStyle} from 'logisheets-engine'
 import {BatchUpdateType} from 'logisheets-core'
 import {StandardColor} from '@/core/standable'
+import {
+    BorderAllIcon,
+    BorderBottomIcon,
+    BorderClearIcon,
+    BorderHorizontalIcon,
+    BorderInnerIcon,
+    BorderLeftIcon,
+    BorderOuterIcon,
+    BorderRightIcon,
+    BorderTopIcon,
+    BorderVerticalIcon,
+} from '@/ui/icons'
 
 export interface BorderSettingProps {
     readonly selectedData?: SelectedData
@@ -68,7 +70,7 @@ export const BorderSettingComponent = ({
     const borderStyle = 'solid'
 
     return (
-        <Box p={3} width={300} bgcolor="Menu">
+        <Box p={3} width={300}>
             <Typography variant="h6" mb={2}>
                 {t('ui.format.borderSettings')}
             </Typography>
@@ -86,7 +88,8 @@ export const BorderSettingComponent = ({
                             width: 36,
                             height: 36,
                             backgroundColor: color.css(),
-                            border: '1px solid #ccc',
+                            border: 1,
+                            borderColor: 'divider',
                             borderRadius: '50%',
                             cursor: 'pointer',
                         }}
@@ -190,7 +193,8 @@ export const BorderSettingComponent = ({
             <Box
                 mb={3}
                 p={2}
-                border="1px solid #ccc"
+                border={1}
+                borderColor="divider"
                 borderRadius={2}
                 justifyItems="center"
             >
@@ -275,18 +279,12 @@ export const BorderSettingComponent = ({
             <Box justifyContent="space-between">
                 <Button
                     variant="contained"
-                    color="primary"
                     onClick={applySettings}
                     sx={{marginRight: 1}}
                 >
                     Apply
                 </Button>
-                <Button
-                    variant="outlined"
-                    color="secondary"
-                    onClick={close}
-                    sx={{marginLeft: 1}}
-                >
+                <Button variant="outlined" onClick={close} sx={{marginLeft: 1}}>
                     {t('ui.common.cancel')}
                 </Button>
             </Box>

@@ -10,17 +10,13 @@
  * Craft skills still work: Watson browses installed crafts' manifests via the
  * WebCraftStore + the skills__discover / skills__use meta-tools.
  */
+import Button from '@mui/material/Button'
+import {PanelHeader} from '@/ui/panel'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
 import type {TFunction} from 'i18next'
 import {IconButton, Tooltip} from '@mui/material'
-import CloseIcon from '@mui/icons-material/Close'
-import SendIcon from '@mui/icons-material/Send'
-import StopIcon from '@mui/icons-material/Stop'
-import SettingsIcon from '@mui/icons-material/SettingsOutlined'
-import AddIcon from '@mui/icons-material/AddCommentOutlined'
-import ScienceIcon from '@mui/icons-material/ScienceOutlined'
 import {
     Agent,
     ToolRegistry,
@@ -73,6 +69,15 @@ import {
     type ProviderId,
 } from './lib/providers'
 import styles from './watson.module.scss'
+import {
+    AddCommentIcon,
+    CloseIcon,
+    ReviewModeIcon,
+    SendIcon,
+    SettingsIcon,
+    SparklesIcon,
+    StopIcon,
+} from '@/ui/icons'
 
 const KEY_MODEL = 'watson.model'
 const KEY_PROVIDER = 'watson.provider'
@@ -525,15 +530,15 @@ export const Watson = observer(function Watson({
 
     return (
         <div className={styles.panel} aria-hidden={!open}>
-            <header className={styles.header}>
-                <span className={styles.title}>Watson</span>
-                {status !== 'idle' && (
-                    <span className={styles.status}>{status}</span>
-                )}
-                <span className={styles.spacer} />
+            <PanelHeader
+                title="Watson"
+                icon={<SparklesIcon fontSize="small" />}
+                system
+                meta={status !== 'idle' && status}
+            >
                 <Tooltip title={t('watson.newChat')}>
                     <IconButton size="small" onClick={newChat}>
-                        <AddIcon fontSize="small" />
+                        <AddCommentIcon fontSize="small" />
                     </IconButton>
                 </Tooltip>
                 <Tooltip title={t('watson.settings')}>
@@ -549,7 +554,7 @@ export const Watson = observer(function Watson({
                         <CloseIcon fontSize="small" />
                     </IconButton>
                 </Tooltip>
-            </header>
+            </PanelHeader>
 
             <div
                 className={styles.transcript}
@@ -581,33 +586,33 @@ export const Watson = observer(function Watson({
                     className={styles.tempNotice}
                     data-testid="watson-temp-notice"
                 >
-                    <ScienceIcon fontSize="small" />
+                    <ReviewModeIcon fontSize="small" />
                     <div className={styles.tempNoticeText}>
                         <b>{t('watson.tempModeOn')}</b>{' '}
                         {t('watson.tempModeBody')}
                     </div>
                     <div className={styles.tempNoticeRow}>
-                        <button
-                            type="button"
-                            className={styles.btn}
+                        <Button
+                            size="small"
+                            variant="outlined"
                             onClick={() => globalStore.requestTempReview()}
                         >
                             {t('watson.review')}
-                        </button>
-                        <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnPrimary}`}
+                        </Button>
+                        <Button
+                            size="small"
+                            variant="contained"
                             onClick={() => void tempMode.commit()}
                         >
                             {t('watson.commit')}
-                        </button>
-                        <button
-                            type="button"
-                            className={styles.btn}
+                        </Button>
+                        <Button
+                            size="small"
+                            variant="outlined"
                             onClick={() => void tempMode.discard()}
                         >
                             {t('watson.discard')}
-                        </button>
+                        </Button>
                     </div>
                 </div>
             )}
@@ -649,11 +654,7 @@ export const Watson = observer(function Watson({
                 />
                 {running ? (
                     <Tooltip title={t('watson.stop')}>
-                        <IconButton
-                            className={styles.sendBtn}
-                            onClick={stop}
-                            color="error"
-                        >
+                        <IconButton className={styles.sendBtn} onClick={stop}>
                             <StopIcon fontSize="small" />
                         </IconButton>
                     </Tooltip>
@@ -662,7 +663,6 @@ export const Watson = observer(function Watson({
                         className={styles.sendBtn}
                         disabled={!input.trim()}
                         onClick={() => void send()}
-                        color="primary"
                     >
                         <SendIcon fontSize="small" />
                     </IconButton>
@@ -832,11 +832,12 @@ const SettingsModal = ({
                 />
 
                 <div className={styles.modalRow}>
-                    <button className={styles.btn} onClick={onClose}>
+                    <Button size="small" variant="outlined" onClick={onClose}>
                         {t('watson.cancel')}
-                    </button>
-                    <button
-                        className={`${styles.btn} ${styles.btnPrimary}`}
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="contained"
                         onClick={() =>
                             onSave({
                                 provider: p,
@@ -847,7 +848,7 @@ const SettingsModal = ({
                         }
                     >
                         {t('watson.save')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>
@@ -871,18 +872,20 @@ const ConfirmModal = ({
                 <p className={styles.confirmName}>{prettyTool(pending.name)}</p>
                 <pre>{JSON.stringify(pending.input, null, 2)}</pre>
                 <div className={styles.modalRow}>
-                    <button
-                        className={styles.btn}
+                    <Button
+                        size="small"
+                        variant="outlined"
                         onClick={() => onDecide(false)}
                     >
                         {t('watson.deny')}
-                    </button>
-                    <button
-                        className={`${styles.btn} ${styles.btnPrimary}`}
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="contained"
                         onClick={() => onDecide(true)}
                     >
                         {t('watson.approve')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

@@ -276,16 +276,10 @@ export function HyperlinkDialog({
                             value={kind}
                             onChange={(_, v: Kind | null) => v && setKind(v)}
                         >
-                            <ToggleButton
-                                value="web"
-                                sx={{textTransform: 'none'}}
-                            >
+                            <ToggleButton value="web">
                                 {t('ui.hyperlink.web')}
                             </ToggleButton>
-                            <ToggleButton
-                                value="place"
-                                sx={{textTransform: 'none'}}
-                            >
+                            <ToggleButton value="place">
                                 {t('ui.hyperlink.place')}
                             </ToggleButton>
                         </ToggleButtonGroup>

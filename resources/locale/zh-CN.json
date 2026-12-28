@@ -1569,7 +1569,6 @@
         "settings": "设置",
         "close": "关闭",
         "stop": "停止",
-        "send": "发送",
         "empty": "让 Watson 帮你构建、查看或编辑表格。",
         "working": "Watson 正在处理…",
         "composerPlaceholder": "给 Watson 发消息…",
@@ -2027,8 +2026,6 @@
             },
             "savedForReview_one": "暂存模式中的 {{count}} 步已作为待审内容一起保存：用 LogiSheets 打开会继续审查，用 Excel 打开看到的是不含这些改动的工作簿。",
             "savedForReview_other": "暂存模式中的 {{count}} 步已作为待审内容一起保存：用 LogiSheets 打开会继续审查，用 Excel 打开看到的是不含这些改动的工作簿。",
-            "panelTitle": "审阅",
-            "panelHint": "指向某一步，单独突出它的改动；点击可查看这一步刚做完时的表（只读），以及到这一步为止的全部改动。",
             "prevTip": "上一处改动（Alt+↑）",
             "nextTip": "下一处改动（Alt+↓）",
             "outOfView_one": "视野外 {{count}} 处",
@@ -2100,12 +2097,9 @@
                     "tag_other": "块内已删除 {{count}} 列"
                 }
             },
-            "jumpTo": "↗ 跳到",
-            "jumpToTip": "这一步的改动都在视野外，跳到第一处",
             "viewing": "正在查看第 {{step}} / {{count}} 步 · 只读",
             "latest": "回到最新",
             "latestTip": "离开这个早先的版本，回到最新版本",
-            "viewReadOnly": "正在查看早先的版本，只读。点\"回到最新\"后再编辑。",
             "block": {
                 "created": "新建块",
                 "removed": "已删除块",
@@ -2314,7 +2308,6 @@
             "merged_one": "{{count}} 次写入",
             "merged_other": "{{count}} 次写入",
             "pending": "待审阅",
-            "viewing": "正在查看较早的版本 · 只读",
             "viewingShort": "历史版本 · 只读",
             "viewingTip": "在这里修改前会先确认：之后的步骤会被清除",
             "commitTitle": "提交",

@@ -64,7 +64,7 @@
 <style>
     .rule {
         position: absolute;
-        background: #8a8a8a;
+        background: var(--logisheets-text-muted, #8a8a8a);
         pointer-events: none;
     }
     .rule.col {
@@ -88,10 +88,10 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        border: 1px solid #b8b8b8;
+        border: 1px solid var(--logisheets-line, #b8b8b8);
         border-radius: 4px;
-        background: #fff;
-        color: #555;
+        background: var(--logisheets-surface, #fff);
+        color: var(--logisheets-text-muted, #555);
         cursor: pointer;
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
         opacity: 0.85;
@@ -104,8 +104,8 @@
     }
     .unhide:hover {
         opacity: 1;
-        border-color: #1a73e8;
-        color: #1a73e8;
+        border-color: var(--logisheets-accent, #1a73e8);
+        color: var(--logisheets-accent, #1a73e8);
     }
     .unhide svg {
         width: 10px;

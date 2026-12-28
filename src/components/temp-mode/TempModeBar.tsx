@@ -9,16 +9,20 @@
  * and offers the two whole-branch exits.
  */
 
+import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
 import {observer} from 'mobx-react-lite'
 import {useTranslation} from 'react-i18next'
-import ScienceIcon from '@mui/icons-material/ScienceOutlined'
-import UpIcon from '@mui/icons-material/KeyboardArrowUp'
-import DownIcon from '@mui/icons-material/KeyboardArrowDown'
-import EyeIcon from '@mui/icons-material/VisibilityOutlined'
-import EyeOffIcon from '@mui/icons-material/VisibilityOffOutlined'
-import HistoryIcon from '@mui/icons-material/History'
 import {globalStore} from '@/store'
 import styles from './temp-mode.module.scss'
+import {
+    ChevronDownIcon,
+    ChevronUpIcon,
+    HiddenIcon,
+    HistoryIcon,
+    ReviewModeIcon,
+    VisibleIcon,
+} from '@/ui/icons'
 
 export interface TempModeBarProps {
     /** Float over the grid's top right, for a view with no top bar. */
@@ -44,15 +48,15 @@ export const TempModeBar = observer(function TempModeBar({
     const {t} = useTranslation()
     const viewingId = globalStore.historyViewing
     const latestBtn = (
-        <button
-            type="button"
-            className={`${styles.btn} ${styles.discard}`}
+        <Button
+            size="small"
+            variant="outlined"
             onClick={onViewLatest}
             title={String(t('ui.tempMode.latestTip'))}
             data-testid="temp-view-latest"
         >
             {t('ui.tempMode.latest')}
-        </button>
+        </Button>
     )
     if (!globalStore.isTempMode) {
         // An earlier version on show outside temp mode: say so, and offer
@@ -71,15 +75,15 @@ export const TempModeBar = observer(function TempModeBar({
                     >
                         {t('ui.history.viewingShort')}
                     </span>
-                    <button
-                        type="button"
-                        className={`${styles.btn} ${styles.back}`}
+                    <Button
+                        size="small"
+                        variant="tonal"
                         onClick={onViewLatest}
                         title={String(t('ui.tempMode.latestTip'))}
                         data-testid="temp-view-latest"
                     >
                         {t('ui.tempMode.latest')}
-                    </button>
+                    </Button>
                 </div>
             </div>
         )
@@ -99,7 +103,7 @@ export const TempModeBar = observer(function TempModeBar({
             data-testid="temp-mode-bar"
         >
             <div className={styles.bar}>
-                <ScienceIcon fontSize="small" className={styles.icon} />
+                <ReviewModeIcon fontSize="small" className={styles.icon} />
                 {/* Short, so it can sit in a corner: what the mode is for
                     is its tooltip. */}
                 <span
@@ -139,26 +143,24 @@ export const TempModeBar = observer(function TempModeBar({
                 {viewingId !== null && latestBtn}
                 {changes > 0 && (
                     <span className={styles.nav}>
-                        <button
-                            type="button"
-                            className={styles.iconBtn}
+                        <IconButton
+                            size="small"
                             onClick={() => onStep(-1)}
                             title={String(t('ui.tempMode.prevTip'))}
                             aria-label={String(t('ui.tempMode.prevTip'))}
                             data-testid="temp-prev-change"
                         >
-                            <UpIcon fontSize="small" />
-                        </button>
-                        <button
-                            type="button"
-                            className={styles.iconBtn}
+                            <ChevronUpIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                            size="small"
                             onClick={() => onStep(1)}
                             title={String(t('ui.tempMode.nextTip'))}
                             aria-label={String(t('ui.tempMode.nextTip'))}
                             data-testid="temp-next-change"
                         >
-                            <DownIcon fontSize="small" />
-                        </button>
+                            <ChevronDownIcon fontSize="small" />
+                        </IconButton>
                         {outOfView > 0 && (
                             <span className={styles.outOfView}>
                                 {t('ui.tempMode.outOfView', {
@@ -168,9 +170,8 @@ export const TempModeBar = observer(function TempModeBar({
                         )}
                     </span>
                 )}
-                <button
-                    type="button"
-                    className={`${styles.iconBtn} ${marks ? styles.on : ''}`}
+                <IconButton
+                    size="small"
                     onClick={() => globalStore.setShowTempChanges(!marks)}
                     title={String(
                         t(
@@ -183,16 +184,15 @@ export const TempModeBar = observer(function TempModeBar({
                     data-testid="temp-toggle-marks"
                 >
                     {marks ? (
-                        <EyeIcon fontSize="small" />
+                        <VisibleIcon fontSize="small" />
                     ) : (
-                        <EyeOffIcon fontSize="small" />
+                        <HiddenIcon fontSize="small" />
                     )}
-                </button>
-                <button
-                    type="button"
-                    className={`${styles.btn} ${styles.discard} ${
-                        panelOpen ? styles.pressed : ''
-                    }`}
+                </IconButton>
+                <Button
+                    size="small"
+                    variant="outlined"
+                    className={panelOpen ? styles.pressed : undefined}
                     onClick={() =>
                         globalStore.setTempReviewPanelOpen(!panelOpen)
                     }
@@ -207,23 +207,23 @@ export const TempModeBar = observer(function TempModeBar({
                     data-testid="temp-mode-review"
                 >
                     {t('ui.tempMode.review')}
-                </button>
-                <button
-                    type="button"
-                    className={`${styles.btn} ${styles.commit}`}
+                </Button>
+                <Button
+                    size="small"
+                    variant="contained"
                     onClick={onCommit}
                     title={String(t('ui.tempMode.commitTip'))}
                 >
                     {t('ui.tempMode.commit')}
-                </button>
-                <button
-                    type="button"
-                    className={`${styles.btn} ${styles.discard}`}
+                </Button>
+                <Button
+                    size="small"
+                    variant="outlined"
                     onClick={onDiscard}
                     title={String(t('ui.tempMode.discardTip'))}
                 >
                     {t('ui.tempMode.discard')}
-                </button>
+                </Button>
             </div>
         </div>
     )

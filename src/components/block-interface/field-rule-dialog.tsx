@@ -78,14 +78,11 @@ export const FieldRuleDialog = ({
                 />
             </DialogContent>
             <DialogActions>
-                <Button onClick={onClose} sx={{textTransform: 'none'}}>
-                    {t('block.common.cancel')}
-                </Button>
+                <Button onClick={onClose}>{t('block.common.cancel')}</Button>
                 <Button
                     variant="contained"
                     disabled={!!error || unchanged}
                     onClick={() => onSave(value.trim())}
-                    sx={{textTransform: 'none'}}
                 >
                     Apply
                 </Button>

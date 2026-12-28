@@ -195,12 +195,12 @@
         overflow-y: auto;
         padding: 8px 10px 10px;
         box-sizing: border-box;
-        background: #fff;
-        border: 1px solid #d0d0d0;
+        background: var(--logisheets-surface, #fff);
+        border: 1px solid var(--logisheets-line, #d0d0d0);
         border-radius: 6px;
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
         font-size: 12px;
-        color: #202124;
+        color: var(--logisheets-text, #202124);
         pointer-events: auto;
         z-index: 3;
         cursor: default;
@@ -220,7 +220,7 @@
         font-size: 16px;
         line-height: 1;
         cursor: pointer;
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
         padding: 0 2px;
     }
 
@@ -233,7 +233,7 @@
 
     .field > span {
         flex: 0 0 62px;
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
     }
 
     .field input,
@@ -242,9 +242,9 @@
         min-width: 0;
         font-size: 12px;
         padding: 2px 4px;
-        border: 1px solid #dadce0;
+        border: 1px solid var(--logisheets-line, #dadce0);
         border-radius: 3px;
-        background: #fff;
+        background: var(--logisheets-surface, #fff);
     }
 
     .check {
@@ -255,7 +255,7 @@
     }
 
     .group {
-        border-top: 1px solid #eee;
+        border-top: 1px solid var(--logisheets-line, #eee);
         margin-top: 8px;
         padding-top: 6px;
     }
@@ -266,7 +266,7 @@
     }
 
     .hint {
-        color: #5f6368;
+        color: var(--logisheets-text-muted, #5f6368);
         font-size: 11px;
         margin-bottom: 4px;
     }

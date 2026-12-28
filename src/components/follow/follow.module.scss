@@ -1,47 +1,34 @@
-// The follow bar: a hairline pill in the toolbar's top row, in the app's
-// neutral chrome. Its dot carries the state; the blue accent means live.
-$c-ink: #1f2937;
-$c-ink-muted: #5b6472;
-$c-line: #e4e7ec;
-$c-surface: #ffffff;
-$c-accent: #1d4ed8;
-$c-amber: #d99a1e;
-$c-red: #c2410c;
-$c-faint: #98a2b3;
-
+// The follow bar: a pill on the navy top row. Its dot carries the state;
+// green means live.
 .bar {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
     margin: 0 8px;
-    padding: 0 4px 0 10px;
-    height: 28px;
-    border: 1px solid $c-line;
-    border-radius: 14px;
-    background: $c-surface;
-    color: $c-ink;
-    font-size: 12px;
+    padding: 0 2px 0 12px;
+    height: 30px;
+    border: 1px solid var(--ls-color-ink-line);
+    border-radius: 15px;
+    font-size: 13px;
 
     :global(.MuiButton-root) {
         flex: none;
-        white-space: nowrap;
-        text-transform: none;
+        height: 24px;
+        border-radius: 12px;
         font-size: 12px;
-        min-width: 0;
-        padding: 0 8px;
     }
 }
 
 .label {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: $c-ink-muted;
+    color: var(--ls-color-on-ink-muted);
 }
 
 .dot {
@@ -52,20 +39,20 @@ $c-faint: #98a2b3;
 }
 
 .live {
-    background: $c-accent;
+    background: var(--ls-color-green-sheet);
     animation: pulse 1.6s ease-in-out infinite;
 }
 
 .waiting {
-    background: $c-amber;
+    background: var(--ls-color-review-mark);
 }
 
 .ended {
-    background: $c-faint;
+    background: var(--ls-color-ink-faint);
 }
 
 .stopped {
-    background: $c-red;
+    background: var(--ls-color-warning-line);
 }
 
 @keyframes pulse {
@@ -76,8 +63,8 @@ $c-faint: #98a2b3;
 
 .sessions {
     margin: 12px 0 8px;
-    border: 1px solid $c-line;
-    border-radius: 8px;
+    border: 1px solid var(--ls-color-line);
+    border-radius: var(--ls-radius-control);
     max-height: 320px;
     overflow: auto;
 }
