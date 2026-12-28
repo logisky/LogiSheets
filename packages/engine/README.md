@@ -200,6 +200,7 @@ Engine (workbook-level) events: `ready`, `sheetChange`, `cellChange`, `error`.
 | `initOffscreen` | `(canvas: HTMLCanvasElement) => Promise<void>` | Headless rendering without a mounted UI |
 | `render` / `resize` | `(…) => Promise<Grid \| null>` | Manual render / canvas resize |
 | `getSelection` / `setSelection` | `(…)` | Read / set this view's selection |
+| `copy` / `cut` / `paste` | `() => void` / `() => void` / `(options?: {valuesOnly?: boolean}) => void` | The clipboard keys' work, for a menu; call them straight from the click |
 | `getCurrentSheetIndex` / `setCurrentSheetIndex` | `(…)` | Read / switch this view's active sheet |
 | `getGrid` | `() => Grid \| null` | This view's last rendered grid |
 | `getSheets` | `() => readonly SheetInfo[]` | Shared sheet list |
@@ -207,7 +208,11 @@ Engine (workbook-level) events: `ready`, `sheetChange`, `cellChange`, `error`.
 | `destroy` | `() => void` | Unmount and release this view from the Engine |
 
 Session (per-view) events: `selectionChange`, `gridChange`, `activeSheetChange`,
-`startEdit`, `invalidFormula`, `error`.
+`startEdit`, `invalidFormula`, `clipboard`, `error`.
+
+`clipboard` fires only when the user should hear something: a copy or paste that
+did not work (`problem`), or cells a paste left out. The engine shows no message
+of its own.
 
 `SessionMountOptions` accepts `showSheetTabs`, `showScrollbars`,
 `contextMenuItems`, `cellLayouts`, `getIsEditingFormula`, and `onInvalidFormula`.

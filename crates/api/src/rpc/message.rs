@@ -28,7 +28,7 @@ use crate::{
     CfRuleInfo, ChartInfo, ColId, Comment, DataValidationInfo, DataValidationVerdict,
     DefinedNameInfo, DependentCell, DisplayWindow, DisplayWindowWithStartPoint, DuplicateBlockKey,
     EditPayload, EnumSetInfo, ErrorMessage, FieldValidationVerdict, FormulaDisplayInfo,
-    HyperlinkInfo, LinkInfo, MergeCell, PivotExcelNote, PivotPlan, PivotSpecParts,
+    HyperlinkInfo, LinkInfo, MergeCell, MovePlan, PivotExcelNote, PivotPlan, PivotSpecParts,
     ReproducibleCell, RowId, RowInfo, SaveFileResult, ShadowCellInfo, SheetCellId, SheetCoordinate,
     SheetDimension, SheetId, SheetInfo, Style, TempStatusDiff, TempStepInfo, Value,
 };
@@ -62,6 +62,7 @@ pub enum Message {
     GetCells(GetCellsParams),
     GetCellsExceptWindow(GetCellsExceptWindowParams),
     PredictFill(PredictFillParams),
+    PlanMoveCells(PlanMoveCellsParams),
     GetReproducibleCells(GetReproducibleCellsParams),
     GetReproducibleCell(GetReproducibleCellParams),
     GetCellPosition(GetCellPositionParams),
@@ -337,6 +338,23 @@ pub struct PredictFillParams {
     pub dst_start_col: usize,
     pub dst_end_row: usize,
     pub dst_end_col: usize,
+}
+
+/// Ask which formulas cutting `src*` and pasting it at (`dst_row`, `dst_col`)
+/// rewrites. Writes nothing; send the inputs back in the transaction that moves
+/// the cells. `src_end_row` / `src_end_col` reach the last row / column of the
+/// sheet (1048575, 16383) when whole columns / rows are moved.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "rpc_plan_move_cells_params.ts", rename_all = "camelCase")]
+pub struct PlanMoveCellsParams {
+    pub src_sheet_idx: usize,
+    pub src_start_row: usize,
+    pub src_start_col: usize,
+    pub src_end_row: usize,
+    pub src_end_col: usize,
+    pub dst_sheet_idx: usize,
+    pub dst_row: usize,
+    pub dst_col: usize,
 }
 
 /// Cells in the outer rectangle minus those in the inner `window*`
@@ -1218,6 +1236,8 @@ pub struct WorkbookMethods {
         params: PredictFillParams,
         book_id: Option<usize>,
     ) -> Result<Vec<CellInput>, ErrorMessage>,
+    pub plan_move_cells:
+        fn(params: PlanMoveCellsParams, book_id: Option<usize>) -> Result<MovePlan, ErrorMessage>,
     pub get_cell_position: fn(
         params: GetCellPositionParams,
         book_id: Option<usize>,

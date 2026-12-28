@@ -52,17 +52,9 @@ impl CubeExecutor {
                 let sheet_id = ctx
                     .fetch_sheet_id_by_index(sheet_idx)
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
-                let anchor_x = p.cells[0].coordinate.row;
-                let anchor_y = p.cells[0].coordinate.col;
                 let mut res = self;
-                for cell in p.cells {
-                    res = input(
-                        res,
-                        sheet_id,
-                        cell.coordinate.row - anchor_x + p.start_row,
-                        cell.coordinate.col - anchor_y + p.start_col,
-                        ctx,
-                    )?;
+                for (row, col, _) in p.placed()? {
+                    res = input(res, sheet_id, row, col, ctx)?;
                 }
                 Ok(res)
             }

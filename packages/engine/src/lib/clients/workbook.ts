@@ -48,11 +48,14 @@ import type {
     ActionEffect,
     CellInput,
     PredictFillParams,
+    PlanMoveCellsParams,
+    MovePlan,
     BlockDataRow,
     LinkInfo,
 } from 'logisheets-web'
 import {isErrorMessage} from 'logisheets-web'
 import {WorkerUpdate, MethodName} from '../worker/types'
+import type {CellsForCopy} from '../worker/types'
 import type {Grid} from '$types/index'
 
 type Resp<T> = Promise<T | ErrorMessage>
@@ -265,6 +268,23 @@ export class WorkbookClient implements Client {
         return this._call(MethodName.PredictFill, params) as Resp<
             readonly CellInput[]
         >
+    }
+
+    readCellsForCopy(params: {
+        sheetIdx: number
+        startRow: number
+        startCol: number
+        endRow: number
+        endCol: number
+    }): Resp<CellsForCopy> {
+        return this._call(
+            MethodName.ReadCellsForCopy,
+            params
+        ) as Resp<CellsForCopy>
+    }
+
+    planMoveCells(params: PlanMoveCellsParams): Resp<MovePlan> {
+        return this._call(MethodName.PlanMoveCells, params) as Resp<MovePlan>
     }
 
     getCellId(params: {

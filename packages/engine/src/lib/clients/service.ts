@@ -28,6 +28,7 @@ import type {
 import {isErrorMessage, Cell} from 'logisheets-web'
 import {WorkbookClient} from './workbook'
 import {OffscreenClient} from './offscreen'
+import {GridClipboard} from '../clipboard'
 import type {Grid} from '$types/index'
 
 type Resp<T> = Promise<T | ErrorMessage>
@@ -91,6 +92,9 @@ export class DataService {
     private _sheetUpdateCallback: Callback[] = []
     private _beforeLoad?: BeforeLoadWorkbook
 
+    /** What was copied or cut, shared by every view of this workbook. */
+    readonly clipboard: GridClipboard
+
     // Legacy "active view" sheet pointer. Rendering is per-canvas (each view
     // passes its own sheetId), so this is NOT on the render path — it's a
     // convenience for app-level consumers (toolbar, edit bar, …) that act on
@@ -102,6 +106,7 @@ export class DataService {
     constructor(worker: Worker) {
         this._workbook = new WorkbookClient(worker)
         this._offscreen = new OffscreenClient(worker)
+        this.clipboard = new GridClipboard(this)
         this._init()
     }
 
@@ -229,6 +234,8 @@ export class DataService {
             if (!proceed) return {msg: WORKBOOK_LOAD_CANCELLED, ty: 0}
         }
         await this._workbook.loadWorkbook({content: buf, name})
+        // Its formulas and sheets are the closed workbook's.
+        this.clipboard.clear()
         // The previous workbook's _sheetInfos cache is now stale. The
         // worker-side sheetUpdated event isn't guaranteed to fire on load, so
         // re-pull the sheet list ourselves before anyone (the render call
@@ -417,8 +424,8 @@ export class DataService {
     // ========================================================================
 
     /**
-     * Apply a transaction. Resolves undefined on success or the ErrorMessage
-     * from the engine. Views
+     * Apply a transaction. Resolves undefined on success, or an ErrorMessage
+     * when it could not be sent or the engine rejected it. Views
      * re-render via the resulting cell/sheet events, not from this call.
      *
      * This is the path the grid's own edits take (typing, clearing, resizing,
@@ -437,6 +444,8 @@ export class DataService {
             temp: temp || transaction.temp,
         })
         if (isErrorMessage(r)) return r
+        if (r.status.type === 'err')
+            return {msg: r.errorMessage ?? 'rejected', ty: r.status.value}
         return
     }
 

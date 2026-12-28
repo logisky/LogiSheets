@@ -29,6 +29,7 @@ import {
     useFollowHyperlinkEvent,
     useInsertHyperlinkShortcut,
 } from '@/components/hyperlink'
+import {useClipboardNotices} from '@/components/clipboard'
 
 // The grid's own canvas, not an overlay drawn over it (see DiffLayer).
 const GRID_CANVAS = 'canvas:not([data-overlay])'
@@ -121,6 +122,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
     })
     useFollowHyperlinkEvent(session, followLink)
     const [linkTarget, setLinkTarget] = useInsertHyperlinkShortcut(session)
+    useClipboardNotices(session)
     // Subscribe to THIS session's contextMenu event (re-binds once the session
     // is created). The engine renders no menu; the host menu below does.
     const subscribeContextMenu = useCallback(
@@ -271,6 +273,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
                 setSelection={setSelection}
                 setActiveSheet={setViewSheet}
                 subscribeShortcut={subscribeShortcut}
+                clipboard={session}
             />
             <HyperlinkDialog
                 dataSvc={dataSvc}

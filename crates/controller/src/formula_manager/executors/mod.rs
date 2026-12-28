@@ -14,6 +14,7 @@ use logisheets_base::{
     BlockId, BlockRange, CellId, CubeId, Range, RangeId, SheetId, errors::BasicError,
 };
 
+use crate::a1_refs::shift_formula;
 use crate::block_manager::schema_manager::schema::BlockCellRole;
 use crate::{Error, edit_action::EditPayload};
 
@@ -318,6 +319,41 @@ impl FormulaExecutor {
                 p.col_cnt,
                 ctx,
             ),
+            EditPayload::ReproduceCells(p) => {
+                let sheet_idx = p.sheet_idx;
+                let sheet = ctx
+                    .fetch_sheet_id_by_index(sheet_idx)
+                    .map_err(|l| BasicError::SheetIdxExceed(l))?;
+                let mut exec = self;
+                for (row, col, cell) in p.placed()? {
+                    // As for `CellInput`: the container skipped it too.
+                    if is_templated_at(ctx, sheet_idx, row, col)? {
+                        continue;
+                    }
+                    // `trigger` names one cell only, and here every written
+                    // cell has readers to recalculate.
+                    let cell_id = ctx.fetch_cell_id(&sheet, row, col)?;
+                    let range = Range::from(cell_id);
+                    if let Some(id) = ctx.lookup_range_id(sheet, &range) {
+                        exec.dirty_vertices.insert(Vertex::Range(sheet, id));
+                    }
+                    dirty_block_nodes(&mut exec.dirty_vertices, sheet, &range, ctx);
+                    if let Some(formula) = cell.formula {
+                        let from = cell.coordinate;
+                        let formula = shift_formula(
+                            &formula,
+                            row as i32 - from.row as i32,
+                            col as i32 - from.col as i32,
+                        );
+                        exec = input_formula(exec, sheet_idx, row, col, formula, ctx)?;
+                        continue;
+                    }
+                    if exec.manager.formulas.contains_key(&(sheet, cell_id)) {
+                        exec = remove_formula(exec, sheet_idx, row, col, ctx)?;
+                    }
+                }
+                Ok(exec)
+            }
             EditPayload::CellClear(p) => {
                 // Clearing a templated cell must not strip the field's
                 // formula off that row — the container drops the clear too.
@@ -382,35 +418,7 @@ impl FormulaExecutor {
             dirty_vertices.insert(v.clone());
         }
         if let Some((sheet, range)) = trigger {
-            // A block-cell write must also dirty the virtual node(s) for
-            // that block — BlockRef formulas don't have edges into the
-            // underlying single-cell range. We always dirty `BlockAll` on
-            // top of the more specific node because:
-            //   * `BLOCKREFS` (Multi) depends only on BlockAll/BlockKey
-            //     (the parser can't know which fields the runtime
-            //     `field_condition` will pick), so a field-cell change must
-            //     reach it via BlockAll.
-            //   * Over-invalidation is fine; the topo sort still only
-            //     re-runs formulas that subscribed.
-            if let Range::Block(BlockRange::Single(bcid)) = range {
-                match ctx.block_cell_role(sheet, &bcid) {
-                    BlockCellRole::Field(field_id) => {
-                        dirty_vertices.insert(Vertex::Block(sheet, bcid.block_id, field_id));
-                        dirty_vertices.insert(Vertex::BlockAll(sheet, bcid.block_id));
-                    }
-                    BlockCellRole::Key => {
-                        dirty_vertices.insert(Vertex::BlockKey(sheet, bcid.block_id));
-                        dirty_vertices.insert(Vertex::BlockAll(sheet, bcid.block_id));
-                    }
-                    // A header cell holds a field NAME. Nothing subscribes
-                    // to it: `BLOCKREFS` filters on names as they are
-                    // declared on the schema, never on what a cell of the
-                    // block happens to say, so changing this cell changes no
-                    // formula's answer.
-                    BlockCellRole::Header => {}
-                    BlockCellRole::None => {}
-                }
-            }
+            dirty_block_nodes(&mut dirty_vertices, sheet, &range, ctx);
         }
 
         dirty_ranges
@@ -450,5 +458,40 @@ impl FormulaExecutor {
             dirty_blocks: Default::default(),
             ephemeral_shadows_cleared,
         })
+    }
+}
+
+/// A block-cell write must also dirty the virtual node(s) for that block:
+/// BlockRef formulas don't have edges into the underlying single-cell range.
+/// We always dirty `BlockAll` on top of the more specific node because:
+///   * `BLOCKREFS` (Multi) depends only on BlockAll/BlockKey (the parser can't
+///     know which fields the runtime `field_condition` will pick), so a
+///     field-cell change must reach it via BlockAll.
+///   * Over-invalidation is fine; the topo sort still only re-runs formulas
+///     that subscribed.
+fn dirty_block_nodes<C: FormulaExecCtx>(
+    dirty_vertices: &mut HashSet<Vertex>,
+    sheet: SheetId,
+    range: &Range,
+    ctx: &C,
+) {
+    let Range::Block(BlockRange::Single(bcid)) = range else {
+        return;
+    };
+    match ctx.block_cell_role(sheet, bcid) {
+        BlockCellRole::Field(field_id) => {
+            dirty_vertices.insert(Vertex::Block(sheet, bcid.block_id, field_id));
+            dirty_vertices.insert(Vertex::BlockAll(sheet, bcid.block_id));
+        }
+        BlockCellRole::Key => {
+            dirty_vertices.insert(Vertex::BlockKey(sheet, bcid.block_id));
+            dirty_vertices.insert(Vertex::BlockAll(sheet, bcid.block_id));
+        }
+        // A header cell holds a field NAME. Nothing subscribes to it:
+        // `BLOCKREFS` filters on names as they are declared on the schema,
+        // never on what a cell of the block happens to say, so changing this
+        // cell changes no formula's answer.
+        BlockCellRole::Header => {}
+        BlockCellRole::None => {}
     }
 }

@@ -26,6 +26,8 @@ import type {
     Transaction,
     Payload,
     DataService,
+    Session,
+    ShortcutId,
     SessionEventMap,
 } from 'logisheets-engine'
 import {autoSumPayload} from '@/core/auto-sum'
@@ -33,6 +35,7 @@ import {
     isErrorMessage,
     getSelectedCellRange,
     getSelectedLines,
+    shortcutLabel,
 } from 'logisheets-engine'
 import FormatDialogContent, {
     type FormatDialogValue,
@@ -57,6 +60,10 @@ import {
     AddCommentIcon,
     AddIcon,
     ClearLayersIcon,
+    CopyIcon,
+    CutIcon,
+    PasteIcon,
+    PasteValuesIcon,
     DeleteIcon,
     EditIcon,
     EraserIcon,
@@ -159,6 +166,8 @@ export interface CanvasContextMenuProps {
     subscribeShortcut?: (
         cb: (e: SessionEventMap['shortcutIntent']) => void
     ) => () => void
+    /** The view whose selection the clipboard items act on. */
+    clipboard: Pick<Session, 'copy' | 'cut' | 'paste'> | null
 }
 
 export function CanvasContextMenu({
@@ -168,6 +177,7 @@ export function CanvasContextMenu({
     setSelection,
     setActiveSheet,
     subscribeShortcut,
+    clipboard,
 }: CanvasContextMenuProps): ReactNode {
     const {t, i18n} = useTranslation()
     const {toast} = useToast()
@@ -751,10 +761,52 @@ export function CanvasContextMenu({
     )
 
     const ctx = menu?.context
+    // Run inside the click, which is what opens the system clipboard.
+    const clip = (
+        key: string,
+        label: string,
+        icon: ReactNode,
+        shortcut: ShortcutId,
+        run: () => void
+    ) => (
+        <ContextMenuItem
+            key={key}
+            icon={icon}
+            shortcut={shortcutLabel(shortcut)}
+            onClick={() => {
+                close()
+                run()
+            }}
+        >
+            {t(label)}
+        </ContextMenuItem>
+    )
+    const clipboardItems: ReactNode[] = clipboard
+        ? [
+              clip('cut', 'ui.menu.cut', <CutIcon />, 'cut', () =>
+                  clipboard.cut()
+              ),
+              clip('copy', 'ui.menu.copy', <CopyIcon />, 'copy', () =>
+                  clipboard.copy()
+              ),
+              clip('paste', 'ui.menu.paste', <PasteIcon />, 'paste', () =>
+                  clipboard.paste()
+              ),
+              clip(
+                  'paste-values',
+                  'ui.menu.pasteValues',
+                  <PasteValuesIcon />,
+                  'pasteSpecial',
+                  () => clipboard.paste({valuesOnly: true})
+              ),
+              <Divider key="clipd" />,
+          ]
+        : []
     const items: ReactNode = !ctx
         ? null
         : ctx.target === 'cell'
           ? [
+                ...clipboardItems,
                 <ContextMenuItem
                     key="format"
                     icon={<TuneIcon />}
@@ -924,6 +976,7 @@ export function CanvasContextMenu({
             ]
           : ctx.target === 'row'
             ? [
+                  ...clipboardItems,
                   <ContextMenuItem
                       key="ia"
                       icon={<AddIcon />}
@@ -972,6 +1025,7 @@ export function CanvasContextMenu({
                   </ContextMenuItem>,
               ]
             : [
+                  ...clipboardItems,
                   <ContextMenuItem
                       key="il"
                       icon={<AddIcon />}

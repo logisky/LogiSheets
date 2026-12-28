@@ -26,6 +26,7 @@ import type {HostShortcutId} from './components/shortcuts'
 import {mount, unmount} from 'svelte'
 import Spreadsheet from './components/Spreadsheet.svelte'
 import type {ContextMenuContext} from './components/contextMenuTypes'
+import type {ClipboardEventInfo} from './clipboard/events'
 import {hostWindow} from './components/utils'
 
 /** Events scoped to a single view. */
@@ -40,6 +41,7 @@ export type SessionEventType =
     | 'followHyperlink'
     | 'insertHyperlink'
     | 'shortcutIntent'
+    | 'clipboard'
     | 'error'
 
 export interface SessionEventMap {
@@ -92,6 +94,12 @@ export interface SessionEventMap {
         sheetIdx: number
         selectedData: SelectedData
     }
+    /**
+     * A copy, cut or paste that did not work, or worked with something the
+     * user should know: cells left out, formulas that could not follow a cut,
+     * numbers that may have been rounded. One that simply worked is silent.
+     */
+    clipboard: ClipboardEventInfo
     error: Error
 }
 
@@ -183,6 +191,7 @@ export class Session {
                 'followHyperlink',
                 'insertHyperlink',
                 'shortcutIntent',
+                'clipboard',
                 'error',
             ] as SessionEventType[]
         ).forEach((type) => {
@@ -286,6 +295,9 @@ export class Session {
                         sheetIdx: this._currentSheetIdx,
                         selectedData,
                     })
+                },
+                onClipboard: (info: ClipboardEventInfo) => {
+                    this._emit('clipboard', info)
                 },
                 // Zoom is engine-global; hand the gesture up rather than applying it
                 // to this view alone.
@@ -530,6 +542,31 @@ export class Session {
         if (mounted && typeof mounted.focusGrid === 'function') {
             mounted.focusGrid(true)
         }
+    }
+
+    /**
+     * Copy the selection, as Ctrl/⌘+C does. Call it synchronously from a click
+     * handler: the browser only opens the clipboard to a user's own action.
+     * Problems arrive as a `clipboard` event.
+     */
+    copy(): void {
+        void (this._mountedComponent as any)?.copySelection?.(false)
+    }
+
+    /** Cut the selection; its cells move when they are pasted. See {@link copy}. */
+    cut(): void {
+        void (this._mountedComponent as any)?.copySelection?.(true)
+    }
+
+    /**
+     * Paste onto the selection. Unlike Ctrl/⌘+V this reads the clipboard
+     * without a paste event, so the browser may ask the user for permission.
+     * `valuesOnly` leaves formulas and formatting behind.
+     */
+    paste(options: {valuesOnly?: boolean} = {}): void {
+        void (this._mountedComponent as any)?.pasteSelection?.(
+            options.valuesOnly ?? false
+        )
     }
 
     /**

@@ -13,6 +13,7 @@ import type {BlockDisplayInfo, EarlierCellWrite} from 'logisheets-engine'
 import {toast} from 'react-toastify'
 import {getEngine} from '@/core/engine'
 import {fieldAt} from './field-editable'
+import type {BlockInfo} from 'logisheets-web'
 import {callerRegistry} from 'logisheets-core'
 import i18n from '@/core/i18n/i18n'
 import {globalStore} from '@/store'
@@ -33,6 +34,12 @@ interface ParamsWithCaller {
     temp?: boolean
     [CALLER_UUID_KEY]?: string
 }
+
+/**
+ * One id for every "that cell is not yours to write" toast of one attempt, so
+ * the first and most specific is the one shown.
+ */
+export const WRITE_REFUSED_TOAST = 'write-refused'
 
 function permissionDeniedError() {
     return {msg: 'permission denied by modify policy', ty: 403}
@@ -393,7 +400,8 @@ async function mayWriteAViolatingValue(
         // rejected it lives in the block's schema where they will not think to
         // look. Quote it.
         toast.error(
-            `“${v.content}” doesn’t satisfy this field’s validation rule (${verdict.rule}), and this block doesn’t allow overriding it.`
+            `“${v.content}” doesn’t satisfy this field’s validation rule (${verdict.rule}), and this block doesn’t allow overriding it.`,
+            {toastId: WRITE_REFUSED_TOAST}
         )
         return false
     }
@@ -455,7 +463,9 @@ async function mayWriteHere(
     payload: Payload,
     callerUuid: string,
     modifyInfoCache: Map<string, BlockModifyInfo | undefined>,
-    policyCache: Map<string, readonly BlockOpPolicy[] | undefined>
+    policyCache: Map<string, readonly BlockOpPolicy[] | undefined>,
+    /** The block written to, when known: it may be scrolled out of the grid. */
+    block?: BlockInfo
 ): Promise<boolean> {
     const v = payload.value as {
         sheetIdx: number
@@ -515,7 +525,8 @@ async function mayWriteHere(
         v.sheetIdx,
         blockId,
         blockCellId.row,
-        blockCellId.col
+        blockCellId.col,
+        block
     )
     if (fieldEditable === true) {
         return true
@@ -585,19 +596,24 @@ function lookupFieldUserEditable(
     sheetIdx: number,
     blockId: number,
     blockRow: number,
-    blockCol: number
+    blockCol: number,
+    known?: BlockInfo
 ): boolean | string | undefined {
     try {
-        const grid = getEngine().getGrid()
-        const block = grid?.blockInfos?.find(
-            (b: BlockDisplayInfo) =>
-                b.info.sheetIdx === sheetIdx && b.info.blockId === blockId
-        )
-        if (!block) return undefined
+        const info =
+            known ??
+            getEngine()
+                .getGrid()
+                ?.blockInfos?.find(
+                    (b: BlockDisplayInfo) =>
+                        b.info.sheetIdx === sheetIdx &&
+                        b.info.blockId === blockId
+                )?.info
+        if (!info) return undefined
         const field = fieldAt(
-            block.info,
-            block.info.rowStart + blockRow,
-            block.info.colStart + blockCol
+            info,
+            info.rowStart + blockRow,
+            info.colStart + blockCol
         )
         switch (field?.writePolicy) {
             case 'ownerOnly':
@@ -647,6 +663,123 @@ async function lookupFieldEditabilityFormula(
     }
 }
 
+/** A cell some payload writes, as the text it would be typed as. */
+interface CellWrite {
+    sheetIdx: number
+    row: number
+    col: number
+    content: string
+}
+
+/** The cells a `reproduceCells` or `cellClear` writes; none for the others. */
+function writesOf(payload: Payload): CellWrite[] {
+    if (payload.type === 'cellClear') {
+        const {sheetIdx, row, col} = payload.value
+        return [{sheetIdx, row, col, content: ''}]
+    }
+    if (payload.type !== 'reproduceCells') return []
+    const {sheetIdx, startRow, startCol, cells} = payload.value
+    const first = cells[0]?.coordinate
+    return cells.map(({coordinate, value}) => ({
+        sheetIdx,
+        row: startRow + coordinate.row - first.row,
+        col: startCol + coordinate.col - first.col,
+        content:
+            value === 'empty'
+                ? ''
+                : value.type === 'bool'
+                  ? String(value.value).toUpperCase()
+                  : String(value.value),
+    }))
+}
+
+/**
+ * Judge pasted and cleared cells as if each had been typed, but affordably: a
+ * paste is thousands of cells, so only those inside a block are looked at, and
+ * a field is asked about once unless its answer differs by record.
+ *
+ * Cells of a computed field are passed over: the engine leaves them alone, so
+ * a paste across one is not an attempt to write it.
+ */
+class BulkWriteCheck {
+    private _blocks = new Map<number, readonly BlockInfo[]>()
+    private _verdicts = new Map<string, boolean>()
+
+    constructor(
+        private readonly _client: WorkbookClient,
+        private readonly _callerUuid: string,
+        private readonly _modifyInfo: Map<string, BlockModifyInfo | undefined>,
+        private readonly _policies: Map<
+            string,
+            readonly BlockOpPolicy[] | undefined
+        >
+    ) {}
+
+    private async _blocksOf(sheetIdx: number): Promise<readonly BlockInfo[]> {
+        const known = this._blocks.get(sheetIdx)
+        if (known) return known
+        const got = await this._client.getAllBlocks({sheetIdx})
+        const blocks = isErrorMessage(got) ? [] : got
+        this._blocks.set(sheetIdx, blocks)
+        return blocks
+    }
+
+    async allows(payload: Payload, earlier: EarlierCellWrite[]) {
+        for (const w of writesOf(payload)) {
+            const block = (await this._blocksOf(w.sheetIdx)).find(
+                (b) =>
+                    w.row >= b.rowStart &&
+                    w.row < b.rowStart + b.rowCnt &&
+                    w.col >= b.colStart &&
+                    w.col < b.colStart + b.colCnt
+            )
+            if (!block) {
+                if (payload.type === 'cellClear') earlier.push(w)
+                continue
+            }
+            const field = fieldAt(block, w.row, w.col)
+            if (field?.valueFormula) continue
+            const typed = {type: 'cellInput', value: w} as Payload
+            const key = `${w.sheetIdx}-${block.blockId}-${field?.idx}`
+            let ok = field?.editabilityFormula
+                ? undefined
+                : this._verdicts.get(key)
+            if (ok === undefined) {
+                ok = await mayWriteHere(
+                    this._client,
+                    typed,
+                    this._callerUuid,
+                    this._modifyInfo,
+                    this._policies,
+                    block
+                )
+                this._verdicts.set(key, ok)
+            }
+            if (!ok) {
+                // A paste says so itself, in the plural.
+                if (payload.type === 'cellClear')
+                    toast.error(i18n.t('ui.cell.readOnly'), {
+                        toastId: WRITE_REFUSED_TOAST,
+                    })
+                return false
+            }
+            if (
+                payload.type === 'reproduceCells' &&
+                field?.validationFormula &&
+                !(await mayWriteAViolatingValue(
+                    this._client,
+                    typed,
+                    this._callerUuid,
+                    earlier
+                ))
+            )
+                return false
+            earlier.push(w)
+        }
+        return true
+    }
+}
+
 function applyPatch() {
     const proto = WorkbookClient.prototype as unknown as Record<string, unknown>
     if (proto[PATCHED_FLAG]) return
@@ -674,6 +807,12 @@ function applyPatch() {
                 string,
                 BlockModifyInfo | undefined
             >()
+            const bulk = new BulkWriteCheck(
+                this,
+                callerUuid,
+                modifyInfoCache,
+                policyCache
+            )
             const typed = tx.payloads.length === 1 ? tx.payloads[0] : null
             if (
                 typed?.type === 'cellInput' &&
@@ -707,14 +846,11 @@ function applyPatch() {
                     })
                     continue
                 }
-                if (payload.type === 'cellClear') {
-                    const v = payload.value
-                    earlier.push({
-                        sheetIdx: v.sheetIdx,
-                        row: v.row,
-                        col: v.col,
-                        content: '',
-                    })
+                if (
+                    payload.type === 'cellClear' ||
+                    payload.type === 'reproduceCells'
+                ) {
+                    if (!(await bulk.allows(payload, earlier))) return false
                     continue
                 }
                 if (

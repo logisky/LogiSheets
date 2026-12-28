@@ -54,7 +54,16 @@
     import Scrollbar from './Scrollbar.svelte'
     import type { ContextMenuContext } from './contextMenuTypes'
     import {
+        readClipboard,
+        writeClipboard,
+        type ClipboardContent,
+        type ClipboardProblem,
+        type MarkedRange,
+    } from '$lib/clipboard'
+    import type { ClipboardEventInfo } from '$lib/clipboard/events'
+    import {
         dispatchShortcut,
+        matchShortcut,
         HOST_SHORTCUTS,
         type HostShortcutId,
         type ShortcutHandlers,
@@ -153,6 +162,8 @@ let isDragging = false; // True while user is drag-selecting
          * Without this callback those keys fall through to the browser.
          */
         onShortcutIntent?: (id: HostShortcutId, selectedData: SelectedData) => void
+        /** A copy, cut or paste the user should hear about; see the type. */
+        onClipboard?: (info: ClipboardEventInfo) => void
         /**
          * The user asked to zoom (Ctrl/⌘ + wheel, trackpad pinch, or a zoom
          * shortcut). Zoom is engine-global, so the view only reports the
@@ -188,6 +199,7 @@ let isDragging = false; // True while user is drag-selecting
         onFollowHyperlink,
         onInsertHyperlink,
         onShortcutIntent,
+        onClipboard,
         onZoomRequest,
         onNoDataBoundary,
         dataService: externalDataService = null,
@@ -2020,8 +2032,9 @@ let isDragging = false; // True while user is drag-selecting
     // be a fixed key — "type any printable char to start editing" — stays as a
     // fallback at the bottom of onKeyDown.
     //
-    // Copy/cut/paste are intentionally omitted: the host handles the native
-    // clipboard events, which an absent entry leaves alone. The host-owned
+    // Paste is intentionally omitted: an absent entry leaves the key to the
+    // browser, whose native paste event is the only way to read the clipboard
+    // without asking the user (see onKeySinkPaste). The host-owned
     // shortcuts (HOST_SHORTCUTS, toggleFormulas among them: the host keeps
     // the View toggle in step) are added in `shortcutHandlers` below.
     const baseShortcutHandlers: ShortcutHandlers = {
@@ -2037,6 +2050,8 @@ let isDragging = false; // True while user is drag-selecting
         tab: (e) => moveSelection(e.shiftKey ? 'left' : 'right'),
         editCell: () => editCurrentCell(),
         clearCell: () => clearSelection(),
+        copy: () => void copySelection(),
+        cut: () => void copySelection(true),
         // Ctrl/⌘+Shift+Arrow extends to the boundary rather than jumping to it.
         jumpUp: (e) => jumpToBoundary('up', e.shiftKey),
         jumpDown: (e) => jumpToBoundary('down', e.shiftKey),
@@ -2434,7 +2449,135 @@ let isDragging = false; // True while user is drag-selecting
         if (!composing && keySinkEl) keySinkEl.value = ''
     }
 
+    // ========================================================================
+    // Clipboard
+    // ========================================================================
+
+    let marked: MarkedRange | null = $state(null)
+    $effect(() => {
+        const clipboard = dataService?.clipboard
+        if (!clipboard) return
+        marked = clipboard.marked
+        return clipboard.onMarkedChange(() => (marked = clipboard.marked))
+    })
+    const markedRect = $derived.by(() => {
+        if (!marked || !grid || !dataService) return null
+        if (dataService.getSheetIdByIdx(activeSheet) !== marked.sheetId)
+            return null
+        const { startRow, startCol, endRow, endCol } = marked.rect
+        return pixelRectForRange(startRow, startCol, endRow, endCol, grid)
+    })
+
+    /** A copy still being read, which a quick paste has to wait for. */
+    let copying: Promise<unknown> | null = null
+    /** The paste event about to arrive is Ctrl/⌘+Shift+V's. */
+    let pasteAsValues = false
+
+    /**
+     * Copy (or cut) the selection. Must be called straight from a key press or
+     * a click: that is what lets it at the system clipboard.
+     */
+    export async function copySelection(cut = false) {
+        if (!dataService || !canvasEl) return
+        let problem: ClipboardProblem | undefined
+        const content = dataService.clipboard
+            .copy(activeSheet, $state.snapshot(selectedData) as SelectedData, cut)
+            .then((r) => {
+                if (typeof r !== 'string') return r
+                problem = r
+                return null
+            })
+        copying = content
+        const written = await writeClipboard(
+            hostWindow(canvasEl) as Window & typeof globalThis,
+            content
+        )
+        if (copying === content) copying = null
+        if (!written) problem = 'denied'
+        if (problem) onClipboard?.({ action: cut ? 'cut' : 'copy', problem })
+    }
+
+    /**
+     * Paste onto the selection outside a paste event, so the browser may ask
+     * the user first. `valuesOnly` leaves formulas and formatting behind.
+     */
+    export async function pasteSelection(valuesOnly = false) {
+        if (!canvasEl) return
+        const held = await readClipboard(
+            hostWindow(canvasEl) as Window & typeof globalThis
+        )
+        await paste(held, valuesOnly)
+    }
+
+    async function paste(held: ClipboardContent | null, valuesOnly: boolean) {
+        if (!dataService) return
+        if (copying) {
+            // The clipboard was read before the copy reached it.
+            await copying
+            held = null
+        }
+        const outcome = await dataService.clipboard.paste(
+            activeSheet,
+            $state.snapshot(selectedData) as SelectedData,
+            held,
+            valuesOnly
+        )
+        const { rect } = outcome
+        if (rect) {
+            const { startRow, startCol, endRow, endCol } = rect
+            if (startRow === endRow && startCol === endCol)
+                selectSingleCell(startRow, startCol)
+            else
+                applyExtendedSelection(
+                    { row: startRow, col: startCol },
+                    { row: endRow, col: endCol }
+                )
+        }
+        if (
+            outcome.problem ||
+            outcome.skippedComputed > 0 ||
+            outcome.leftBehind > 0 ||
+            outcome.rounded
+        )
+            onClipboard?.({ action: 'paste', ...outcome })
+    }
+
+    function onKeySinkPaste(e: ClipboardEvent) {
+        e.preventDefault()
+        e.stopPropagation()
+        const valuesOnly = pasteAsValues
+        pasteAsValues = false
+        void paste(
+            {
+                html: e.clipboardData?.getData('text/html') ?? '',
+                text: e.clipboardData?.getData('text/plain') ?? '',
+            },
+            valuesOnly
+        )
+    }
+
+    /** Copy or Cut chosen from the browser's or the system's own menu. */
+    function onKeySinkCopy(e: ClipboardEvent) {
+        e.preventDefault()
+        void copySelection(e.type === 'cut')
+    }
+
     async function onKeyDown(e: KeyboardEvent) {
+        if (e.key === 'Escape' && dataService?.clipboard.cancel()) {
+            e.preventDefault()
+            return
+        }
+        // Ctrl/⌘+Shift+V stays the browser's, for its paste event; where that
+        // chord pastes nothing (Safari), read the clipboard ourselves.
+        if (matchShortcut(e, cfg.keymap) === 'pasteSpecial') {
+            pasteAsValues = true
+            setTimeout(() => {
+                if (!pasteAsValues) return
+                pasteAsValues = false
+                void pasteSelection(true)
+            }, 150)
+            return
+        }
         // 1) Registered key bindings (navigation, edit, Ctrl/⌘ chords).
         if (dispatchShortcut(e, shortcutHandlers, cfg.keymap)) {
             e.preventDefault()
@@ -3038,7 +3181,18 @@ let isDragging = false; // True while user is drag-selecting
                 oncompositionstart={() => (composing = true)}
                 oncompositionend={onKeySinkCompositionEnd}
                 oninput={onKeySinkInput}
+                onpaste={onKeySinkPaste}
+                oncopy={onKeySinkCopy}
+                oncut={onKeySinkCopy}
             ></textarea>
+
+            <!-- What was copied or cut, until it is pasted or edited -->
+            {#if markedRect}
+                <div
+                    class="marked-range"
+                    style="left: {markedRect.x}px; top: {markedRect.y}px; width: {markedRect.width}px; height: {markedRect.height}px;"
+                ></div>
+            {/if}
 
             <!-- Selection indicator -->
             {#if selector}
@@ -3466,6 +3620,36 @@ let isDragging = false; // True while user is drag-selecting
 
     .fill-handle.inactive {
         background: #9aa0a6;
+    }
+
+    /* Excel's marching ants: four dashed edges, each sliding along itself. */
+    .marked-range {
+        --ants: var(--logisheets-accent, #1a73e8);
+        --dash: #fff 0 4px, var(--ants) 4px 8px;
+        position: absolute;
+        pointer-events: none;
+        box-sizing: border-box;
+        z-index: 11;
+        background:
+            repeating-linear-gradient(90deg, var(--dash)) 0 0 / calc(100% + 8px) 2px no-repeat,
+            repeating-linear-gradient(90deg, var(--dash)) 0 100% / calc(100% + 8px) 2px no-repeat,
+            repeating-linear-gradient(0deg, var(--dash)) 0 0 / 2px calc(100% + 8px) no-repeat,
+            repeating-linear-gradient(0deg, var(--dash)) 100% 0 / 2px calc(100% + 8px) no-repeat;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .marked-range {
+            animation: marching-ants 0.5s linear infinite;
+        }
+    }
+
+    @keyframes marching-ants {
+        from {
+            background-position: -8px 0, 0 100%, 0 0, 100% -8px;
+        }
+        to {
+            background-position: 0 0, -8px 100%, 0 -8px, 100% 0;
+        }
     }
 
     .fill-preview {

@@ -1,7 +1,9 @@
 use crate::conditional_formatting_manager::spec::CfRuleSpec;
 use crate::data_validation_manager::spec::DataValidationSpec;
 use gents_derives::TS;
-use logisheets_base::{BlockId, CellId, ColId, EphemeralId, RowId, SheetId, async_func::Task};
+use logisheets_base::{
+    BlockId, CellId, ColId, EphemeralId, RowId, SheetId, async_func::Task, errors::BasicError,
+};
 
 /// Marker for payload structs, so [`PayloadsAction::add_payload`] can take
 /// them directly.
@@ -1846,16 +1848,37 @@ pub struct DeleteRowsInBlock {
     pub cnt: usize,
 }
 
+/// Write copied cells (`getReproducibleCells`) somewhere: values, formulas
+/// and styles, replacing what was there. The first cell lands on
+/// (`start_row`, `start_col`) and the others keep their distance from it, so
+/// none may lie above or to the left of the first. Formulas take their relative
+/// references along. Cells of a block's computed column are skipped.
 #[derive(Debug, Clone, TS)]
 #[ts(file_name = "reproduce_cells.ts", builder, rename_all = "camelCase")]
 pub struct ReproduceCells {
     pub sheet_idx: usize,
     pub start_row: usize,
     pub start_col: usize,
-    // We assume that these cells are extracted sequentially,
-    // and we take the first one as the anchor and it will be
-    // placed to the (start_row, start_col).
     pub cells: Vec<ReproducibleCell>,
+}
+
+impl ReproduceCells {
+    /// Each cell with the row and column it lands on.
+    pub(crate) fn placed(self) -> Result<Vec<(usize, usize, ReproducibleCell)>, BasicError> {
+        let Some(anchor) = self.cells.first().map(|c| c.coordinate.clone()) else {
+            return Ok(vec![]);
+        };
+        self.cells
+            .into_iter()
+            .map(|cell| {
+                let SheetCoordinate { row, col } = cell.coordinate;
+                match (row.checked_sub(anchor.row), col.checked_sub(anchor.col)) {
+                    (Some(r), Some(c)) => Ok((self.start_row + r, self.start_col + c, cell)),
+                    _ => Err(BasicError::CellIdNotFound(row, col)),
+                }
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, TS)]
@@ -2062,7 +2085,7 @@ impl Default for StatusCode {
     }
 }
 
-use crate::{ReproducibleCell, controller::style::PatternFill};
+use crate::{ReproducibleCell, SheetCoordinate, controller::style::PatternFill};
 use logisheets_workbook::prelude::*;
 
 #[derive(Debug, Clone, TS)]

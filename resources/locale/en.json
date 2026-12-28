@@ -1641,6 +1641,10 @@
             "ok": "OK"
         },
         "menu": {
+            "cut": "Cut",
+            "copy": "Copy",
+            "paste": "Paste",
+            "pasteValues": "Paste values only",
             "formatCells": "Format Cells",
             "formatCellsShort": "Format cells",
             "clearCells": "Clear Cells",
@@ -2359,6 +2363,20 @@
                 "stoppedForOpen": "Stopped following: you opened another workbook.",
                 "readOnly": "This workbook is read-only while you follow the agent's session. Stop following to edit it."
             }
+        },
+        "clipboard": {
+            "tooLarge": "That is too many cells to copy or paste at once (the limit is 100,000).",
+            "empty": "There is nothing on the clipboard to paste.",
+            "copyDenied": "The browser did not allow access to the clipboard. Other programs will not see this copy.",
+            "pasteDenied": "The browser did not allow reading the clipboard. Press {{key}} to paste instead.",
+            "offSheet": "The copied cells would run past the edge of the sheet.",
+            "blocked": "Nothing was pasted: some of these cells are protected.",
+            "failed": "Nothing was pasted. {{message}}",
+            "skippedComputed_one": "{{count}} cell was not pasted: its column is computed by a formula.",
+            "skippedComputed_other": "{{count}} cells were not pasted: their columns are computed by formulas.",
+            "leftBehind_one": "{{count}} formula still points at where the cut cells were. Check it.",
+            "leftBehind_other": "{{count}} formulas still point at where the cut cells were. Check them.",
+            "rounded": "Some numbers were pasted as they were displayed, so digits beyond that may be missing."
         }
     }
 }

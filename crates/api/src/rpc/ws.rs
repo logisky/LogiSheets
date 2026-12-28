@@ -2,12 +2,13 @@ use crate::{
     AppendixWithCell, BasicError, BlockId, BlockInfo, CellCoordinate, CellImageInfo, CellInfo,
     CellInput, CellPosition, CellRefRange, CfRuleInfo, ChartInfo, ColInfo, Comment, Context,
     DependentCell, DisplayWindow, DisplayWindowWithStartPoint, DiyCellId, Error, ErrorMessage,
-    FillRange, LinkInfo, MergeCell, ReproducibleCell, SheetCoordinate, SheetId, Style, Value,
+    FillRange, LinkInfo, MergeCell, MoveCellsRange, MovePlan, ReproducibleCell, SheetCoordinate,
+    SheetId, Style, Value,
 };
 
 use logisheets_base::a1_notation;
 
-use super::{Direction, Manager};
+use super::{Direction, Manager, PlanMoveCellsParams};
 
 // ============================================================================
 // Transport-agnostic worksheet logic. See the note in `controller.rs`: these
@@ -468,6 +469,22 @@ pub fn predict_fill(
         end_col: dst_end_col,
     };
     wb.predict_fill(sheet_idx, src, dst)
+        .map_err(ErrorMessage::from)
+}
+
+pub fn plan_move_cells(
+    mgr: &Manager,
+    id: usize,
+    p: PlanMoveCellsParams,
+) -> Result<MovePlan, ErrorMessage> {
+    let src = MoveCellsRange {
+        start_row: p.src_start_row,
+        start_col: p.src_start_col,
+        end_row: p.src_end_row,
+        end_col: p.src_end_col,
+    };
+    mgr.workbook(id)?
+        .plan_move_cells(p.src_sheet_idx, src, p.dst_sheet_idx, p.dst_row, p.dst_col)
         .map_err(ErrorMessage::from)
 }
 

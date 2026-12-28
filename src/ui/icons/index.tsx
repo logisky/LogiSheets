@@ -26,7 +26,10 @@ import {
     ChevronUp,
     CircleMinus,
     CircleQuestionMark,
+    ClipboardPaste,
+    ClipboardType,
     Columns3,
+    Copy,
     Database,
     Download,
     Eraser,
@@ -85,6 +88,7 @@ import {
     WrapText,
     X,
     type LucideIcon,
+    Scissors,
 } from 'lucide-react'
 import {forwardRef, type ReactNode} from 'react'
 
@@ -154,6 +158,8 @@ export const CraftIcon = icon(Puzzle)
 export const DatabaseIcon = icon(Database)
 export const DeleteIcon = icon(Trash2)
 export const DownloadIcon = icon(Download)
+export const CopyIcon = icon(Copy)
+export const CutIcon = icon(Scissors)
 export const DragHandleIcon = icon(GripVertical)
 export const EditIcon = icon(PencilLine)
 export const EraserIcon = icon(Eraser)
@@ -267,3 +273,5 @@ export const BorderRightIcon = border('BorderRight', ['right'])
 export const BorderBottomIcon = border('BorderBottom', ['bottom'])
 export const BorderLeftIcon = border('BorderLeft', ['left'])
 export const BorderClearIcon = border('BorderClear', [])
+export const PasteIcon = icon(ClipboardPaste)
+export const PasteValuesIcon = icon(ClipboardType)

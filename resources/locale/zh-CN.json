@@ -1641,6 +1641,10 @@
             "ok": "确定"
         },
         "menu": {
+            "cut": "剪切",
+            "copy": "复制",
+            "paste": "粘贴",
+            "pasteValues": "仅粘贴值",
             "formatCells": "设置单元格格式",
             "formatCellsShort": "设置单元格格式",
             "clearCells": "清除内容",
@@ -2359,6 +2363,20 @@
                 "stoppedForOpen": "已停止跟随：你打开了另一个工作簿。",
                 "readOnly": "跟随 AI 会话期间工作簿只读。停止跟随后即可编辑。"
             }
+        },
+        "clipboard": {
+            "tooLarge": "单元格太多，一次最多复制或粘贴 100,000 个。",
+            "empty": "剪贴板里没有可粘贴的内容。",
+            "copyDenied": "浏览器不允许访问剪贴板，其他程序无法粘贴这次复制的内容。",
+            "pasteDenied": "浏览器不允许读取剪贴板，请按 {{key}} 粘贴。",
+            "offSheet": "复制的内容超出了工作表的边界。",
+            "blocked": "没有粘贴：其中有受保护的单元格。",
+            "failed": "没有粘贴。{{message}}",
+            "skippedComputed_one": "有 {{count}} 个单元格没有粘贴：所在的列由公式计算。",
+            "skippedComputed_other": "有 {{count}} 个单元格没有粘贴：所在的列由公式计算。",
+            "leftBehind_one": "有 {{count}} 个公式仍指向剪切前的位置，请检查。",
+            "leftBehind_other": "有 {{count}} 个公式仍指向剪切前的位置，请检查。",
+            "rounded": "部分数字按显示的样子粘贴，可能缺少未显示的小数位。"
         }
     }
 }

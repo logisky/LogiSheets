@@ -101,12 +101,15 @@ pub struct SheetDimension {
 
 #[derive(Debug, Clone, TS)]
 #[ts(file_name = "reproducible_cell.ts", rename_all = "camelCase")]
-// It is used to reproduce cells.
-// Note that `value` or `style` is not friendly to the frontend, and reproducing cells
-// don't have formula.
+/// One copied cell, in the form `ReproduceCells` writes back. `value` and
+/// `style` are the stored ones, with no number format or theme applied.
 pub struct ReproducibleCell {
     pub coordinate: SheetCoordinate,
+    /// The computed value. Ignored when `formula` is set.
     pub value: Value,
+    /// Without the leading `=`, as it reads at `coordinate` on its own sheet.
+    /// Writing the cell somewhere else takes the relative references along.
+    pub formula: Option<String>,
     pub style: RawStyle,
     pub appendix: Vec<Appendix>,
 }

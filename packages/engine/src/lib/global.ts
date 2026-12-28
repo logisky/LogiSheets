@@ -55,6 +55,9 @@ export type {
 // Client exports (for advanced usage)
 export {DataService, WorkbookClient, OffscreenClient} from './clients'
 
+export type {ClipboardEventInfo} from './clipboard/events'
+export type {ClipboardProblem} from './clipboard'
+
 // Worker exports
 export {WorkbookWorkerService, OffscreenWorkerService} from './worker'
 

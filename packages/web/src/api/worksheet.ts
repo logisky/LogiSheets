@@ -12,6 +12,7 @@ import {
     SheetDimension,
     MergeCell,
     AppendixWithCell,
+    MovePlan,
     ReproducibleCell,
     SheetCoordinate,
     CellInput,
@@ -431,6 +432,38 @@ export class Worksheet {
                 dstStartCol: dst.startCol,
                 dstEndRow: dst.endRow,
                 dstEndCol: dst.endCol,
+            },
+            this._id
+        )
+    }
+
+    /**
+     * Ask which formulas cutting `src` and pasting it with its first cell on
+     * (`dstRow`, `dstCol`) of sheet `dstSheetIdx` rewrites. Writes nothing:
+     * send the returned inputs in the transaction that moves the cells.
+     */
+    public planMoveCells(
+        src: {
+            startRow: number
+            startCol: number
+            endRow: number
+            endCol: number
+        },
+        dstSheetIdx: number,
+        dstRow: number,
+        dstCol: number
+    ): Result<MovePlan> {
+        return rpc(
+            'planMoveCells',
+            {
+                srcSheetIdx: this._sheetIdx,
+                srcStartRow: src.startRow,
+                srcStartCol: src.startCol,
+                srcEndRow: src.endRow,
+                srcEndCol: src.endCol,
+                dstSheetIdx,
+                dstRow,
+                dstCol,
             },
             this._id
         )

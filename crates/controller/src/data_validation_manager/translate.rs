@@ -24,7 +24,7 @@ pub fn shadow_formula(
     let body = rule_to_formula(dv)?;
     let dr = cell.0 as i32 - anchor.0 as i32;
     let dc = cell.1 as i32 - anchor.1 as i32;
-    let body = crate::conditional_formatting_manager::a1_shift::shift_formula(&body, dr, dc);
+    let body = crate::a1_refs::shift_formula(&body, dr, dc);
     Some(format!("OR(LEN({P})=0,{body})"))
 }
 

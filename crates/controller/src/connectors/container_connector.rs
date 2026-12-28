@@ -33,7 +33,7 @@ pub struct ContainerConnector<'a> {
 /// What this block analyses and how, if anything. `None` for an ordinary
 /// block, and for a block that has gone missing — a marker pointing at nothing
 /// yields no generated formula rather than a broken one.
-fn analysis_of(
+pub(crate) fn analysis_of(
     navigator: &Navigator,
     sheet_id: SheetId,
     block_id: BlockId,

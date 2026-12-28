@@ -41,6 +41,8 @@ import type {
     StepMeta,
     CellInput,
     PredictFillParams,
+    PlanMoveCellsParams,
+    MovePlan,
     LinkInfo,
     BlockSortOrder,
     GetBlockSortOrderParams,
@@ -60,7 +62,8 @@ import type {
 } from 'logisheets-web'
 
 import {WorkerUpdate, MethodName} from './types'
-import type {Result, IWorkbookWorker} from './types'
+import type {CellsForCopy, Result, IWorkbookWorker} from './types'
+import {StandardCell, StandardStyle, StandardValue} from './standable'
 
 export class WorkbookWorkerService implements IWorkbookWorker {
     constructor(private _ctx: Worker) {}
@@ -245,6 +248,55 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                 endRow: params.dstEndRow,
                 endCol: params.dstEndCol,
             }
+        )
+    }
+
+    /**
+     * Everything the clipboard needs of a rectangle, row-major: the stored
+     * cells to paste back, and how each one looks to write out for others.
+     * The text is made here because only the worker has the number formatter.
+     */
+    public readCellsForCopy(params: {
+        sheetIdx: number
+        startRow: number
+        startCol: number
+        endRow: number
+        endCol: number
+    }): Result<CellsForCopy> {
+        const ws = this.getSheet(params.sheetIdx)
+        const infos = this.getCells(params)
+        if (isErrorMessage(infos)) return infos
+        const coordinates = []
+        for (let row = params.startRow; row <= params.endRow; row++)
+            for (let col = params.startCol; col <= params.endCol; col++)
+                coordinates.push({row, col})
+        const cells = ws.getReproducibleCells(coordinates)
+        if (isErrorMessage(cells)) return cells
+        const texts = infos.map((info) => {
+            const {value} = info
+            // Spreadsheets write booleans in capitals.
+            if (value !== 'empty' && value.type === 'bool')
+                return value.value ? 'TRUE' : 'FALSE'
+            const cell = new StandardCell()
+            cell.style = new StandardStyle()
+            cell.style.formatter = info.style.formatter
+            cell.value = new StandardValue().from(value)
+            return cell.getFormattedText()
+        })
+        return {infos, cells, texts}
+    }
+
+    public planMoveCells(p: PlanMoveCellsParams): Result<MovePlan> {
+        return this.getSheet(p.srcSheetIdx).planMoveCells(
+            {
+                startRow: p.srcStartRow,
+                startCol: p.srcStartCol,
+                endRow: p.srcEndRow,
+                endCol: p.srcEndCol,
+            },
+            p.dstSheetIdx,
+            p.dstRow,
+            p.dstCol
         )
     }
 
@@ -955,6 +1007,12 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.PredictFill:
                     result = this.predictFill(args)
+                    break
+                case MethodName.ReadCellsForCopy:
+                    result = this.readCellsForCopy(args)
+                    break
+                case MethodName.PlanMoveCells:
+                    result = this.planMoveCells(args)
                     break
                 case MethodName.LoadWorkbook:
                     result = this.loadWorkbook(args)

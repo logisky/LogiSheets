@@ -16,7 +16,7 @@ use logisheets_workbook::prelude::{
     StTimePeriod,
 };
 
-use super::a1_shift::shift_formula;
+use crate::a1_refs::shift_formula;
 
 const P: &str = "#PLACEHOLDER";
 

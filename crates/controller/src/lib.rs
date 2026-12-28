@@ -30,6 +30,7 @@
 #[macro_use]
 extern crate lazy_static;
 
+mod a1_refs;
 pub mod api;
 mod async_func_manager;
 mod block_manager;
