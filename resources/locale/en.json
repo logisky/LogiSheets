@@ -1191,7 +1191,14 @@
             "zoomOut": "Zoom out",
             "zoomIn": "Zoom in",
             "resetZoom": "Reset",
-            "resetZoomTip": "Reset zoom to 100%"
+            "resetZoomTip": "Reset zoom to 100%",
+            "freeze": "Freeze",
+            "freezeTip": "Keep rows and columns in view while the rest scrolls",
+            "freezeAtSelection": "Freeze at selected cell",
+            "freezeFirstRow": "Freeze first row",
+            "freezeFirstCol": "Freeze first column",
+            "unfreeze": "Unfreeze",
+            "freezeFailed": "The panes could not be frozen."
         },
         "insert": {
             "chart": "Chart",
@@ -1672,6 +1679,8 @@
             "unhideRows": "Unhide rows",
             "hideCols": "Hide columns",
             "unhideCols": "Unhide columns",
+            "freezeRows": "Freeze up to this row",
+            "freezeCols": "Freeze up to this column",
             "count": "Count",
             "decrease": "decrease",
             "increase": "increase",

@@ -29,7 +29,7 @@ mod external_links;
 pub(crate) mod pivot_ooxml;
 mod sst;
 mod styles;
-mod utils;
+pub(crate) mod utils;
 mod workbook;
 mod worksheet;
 

@@ -361,13 +361,8 @@ export class GlobalStore {
         const o = this.tempViewWindow
         if (
             o === w ||
-            (o &&
-                w &&
-                o.sheetIdx === w.sheetIdx &&
-                o.r0 === w.r0 &&
-                o.r1 === w.r1 &&
-                o.c0 === w.c0 &&
-                o.c1 === w.c1)
+            // Plain numbers: equal exactly when they print the same.
+            JSON.stringify(o) === JSON.stringify(w)
         )
             return
         this.tempViewWindow = w

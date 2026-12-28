@@ -194,6 +194,7 @@ pub enum EditPayload {
     DeleteSheet(DeleteSheet),
     SetSheetColor(SetSheetColor),
     SetSheetVisible(SetSheetVisible),
+    SetFreezePanes(SetFreezePanes),
     // Shifting
     InsertCols(InsertCols),
     DeleteCols(DeleteCols),
@@ -287,6 +288,20 @@ pub struct SetSheetColor {
 pub struct SetSheetVisible {
     pub idx: usize,
     pub visible: bool,
+}
+
+/// Freeze rows `start_row..start_row + row_count` and columns
+/// `start_col..start_col + col_count` of a sheet, replacing what was frozen.
+/// Both counts 0 unfreezes. Pass 0 for the starts to freeze from the sheet's
+/// own edge; see [`FreezePanes`](crate::FreezePanes) for the other case.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "set_freeze_panes.ts", builder, rename_all = "camelCase")]
+pub struct SetFreezePanes {
+    pub sheet_idx: usize,
+    pub start_row: usize,
+    pub row_count: usize,
+    pub start_col: usize,
+    pub col_count: usize,
 }
 
 /// Rename a sheet, found by `old_name` or else by `idx`.
@@ -2425,6 +2440,12 @@ impl From<CellInput> for EditPayload {
         EditPayload::CellInput(value)
     }
 }
+impl From<SetFreezePanes> for EditPayload {
+    fn from(value: SetFreezePanes) -> Self {
+        EditPayload::SetFreezePanes(value)
+    }
+}
+impl Payload for SetFreezePanes {}
 impl From<SetCellImage> for EditPayload {
     fn from(value: SetCellImage) -> Self {
         EditPayload::SetCellImage(value)

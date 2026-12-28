@@ -1191,7 +1191,14 @@
             "zoomOut": "缩小",
             "zoomIn": "放大",
             "resetZoom": "重置",
-            "resetZoomTip": "缩放重置为 100%"
+            "resetZoomTip": "缩放重置为 100%",
+            "freeze": "冻结",
+            "freezeTip": "滚动时让行和列保持可见",
+            "freezeAtSelection": "冻结至选中单元格",
+            "freezeFirstRow": "冻结首行",
+            "freezeFirstCol": "冻结首列",
+            "unfreeze": "取消冻结",
+            "freezeFailed": "无法冻结窗格。"
         },
         "insert": {
             "chart": "图表",
@@ -1672,6 +1679,8 @@
             "unhideRows": "取消隐藏行",
             "hideCols": "隐藏列",
             "unhideCols": "取消隐藏列",
+            "freezeRows": "冻结至此行",
+            "freezeCols": "冻结至此列",
             "count": "数量",
             "decrease": "减少",
             "increase": "增加",

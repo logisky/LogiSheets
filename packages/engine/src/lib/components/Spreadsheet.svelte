@@ -27,6 +27,7 @@
         xForColStartUnclamped,
         yForRowStartUnclamped,
         yForRowStart,
+        hasLineIn,
         yForRowEnd,
         getSelectedCellRange,
         getSelectedLines,
@@ -260,28 +261,76 @@ let isDragging = false; // True while user is drag-selecting
             })
             .catch(() => {})
     })
-    // Positioned chart boxes in canvas-data space (grid-relative). The layer
-    // container adds the LeftTop header offset. Recomputes on scroll/resize
-    // because it reads `grid`.
+    // Row heights or column widths changed: anything placed by them moves.
+    let sizeRefreshTick = $state(0)
+    // Where each chart's corner cells start, in workbook units. Read only while
+    // lines are frozen: a chart can then show in two panes at once, and both
+    // parts have to agree on its size, which the laid-out lines alone cannot
+    // tell once some of the lines under it are scrolled past.
+    let chartCells: Map<string, {x0: number; y0: number; x1: number; y1: number}> =
+        $state.raw(new Map())
+    const isFrozen = $derived.by(() => grid?.freeze !== undefined)
+    $effect(() => {
+        void sizeRefreshTick
+        const list = charts
+        const sheetIdx = activeSheet
+        const workbook = dataService?.getWorkbook()
+        if (!isFrozen || !workbook) return
+        let stale = false
+        const at = (row: number, col: number) =>
+            workbook.getCellPosition({sheetIdx, row, col})
+        Promise.all(
+            list.map(async (c) => {
+                const from = await at(c.fromRow, c.fromCol)
+                const to = await at(c.toRow, c.toCol)
+                if (isErrorMessage(from) || isErrorMessage(to)) return null
+                return [
+                    c.chartId,
+                    {x0: from.x, y0: from.y, x1: to.x, y1: to.y},
+                ] as const
+            }),
+        )
+            .then((cells) => {
+                if (!stale) chartCells = new Map(cells.filter((c) => c !== null))
+            })
+            .catch(() => {})
+        return () => {
+            stale = true
+        }
+    })
+    // Positioned chart boxes, in canvas-data space (grid-relative) or, while
+    // lines are frozen, in document px: `chartPanes` says what to subtract. The
+    // layer container adds the LeftTop header offset. Recomputes on
+    // scroll/resize because it reads `grid`.
     const chartBoxes = $derived.by(() => {
         const g = grid
         if (!g) return []
-        return charts.map((c) => {
+        return charts.flatMap((c) => {
+            const cells = chartCells.get(c.chartId)
+            if (g.freeze && !cells) return []
             // Anchors are positioned unclamped: a chart scrolled past the top
             // must slide away with its cells, not flatten against the edge.
-            const x0 = xForColStartUnclamped(c.fromCol, g) + c.fromColOff / EMU_PER_PX
-            const y0 = yForRowStartUnclamped(c.fromRow, g) + c.fromRowOff / EMU_PER_PX
+            const colX = (col: number, doc?: number) =>
+                g.freeze && doc !== undefined
+                    ? widthToPx(doc)
+                    : xForColStartUnclamped(col, g)
+            const rowY = (row: number, doc?: number) =>
+                g.freeze && doc !== undefined
+                    ? ptToPx(doc)
+                    : yForRowStartUnclamped(row, g)
+            const x0 = colX(c.fromCol, cells?.x0) + c.fromColOff / EMU_PER_PX
+            const y0 = rowY(c.fromRow, cells?.y0) + c.fromRowOff / EMU_PER_PX
             // A size-anchored chart (`oneCellAnchor`) repeats its `from` cell
             // as `to` and carries the frame size in `extCx`/`extCy` instead —
             // deriving the box from the corners would give it zero size.
             const sized = c.extCx != null && c.extCy != null
             const x1 = sized
                 ? x0 + c.extCx! / EMU_PER_PX
-                : xForColStartUnclamped(c.toCol, g) + c.toColOff / EMU_PER_PX
+                : colX(c.toCol, cells?.x1) + c.toColOff / EMU_PER_PX
             const y1 = sized
                 ? y0 + c.extCy! / EMU_PER_PX
-                : yForRowStartUnclamped(c.toRow, g) + c.toRowOff / EMU_PER_PX
-            return {
+                : rowY(c.toRow, cells?.y1) + c.toRowOff / EMU_PER_PX
+            return [{
                 id: c.chartId,
                 left: x0,
                 top: y0,
@@ -297,9 +346,87 @@ let isDragging = false; // True while user is drag-selecting
                         ? chartExToOption(c.ex)
                         : null
                     : mapChartToOption(chartInfoToModel(c)),
-            }
+            }]
         })
     })
+
+    interface ChartPane {
+        key: string
+        /** On the canvas. `null` reaches the canvas' far edge. */
+        left: number
+        top: number
+        width: number | null
+        height: number | null
+        /** What `chartBoxes` positions are relative to, at the pane's corner. */
+        originX: number
+        originY: number
+        /** The lines the pane shows. */
+        grid: Grid
+    }
+    // The parts of the canvas that scroll apart, each clipping its own charts.
+    const chartPanes = $derived.by((): ChartPane[] => {
+        const g = grid
+        if (!g) return []
+        const f = g.freeze
+        const whole = {left: 0, top: 0, width: null, height: null}
+        if (!f) return [{key: 'main', ...whole, originX: 0, originY: 0, grid: g}]
+        const cols: (Pick<ChartPane, 'left' | 'width' | 'originX'> &
+            Pick<Grid, 'columns' | 'subOffsetX'> & {k: string})[] = [
+            {k: 'r', left: f.width, width: null, originX: g.anchorX, columns: g.columns.slice(f.colCount), subOffsetX: g.subOffsetX},
+        ]
+        if (f.colCount > 0)
+            cols.push({k: 'l', left: 0, width: f.width, originX: f.startX, columns: g.columns.slice(0, f.colCount), subOffsetX: 0})
+        const rows: (Pick<ChartPane, 'top' | 'height' | 'originY'> &
+            Pick<Grid, 'rows' | 'subOffsetY'> & {k: string})[] = [
+            {k: 'b', top: f.height, height: null, originY: g.anchorY, rows: g.rows.slice(f.rowCount), subOffsetY: g.subOffsetY},
+        ]
+        if (f.rowCount > 0)
+            rows.push({k: 't', top: 0, height: f.height, originY: f.startY, rows: g.rows.slice(0, f.rowCount), subOffsetY: 0})
+        return rows.flatMap((r) =>
+            cols.map((c) => ({
+                key: r.k + c.k,
+                left: c.left,
+                top: r.top,
+                width: c.width,
+                height: r.height,
+                originX: c.originX,
+                originY: r.originY,
+                grid: {
+                    ...g,
+                    freeze: undefined,
+                    rows: r.rows,
+                    columns: c.columns,
+                    subOffsetX: c.subOffsetX,
+                    subOffsetY: r.subOffsetY,
+                },
+            })),
+        )
+    })
+    function chartPaneStyle(p: ChartPane): string {
+        const bar = showScrollbars ? cfg.scrollbarSize : 0
+        const side = (px: number | null, header: number, start: number) =>
+            px === null ? `calc(100% - ${header + start + bar}px)` : `${px}px`
+        return `left: ${LeftTop.width + p.left}px; top: ${LeftTop.height + p.top}px; width: ${side(p.width, LeftTop.width, p.left)}; height: ${side(p.height, LeftTop.height, p.top)};`
+    }
+    /** A `chartBoxes` rectangle on the canvas: each side sits in the pane that
+     *  shows it, so the frame of a chart across the split closes around it. */
+    function chartRectOnCanvas(r: {left: number; top: number; width: number; height: number}) {
+        const g = grid
+        const f = g?.freeze
+        if (!g || !f) return r
+        const x = (v: number) =>
+            f.colCount > 0 && v < f.minAnchorX ? v - f.startX : f.width + v - g.anchorX
+        const y = (v: number) =>
+            f.rowCount > 0 && v < f.minAnchorY ? v - f.startY : f.height + v - g.anchorY
+        const left = x(r.left)
+        const top = y(r.top)
+        return {
+            left,
+            top,
+            width: Math.max(0, x(r.left + r.width) - left),
+            height: Math.max(0, y(r.top + r.height) - top),
+        }
+    }
 
     // The quick picker on a selected chart. Kept in step with the fuller,
     // labelled list in ChartSettings.svelte.
@@ -329,16 +456,15 @@ let isDragging = false; // True while user is drag-selecting
     let selectedChartId: string | null = $state(null)
 
     /**
-     * The source ranges of the selected chart, as boxes in the same
-     * canvas-data space the chart boxes use — so selecting a chart outlines
+     * The source ranges of the selected chart, as boxes on the pane that lays
+     * out `g` — so selecting a chart outlines
      * the cells it plots, the way Excel does. Only ranges on the sheet being
      * shown can be drawn; one pointing at another sheet is listed in the
      * editor instead.
      */
-    const chartSourceBoxes = $derived.by(() => {
-        const g = grid
+    function chartSourceBoxes(g: Grid) {
         const chart = charts.find((c) => c.chartId === selectedChartId)
-        if (!g || !chart) return []
+        if (!chart) return []
         const sheetName = sheets[activeSheet]?.name
         // The grid only knows the size of the rows and columns it has laid
         // out, so a range outside that window has no drawable position.
@@ -370,7 +496,7 @@ let isDragging = false; // True while user is drag-selecting
                 }
             })
             .filter((b) => b.width > 0 && b.height > 0)
-    })
+    }
     // The settings popover is opened per selection, from the gear button.
     let chartSettingsOpen = $state(false)
     const selectedChart = $derived(
@@ -403,6 +529,59 @@ let isDragging = false; // True while user is drag-selecting
             acc += r.height
         }
         return {row: g.rows[g.rows.length - 1]?.idx ?? 0, rowOff: 0}
+    }
+
+    /**
+     * The cell + EMU offset at a document px. Asks the engine instead of the
+     * grid: under frozen lines a chart's corner may lie among lines that are
+     * scrolled past, whose sizes the grid does not have.
+     */
+    async function docPxToAnchor(chartId: string, x: number, y: number) {
+        const workbook = dataService!.getWorkbook()
+        const sheetIdx = activeSheet
+        const near = charts.find((c) => c.chartId === chartId)
+        const find = async (
+            px: number,
+            hint: number,
+            max: number,
+            startOf: (i: number) => Promise<number>,
+        ) => {
+            const target = Math.max(0, px)
+            // Gallop away from a line known to be close: positions far down
+            // the sheet are costly to work out. `lo` starts at or before the
+            // target, `hi` past it.
+            let lo = hint
+            let step = 8
+            while (lo > 0 && (await startOf(lo)) > target) {
+                lo = Math.max(0, lo - step)
+                step *= 2
+            }
+            let hi = lo + 8
+            step = 16
+            while (hi < max && (await startOf(hi)) <= target) {
+                lo = hi
+                hi = Math.min(max, hi + step)
+                step *= 2
+            }
+            while (hi - lo > 1) {
+                const mid = (lo + hi) >> 1
+                if ((await startOf(mid)) <= target) lo = mid
+                else hi = mid
+            }
+            const off = target - (await startOf(lo))
+            return {idx: lo, off: Math.max(0, Math.round(off * EMU_PER_PX))}
+        }
+        const at = async (row: number, col: number) => {
+            const p = await workbook.getCellPosition({sheetIdx, row, col})
+            return isErrorMessage(p) ? {x: 0, y: 0} : p
+        }
+        const col = await find(x, near?.fromCol ?? 0, 16_384, async (i) =>
+            widthToPx((await at(0, i)).x),
+        )
+        const row = await find(y, near?.fromRow ?? 0, 1_048_576, async (i) =>
+            ptToPx((await at(i, 0)).y),
+        )
+        return {col: col.idx, colOff: col.off, row: row.idx, rowOff: row.off}
     }
 
     // Synchronous pointer→cell hit-test, exposed on the mounted component so a
@@ -536,16 +715,17 @@ let isDragging = false; // True while user is drag-selecting
     // MoveChart (from = top-left anchor, to = bottom-right anchor). Local state
     // is updated optimistically so the chart stays put through the transaction
     // round-trip (the px→anchor conversion is the inverse of the layout math).
-    function commitChartRect(
+    async function commitChartRect(
         id: string,
         rect: {left: number; top: number; width: number; height: number}
     ) {
         if (!grid || !dataService) return
-        const from = {...pxToColAnchor(rect.left, grid), ...pxToRowAnchor(rect.top, grid)}
-        const to = {
-            ...pxToColAnchor(rect.left + rect.width, grid),
-            ...pxToRowAnchor(rect.top + rect.height, grid),
-        }
+        const cornerAt = async (x: number, y: number) =>
+            grid?.freeze
+                ? docPxToAnchor(id, x, y)
+                : {...pxToColAnchor(x, grid!), ...pxToRowAnchor(y, grid!)}
+        const from = await cornerAt(rect.left, rect.top)
+        const to = await cornerAt(rect.left + rect.width, rect.top + rect.height)
         charts = charts.map((c) =>
             c.chartId === id
                 ? {
@@ -1006,8 +1186,9 @@ let isDragging = false; // True while user is drag-selecting
         // A render or resize issued since this one owns the layout now.
         if (seq !== renderSeq) return
         grid = g
-        anchorX = pendingAnchorX = g.anchorX
-        anchorY = pendingAnchorY = g.anchorY
+        anchorX = g.anchorX
+        anchorY = g.anchorY
+        reconcilePending(g)
         onGridChange?.(grid)
     }
 
@@ -1038,6 +1219,30 @@ let isDragging = false; // True while user is drag-selecting
         }
     }
 
+    /**
+     * Take the anchor a render resolved as the base for the next scroll.
+     *
+     * On an axis with frozen lines the view moves by whole lines, so the
+     * resolved anchor is behind the requested one. Keep the request there: a
+     * trackpad scrolls a few px at a time, and dropping what did not reach the
+     * next line yet would leave it unable to move at all.
+     */
+    function reconcilePending(g: Grid) {
+        const f = g.freeze
+        pendingAnchorX =
+            f && f.minAnchorX > 0
+                ? Math.max(pendingAnchorX, f.minAnchorX)
+                : g.anchorX
+        pendingAnchorY =
+            f && f.minAnchorY > 0
+                ? Math.max(pendingAnchorY, f.minAnchorY)
+                : g.anchorY
+    }
+
+    /** The least the view can be scrolled to: past the frozen lines, if any. */
+    const minAnchorX = $derived.by(() => grid?.freeze?.minAnchorX ?? 0)
+    const minAnchorY = $derived.by(() => grid?.freeze?.minAnchorY ?? 0)
+
     async function render(tag = 'render') {
         if (!dataService) return
         const sheetId = dataService.getSheetIdByIdx(activeSheet)
@@ -1058,10 +1263,7 @@ let isDragging = false; // True while user is drag-selecting
         anchorY = g.anchorY
         // Only reconcile pending if no newer render has superseded this one
         // (see renderSeq).
-        if (seq === renderSeq) {
-            pendingAnchorX = g.anchorX
-            pendingAnchorY = g.anchorY
-        }
+        if (seq === renderSeq) reconcilePending(g)
         onGridChange?.(grid)
         // The just-rendered sheet is now in sync — drop it from the
         // pending-header-refresh set if it was queued there.
@@ -1075,6 +1277,7 @@ let isDragging = false; // True while user is drag-selecting
     function onHeaderUpdated(sheetIdxes: readonly number[]) {
         for (const idx of sheetIdxes) {
             if (idx === activeSheet) {
+                sizeRefreshTick++
                 render("headerUpdated")
             } else {
                 dirtyHeaderSheets.add(idx)
@@ -1106,10 +1309,7 @@ let isDragging = false; // True while user is drag-selecting
         // Only the latest in-flight render may reconcile — otherwise an
         // older render resolving after a newer wheel clobbers pendingAnchor
         // and the next wheel reverses (see renderSeq).
-        if (seq === renderSeq) {
-            pendingAnchorX = g.anchorX
-            pendingAnchorY = g.anchorY
-        }
+        if (seq === renderSeq) reconcilePending(g)
         onGridChange?.(grid)
     }
 
@@ -1254,7 +1454,10 @@ let isDragging = false; // True while user is drag-selecting
             const visStartRow = Math.max(startRow, firstRow)
             const visEndRow = Math.min(endRow, lastRow)
 
-            if (visStartCol > visEndCol || visStartRow > visEndRow) {
+            if (
+                !hasLineIn(g.columns, visStartCol, visEndCol) ||
+                !hasLineIn(g.rows, visStartRow, visEndRow)
+            ) {
                 selector = null
                 return
             }
@@ -1277,7 +1480,7 @@ let isDragging = false; // True while user is drag-selecting
             if (sel.d.type === 'row') {
                 const visStartRow = Math.max(sel.d.start, firstRow)
                 const visEndRow = Math.min(sel.d.end, lastRow)
-                if (visStartRow > visEndRow) {
+                if (!hasLineIn(g.rows, visStartRow, visEndRow)) {
                     selector = null
                     return
                 }
@@ -1294,7 +1497,7 @@ let isDragging = false; // True while user is drag-selecting
             } else {
                 const visStartCol = Math.max(sel.d.start, firstCol)
                 const visEndCol = Math.min(sel.d.end, lastCol)
-                if (visStartCol > visEndCol) {
+                if (!hasLineIn(g.columns, visStartCol, visEndCol)) {
                     selector = null
                     return
                 }
@@ -1333,7 +1536,8 @@ let isDragging = false; // True while user is drag-selecting
         const vec = Math.min(ec, lastCol)
         const vsr = Math.max(sr, firstRow)
         const ver = Math.min(er, lastRow)
-        if (vsc > vec || vsr > ver) return null
+        if (!hasLineIn(g.columns, vsc, vec) || !hasLineIn(g.rows, vsr, ver))
+            return null
         const startX = xForColStart(vsc, g)
         const endX = xForColEnd(vec, g)
         const startY = yForRowStart(vsr, g)
@@ -1531,22 +1735,26 @@ let isDragging = false; // True while user is drag-selecting
 
                 isScrolling = true;
                 try {
-                    let newAnchorX = anchorX;
-                    let newAnchorY = anchorY;
+                    // Off the requested anchor: with frozen lines a tick may
+                    // be too short to reach the next line by itself.
+                    const fromX = pendingAnchorX;
+                    const fromY = pendingAnchorY;
+                    let newAnchorX = fromX;
+                    let newAnchorY = fromY;
 
                     if (scrollY > 0) {
-                        newAnchorY = anchorY + AUTO_SCROLL_SPEED;
+                        newAnchorY = fromY + AUTO_SCROLL_SPEED;
                     } else if (scrollY < 0) {
-                        newAnchorY = Math.max(0, anchorY - AUTO_SCROLL_SPEED);
+                        newAnchorY = Math.max(minAnchorY, fromY - AUTO_SCROLL_SPEED);
                     }
 
                     if (scrollX > 0) {
-                        newAnchorX = anchorX + AUTO_SCROLL_SPEED;
+                        newAnchorX = fromX + AUTO_SCROLL_SPEED;
                     } else if (scrollX < 0) {
-                        newAnchorX = Math.max(0, anchorX - AUTO_SCROLL_SPEED);
+                        newAnchorX = Math.max(minAnchorX, fromX - AUTO_SCROLL_SPEED);
                     }
 
-                    if (newAnchorX !== anchorX || newAnchorY !== anchorY) {
+                    if (newAnchorX !== fromX || newAnchorY !== fromY) {
                         // Wait for render to complete - after this, grid and anchorX/Y are in sync
                         await renderWithAnchor(newAnchorX, newAnchorY);
 
@@ -1586,16 +1794,25 @@ let isDragging = false; // True while user is drag-selecting
             // Near an edge the drag scrolls, but only where there is room: at
             // the top of the sheet the top edge is just row 1, which a drag
             // used to be unable to select (likewise column A).
+            // The near edge is where the scrolling part begins, and counts only
+            // for a drag that started there: one among the frozen lines is
+            // sweeping those.
+            const { startRow: r0, startCol: c0 } = startCell!.coordinate;
+            const f = grid.freeze;
+            const inFrozenRows = !!f && f.rowCount > 0 && r0 <= grid.rows[f.rowCount - 1].idx;
+            const inFrozenCols = !!f && f.colCount > 0 && c0 <= grid.columns[f.colCount - 1].idx;
+            const nearTop = (f?.height ?? 0) + AUTO_SCROLL_THRESHOLD;
+            const nearLeft = (f?.width ?? 0) + AUTO_SCROLL_THRESHOLD;
             scrollY = 0;
             scrollX = 0;
             if (relY > r.height - AUTO_SCROLL_THRESHOLD) {
                 scrollY = 1;
-            } else if (relY < AUTO_SCROLL_THRESHOLD && anchorY > 0) {
+            } else if (relY < nearTop && anchorY > minAnchorY && !inFrozenRows) {
                 scrollY = -1;
             }
             if (relX > r.width - AUTO_SCROLL_THRESHOLD) {
                 scrollX = 1;
-            } else if (relX < AUTO_SCROLL_THRESHOLD && anchorX > 0) {
+            } else if (relX < nearLeft && anchorX > minAnchorX && !inFrozenCols) {
                 scrollX = -1;
             }
             if (scrollX !== 0 || scrollY !== 0) startAutoScroll();
@@ -2019,8 +2236,8 @@ let isDragging = false; // True while user is drag-selecting
         // Chain off pendingAnchorX/Y, not the rendered anchorX/Y — otherwise
         // wheel events arriving during an in-flight render compute from a
         // stale base and lose (or reverse) deltas.
-        const newX = Math.max(0, pendingAnchorX + dx)
-        const newY = Math.max(0, pendingAnchorY + dy)
+        const newX = Math.max(minAnchorX, pendingAnchorX + dx)
+        const newY = Math.max(minAnchorY, pendingAnchorY + dy)
         if (newX === pendingAnchorX && newY === pendingAnchorY) return
 
         renderWithAnchor(newX, newY)
@@ -2677,6 +2894,31 @@ let isDragging = false; // True while user is drag-selecting
         return {anchor, focus}
     }
 
+    /** Whether the laid-out line at `idx` is in full view: among the frozen
+     *  ones, or in the scrolling range `start..=end`. */
+    function isLineShown(
+        idx: number,
+        frozen: number | undefined,
+        start: number,
+        end: number,
+    ): boolean {
+        return idx >= 0 && (idx < (frozen ?? 0) || (idx >= start && idx <= end))
+    }
+
+    /** The anchor that parks a line starting at document px `y` / `x` against
+     *  the far edge. Snapping to a line can only move the content back down or
+     *  right, so with frozen lines one line more is scrolled. */
+    function anchorForBottom(y: number, height: number): number {
+        const f = grid?.freeze
+        const row = f && f.minAnchorY > 0 ? grid!.rows[f.rowCount]?.height ?? 0 : 0
+        return y - height + 50 + (f?.height ?? 0) + row
+    }
+    function anchorForRight(x: number, width: number): number {
+        const f = grid?.freeze
+        const col = f && f.minAnchorX > 0 ? grid!.columns[f.colCount]?.width ?? 0 : 0
+        return x - width + 100 + (f?.width ?? 0) + col
+    }
+
     /**
      * Scroll just enough to bring (row, col) into view, moving only the axis
      * that's actually out of view. `align` says which edge to park the cell
@@ -2696,8 +2938,8 @@ let isDragging = false; // True while user is drag-selecting
         // correctly reads as "not visible".
         const rowIdx = grid.rows.findIndex((r) => r.idx === row)
         const colIdx = grid.columns.findIndex((c) => c.idx === col)
-        const rowVisible = rowIdx >= rowStart && rowIdx <= rowEnd
-        const colVisible = colIdx >= colStart && colIdx <= colEnd
+        const rowVisible = isLineShown(rowIdx, grid.freeze?.rowCount, rowStart, rowEnd)
+        const colVisible = isLineShown(colIdx, grid.freeze?.colCount, colStart, colEnd)
         if (rowVisible && colVisible) return
 
         const pos = await dataService.getWorkbook().getCellPosition({
@@ -2710,10 +2952,10 @@ let isDragging = false; // True while user is drag-selecting
         let newY = pendingAnchorY
         if (!rowVisible)
             newY =
-                align.v === 'top' ? ptToPx(pos.y) : ptToPx(pos.y) - size.height + 50
+                align.v === 'top' ? ptToPx(pos.y) : anchorForBottom(ptToPx(pos.y), size.height)
         if (!colVisible)
             newX =
-                align.h === 'left' ? ptToPx(pos.x) : ptToPx(pos.x) - size.width + 100
+                align.h === 'left' ? widthToPx(pos.x) : anchorForRight(widthToPx(pos.x), size.width)
         await renderWithAnchor(Math.max(0, newX), Math.max(0, newY))
     }
 
@@ -2728,12 +2970,16 @@ let isDragging = false; // True while user is drag-selecting
         await ensureCellVisible(next.row, next.col, alignFor(direction))
     }
 
-    /** How many rows fit on screen right now — the step for a page move. */
-    function visibleRowCount(): number {
-        if (!grid || !canvasEl) return 1
-        const size = canvasEl.getBoundingClientRect()
-        const [first, last] = findVisibleRowIdxRange(anchorY, size.height - 50, grid)
-        return Math.max(1, last - first)
+    /** One screen, for a page move: how many rows fit right now, and their
+     *  height together. */
+    function pageSize(g: Grid, canvas: HTMLElement): {rows: number; px: number} {
+        const {height} = canvas.getBoundingClientRect()
+        const [first, last] = findVisibleRowIdxRange(anchorY, height - 50, g)
+        const rows = g.rows.slice(first, Math.max(last, first + 1))
+        return {
+            rows: rows.length,
+            px: rows.reduce((sum, r) => sum + r.height, 0),
+        }
     }
 
     /**
@@ -2741,25 +2987,31 @@ let isDragging = false; // True while user is drag-selecting
      * away, and scroll by one screen so it keeps its place on screen.
      *
      * The row step and the pixel scroll are both derived from the current
-     * viewport so they track each other; very uneven row heights can leave the
+     * viewport so they track each other; uneven row heights can leave the
      * target a little off the edge, which the next arrow key pulls back.
      */
     async function pageMove(direction: 'up' | 'down', extend: boolean) {
         if (!grid || !canvasEl) return
         const corners = extensionCorners()
         if (!corners) return
-        const step = visibleRowCount()
+        const page = pageSize(grid, canvasEl)
         const col = corners.focus.col
+        // A frozen row does not move with the page: go on from the first row
+        // that does.
+        const f = grid.freeze
+        const from =
+            f && f.rowCount > 0 && corners.focus.row <= grid.rows[f.rowCount - 1].idx
+                ? grid.rows[f.rowCount]?.idx ?? corners.focus.row
+                : corners.focus.row
         const row = Math.max(
             0,
-            corners.focus.row + (direction === 'down' ? step : -step)
+            from + (direction === 'down' ? page.rows : -page.rows)
         )
         if (extend) applyExtendedSelection(corners.anchor, {row, col})
         else selectSingleCell(row, col)
-        const page = canvasEl.getBoundingClientRect().height - 50
         const newY = Math.max(
             0,
-            pendingAnchorY + (direction === 'down' ? page : -page)
+            pendingAnchorY + (direction === 'down' ? page.px : -page.px)
         )
         await renderWithAnchor(pendingAnchorX, newY)
     }
@@ -2805,14 +3057,39 @@ let isDragging = false; // True while user is drag-selecting
             if (isErrorMessage(pos)) return
             const size = canvasEl.getBoundingClientRect()
             await renderWithAnchor(
-                Math.max(0, ptToPx(pos.x) - size.width + 100),
-                Math.max(0, ptToPx(pos.y) - size.height + 50)
+                Math.max(0, anchorForRight(widthToPx(pos.x), size.width)),
+                Math.max(0, anchorForBottom(ptToPx(pos.y), size.height))
             )
             return
         }
         // Home keeps the current rows and only returns to column A;
         // Ctrl/⌘+Home goes all the way back to the top-left.
         await renderWithAnchor(0, target === 'sheetStart' ? 0 : pendingAnchorY)
+    }
+
+    // Whether the line before / after the laid-out line at `idx` can be stepped
+    // to without scrolling. The last frozen line and the first scrolling one
+    // are neighbours on the sheet only while the view is scrolled all the way
+    // back (`atStart`).
+    function canStepBack(
+        idx: number,
+        start: number,
+        frozen = 0,
+        atStart: boolean,
+    ): boolean {
+        if (idx <= 0) return false
+        if (frozen > 0 && idx === frozen) return atStart
+        return idx < frozen || idx - 1 >= start
+    }
+    function canStepOn(
+        idx: number,
+        end: number,
+        frozen = 0,
+        atStart: boolean,
+    ): boolean {
+        if (idx < 0) return false
+        if (frozen > 0 && idx === frozen - 1) return atStart
+        return idx < frozen - 1 || idx + 1 <= end
     }
 
     async function moveSelection(direction: 'up' | 'down' | 'left' | 'right') {
@@ -2852,7 +3129,7 @@ let isDragging = false; // True while user is drag-selecting
                 // Check if the row above the merge is visible
                 const [startIdx] = findVisibleRowIdxRange(anchorY, size.height - 50, grid)
                 const idx = grid.rows.findIndex((v) => v.idx === topRow)
-                if (idx >= 0 && idx - 1 >= startIdx) {
+                if (canStepBack(idx, startIdx, grid.freeze?.rowCount, anchorY <= minAnchorY)) {
                     applySelection(grid.rows[idx - 1].idx, leftCol)
                     return
                 }
@@ -2869,7 +3146,7 @@ let isDragging = false; // True while user is drag-selecting
                 // Step past the bottom of the merge; check if that row is visible
                 const [, endIdx] = findVisibleRowIdxRange(anchorY, size.height - 50, grid)
                 const idx = grid.rows.findIndex((v) => v.idx === botRow)
-                if (idx >= 0 && idx + 1 <= endIdx) {
+                if (canStepOn(idx, endIdx, grid.freeze?.rowCount, anchorY <= minAnchorY)) {
                     applySelection(grid.rows[idx + 1].idx, leftCol)
                     return
                 }
@@ -2878,7 +3155,7 @@ let isDragging = false; // True while user is drag-selecting
                 if (isErrorMessage(nextCell)) return
                 const cellPos = await workbook.getCellPosition({ sheetIdx, row: nextCell.y, col: nextCell.x })
                 if (isErrorMessage(cellPos)) return
-                await renderWithAnchor(anchorX, ptToPx(cellPos.y) - size.height + 50)
+                await renderWithAnchor(anchorX, anchorForBottom(ptToPx(cellPos.y), size.height))
                 applySelection(nextCell.y, leftCol)
                 return
             }
@@ -2887,7 +3164,7 @@ let isDragging = false; // True while user is drag-selecting
                 // Check if the column left of the merge is visible
                 const [startIdx] = findVisibleColIdxRange(anchorX, size.width, grid)
                 const idx = grid.columns.findIndex((v) => v.idx === leftCol)
-                if (idx > 0 && idx - 1 >= startIdx) {
+                if (canStepBack(idx, startIdx, grid.freeze?.colCount, anchorX <= minAnchorX)) {
                     applySelection(topRow, grid.columns[idx - 1].idx)
                     return
                 }
@@ -2896,7 +3173,7 @@ let isDragging = false; // True while user is drag-selecting
                 if (isErrorMessage(nextCell)) return
                 const cellPos = await workbook.getCellPosition({ sheetIdx, row: nextCell.y, col: nextCell.x })
                 if (isErrorMessage(cellPos)) return
-                await renderWithAnchor(ptToPx(cellPos.x), anchorY)
+                await renderWithAnchor(widthToPx(cellPos.x), anchorY)
                 applySelection(topRow, nextCell.x)
                 return
             }
@@ -2904,7 +3181,7 @@ let isDragging = false; // True while user is drag-selecting
                 // Step past the right edge of the merge; check if it's visible
                 const [, endIdx] = findVisibleColIdxRange(anchorX, size.width, grid)
                 const idx = grid.columns.findIndex((v) => v.idx === rightCol)
-                if (idx >= 0 && idx + 1 <= endIdx) {
+                if (canStepOn(idx, endIdx, grid.freeze?.colCount, anchorX <= minAnchorX)) {
                     applySelection(topRow, grid.columns[idx + 1].idx)
                     return
                 }
@@ -2913,7 +3190,7 @@ let isDragging = false; // True while user is drag-selecting
                 if (isErrorMessage(nextCell)) return
                 const cellPos = await workbook.getCellPosition({ sheetIdx, row: nextCell.y, col: nextCell.x })
                 if (isErrorMessage(cellPos)) return
-                await renderWithAnchor(ptToPx(cellPos.x) - size.width + 100, anchorY)
+                await renderWithAnchor(anchorForRight(widthToPx(cellPos.x), size.width), anchorY)
                 applySelection(topRow, nextCell.x)
                 return
             }
@@ -3228,13 +3505,11 @@ let isDragging = false; // True while user is drag-selecting
             <!-- Charts: DOM overlay clipped to the data area, positioned from
                  the grid so they scroll with the cells. -->
             {#if grid && chartBoxes.length}
-                <div
-                    class="chart-layer"
-                    style="left: {LeftTop.width}px; top: {LeftTop.height}px; width: calc(100% - {LeftTop.width}px - {showScrollbars ? cfg.scrollbarSize : 0}px); height: calc(100% - {LeftTop.height}px - {showScrollbars ? cfg.scrollbarSize : 0}px);"
-                >
+                {#each chartPanes as pane (pane.key)}
+                <div class="chart-layer" style={chartPaneStyle(pane)}>
                     <!-- Source outlines of the selected chart, under the
                          charts themselves. -->
-                    {#each chartSourceBoxes as src (src.key)}
+                    {#each chartSourceBoxes(pane.grid) as src (src.key)}
                         <div
                             class="chart-source {src.kind}"
                             style="left: {src.left}px; top: {src.top}px; width: {src.width}px; height: {src.height}px; border-color: {src.color};"
@@ -3244,8 +3519,7 @@ let isDragging = false; // True while user is drag-selecting
                         {@const r = displayChartRect(box)}
                         <div
                             class="chart-box"
-                            class:selected={selectedChartId === box.id}
-                            style="left: {r.left}px; top: {r.top}px;"
+                            style="left: {r.left - pane.originX}px; top: {r.top - pane.originY}px;"
                         >
                             {#if box.option}
                                 <ChartView
@@ -3274,7 +3548,22 @@ let isDragging = false; // True while user is drag-selecting
                                 role="presentation"
                                 onmousedown={(e) => onChartMouseDown(e, box.id)}
                             ></div>
-                            {#if selectedChartId === box.id}
+                        </div>
+                    {/each}
+                </div>
+                {/each}
+                <!-- What edits the selected chart, over the whole canvas: a
+                     pane of a few frozen rows would cut the controls off. -->
+                {#each chartBoxes.filter((b) => b.id === selectedChartId) as box (box.id)}
+                    {@const r = chartRectOnCanvas(displayChartRect(box))}
+                    <div
+                        class="chart-layer"
+                        style="left: {LeftTop.width}px; top: {LeftTop.height}px; width: calc(100% - {LeftTop.width}px - {showScrollbars ? cfg.scrollbarSize : 0}px); height: calc(100% - {LeftTop.height}px - {showScrollbars ? cfg.scrollbarSize : 0}px);"
+                    >
+                        <div
+                            class="chart-box selected"
+                            style="left: {r.left}px; top: {r.top}px; width: {r.width}px; height: {r.height}px;"
+                        >
                                 <!-- A chartEx chart has its own editor and
                                      cannot change kind; a preserved chart the
                                      core cannot draw is moved, resized and
@@ -3335,10 +3624,23 @@ let isDragging = false; // True while user is drag-selecting
                                             onChartResizeMouseDown(e, box.id, corner)}
                                     ></div>
                                 {/each}
-                            {/if}
                         </div>
-                    {/each}
-                </div>
+                    </div>
+                {/each}
+            {/if}
+
+            <!-- The edge of the frozen rows and columns -->
+            {#if grid?.freeze && grid.freeze.height > 0}
+                <div
+                    class="freeze-line"
+                    style="left: 0; right: {showScrollbars ? cfg.scrollbarSize : 0}px; top: {LeftTop.height + grid.freeze.height - 1}px; height: 1px;"
+                ></div>
+            {/if}
+            {#if grid?.freeze && grid.freeze.width > 0}
+                <div
+                    class="freeze-line"
+                    style="top: 0; bottom: {showScrollbars ? cfg.scrollbarSize : 0}px; left: {LeftTop.width + grid.freeze.width - 1}px; width: 1px;"
+                ></div>
             {/if}
 
             <!-- Scrollbars -->
@@ -3346,12 +3648,12 @@ let isDragging = false; // True while user is drag-selecting
                 <div class="scrollbar-y" style="width: {cfg.scrollbarSize}px; top: {LeftTop.height}px; bottom: {cfg.scrollbarSize}px;">
                     <Scrollbar
                         orientation="y"
-                        totalLength={documentHeight}
-                        position={anchorY}
-                        visibleLength={visibleHeight}
+                        totalLength={Math.max(0, documentHeight - minAnchorY)}
+                        position={anchorY - minAnchorY}
+                        visibleLength={visibleHeight - (grid?.freeze?.height ?? 0)}
                         onChange={(pos) => {
                             scrollbarRendering = true
-                            renderWithAnchor(anchorX, pos)
+                            renderWithAnchor(anchorX, minAnchorY + pos)
                         }}
                         onBlur={() => { scrollbarRendering = false }}
                     />
@@ -3359,12 +3661,12 @@ let isDragging = false; // True while user is drag-selecting
                 <div class="scrollbar-x" style="height: {cfg.scrollbarSize}px; left: {LeftTop.width}px; right: {cfg.scrollbarSize}px;">
                     <Scrollbar
                         orientation="x"
-                        totalLength={documentWidth}
-                        position={anchorX}
-                        visibleLength={visibleWidth}
+                        totalLength={Math.max(0, documentWidth - minAnchorX)}
+                        position={anchorX - minAnchorX}
+                        visibleLength={visibleWidth - (grid?.freeze?.width ?? 0)}
                         onChange={(pos) => {
                             scrollbarRendering = true
-                            renderWithAnchor(pos, anchorY)
+                            renderWithAnchor(minAnchorX + pos, anchorY)
                         }}
                         onBlur={() => { scrollbarRendering = false }}
                     />
@@ -3439,6 +3741,13 @@ let isDragging = false; // True while user is drag-selecting
 
     .chart-box {
         position: absolute;
+    }
+
+    .freeze-line {
+        position: absolute;
+        background: var(--logisheets-freeze-line, #80868b);
+        pointer-events: none;
+        z-index: 1;
     }
 
     /* Stand-in for a chart kept on save but not drawn here. */

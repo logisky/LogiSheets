@@ -71,6 +71,8 @@ import Switch from '@mui/material/Switch'
 import {isErrorMessage, type SheetInfo} from 'logisheets-web'
 import {StandardColor, StandardFont} from '@/core/standable'
 import {useToast} from '@/ui/notification/useToast'
+import {FreezeMenu} from './freeze-menu'
+import {ToolButton} from './tool-button'
 import {TextField} from '@mui/material'
 import Select, {SelectChangeEvent} from '@mui/material/Select'
 import {Dialog} from '@/ui/dialog'
@@ -199,46 +201,6 @@ export interface ToolbarProps {
 const FONT_PT_CHOICES = [
     8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72,
 ] as const
-
-/**
- * A ribbon button that says what it does.
- *
- * An icon alone only works once you already know the tool — `Merge`, `Wrap` or
- * the trace arrows are unreadable on first contact, and a tooltip does not help
- * someone scanning for a feature they have never seen. So the label ships with
- * the icon and only drops out when the ribbon genuinely runs out of room (see
- * the container query in the stylesheet), which is the order Excel and Sheets
- * degrade in too. `B`/`I`/`U` keep their bare glyphs: those are universal, and
- * labelling them would push everything else off the row.
- */
-const ToolButton: FC<{
-    label: string
-    tip?: string
-    icon: ReactNode
-    onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void
-    disabled?: boolean
-    active?: boolean
-}> = ({label, tip, icon, onClick, disabled, active}) => (
-    <Tooltip title={tip ?? label}>
-        {/* A disabled button fires no events, so the tooltip needs a live
-            wrapper to hang off. */}
-        <span>
-            <button
-                type="button"
-                className={`${styles.toolBtn} ${
-                    active ? styles.toolBtnActive : ''
-                }`}
-                aria-label={label}
-                aria-pressed={active}
-                disabled={disabled}
-                onClick={onClick}
-            >
-                <span className={styles.toolIcon}>{icon}</span>
-                <span className={styles.toolLabel}>{label}</span>
-            </button>
-        </span>
-    </Tooltip>
-)
 
 export const Toolbar = observer(
     ({
@@ -1537,6 +1499,14 @@ export const Toolbar = observer(
                 <div className={styles.ribbon}>
                     {activeTab === 'view' ? (
                         <>
+                            <div className={styles.section}>
+                                <FreezeMenu />
+                            </div>
+                            <Divider
+                                orientation="vertical"
+                                flexItem
+                                className={styles.divider}
+                            />
                             <div className={styles.viewSection}>
                                 {[
                                     {

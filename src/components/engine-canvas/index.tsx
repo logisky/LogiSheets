@@ -74,6 +74,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
     const setSelectionRef = useRef(selectedData$)
     setSelectionRef.current = selectedData$
     const getActiveSheet = useCallback(() => activeSheetRef.current, [])
+    const getGrid = useCallback(() => engine.getGrid(), [engine])
     const setSelection = useCallback(
         (d: SelectedData) => setSelectionRef.current(d),
         []
@@ -281,6 +282,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
                 setActiveSheet={setActiveSheet}
                 subscribeShortcut={subscribeShortcut}
                 clipboard={engine.getDefaultSession()}
+                getGrid={getGrid}
             />
             <HyperlinkDialog
                 dataSvc={dataSvc}

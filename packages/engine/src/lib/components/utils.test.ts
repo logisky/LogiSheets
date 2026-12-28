@@ -1,11 +1,17 @@
 import {describe, expect, it} from 'vitest'
 import type {Grid} from '$types/index'
 import {
+    findVisibleRowIdxRange,
     getReferenceHighlightRects,
+    gridHiddenGaps,
     hiddenLineBoundaries,
     hiddenLineGaps,
+    isCellInGridWindow,
+    visibleRuns,
+    xForColEnd,
     xForColStart,
     xForColStartUnclamped,
+    yForRowEnd,
     yForRowStart,
     yForRowStartUnclamped,
 } from './utils'
@@ -195,5 +201,71 @@ describe('hiddenLineGaps', () => {
         expect(hiddenLineGaps(lines(2, 3), 0, 0)).toEqual([
             {pos: 0, from: 0, to: 1},
         ])
+    })
+})
+
+/** Rows 0–1 and column 0 frozen; scrolled to row 100 and column 20. */
+function frozen(): Grid {
+    return {
+        rows: [0, 1, 100, 101, 102].map((idx) => ({idx, height: 20})),
+        columns: [0, 20, 21].map((idx) => ({idx, width: 100})),
+        anchorX: 2000,
+        anchorY: 2000,
+        subOffsetX: 0,
+        subOffsetY: 0,
+        freeze: {
+            rowCount: 2,
+            colCount: 1,
+            width: 100,
+            height: 40,
+            startX: 0,
+            startY: 0,
+            minAnchorX: 100,
+            minAnchorY: 40,
+        },
+    } as unknown as Grid
+}
+
+describe('a grid with frozen lines', () => {
+    it('places the scrolled lines right after the frozen ones', () => {
+        const g = frozen()
+        expect(yForRowStart(1, g)).toBe(20)
+        expect(yForRowStart(100, g)).toBe(40)
+        expect(yForRowEnd(100, g)).toBe(60)
+        expect(xForColStart(20, g)).toBe(100)
+    })
+
+    it('ends a line that is scrolled past at the split', () => {
+        expect(yForRowEnd(50, frozen())).toBe(40)
+        expect(xForColEnd(5, frozen())).toBe(100)
+    })
+
+    it('has nothing between the frozen lines and the scrolled ones', () => {
+        const g = frozen()
+        expect(isCellInGridWindow(g, 1, 0)).toBe(true)
+        expect(isCellInGridWindow(g, 101, 21)).toBe(true)
+        expect(isCellInGridWindow(g, 50, 0)).toBe(false)
+        expect(isCellInGridWindow(g, 101, 5)).toBe(false)
+        expect(visibleRuns(g.rows, 2)).toEqual([
+            [0, 1],
+            [100, 102],
+        ])
+    })
+
+    it('does not take the lines scrolled past for hidden ones', () => {
+        expect(gridHiddenGaps(frozen(), 'row')).toEqual([])
+        expect(gridHiddenGaps(frozen(), 'col')).toEqual([])
+    })
+
+    it('counts only the scrolling rows as the visible range', () => {
+        expect(findVisibleRowIdxRange(2000, 85, frozen())).toEqual([2, 3])
+    })
+
+    it('draws no highlight for a reference that is scrolled past', () => {
+        const ref = (row1: number, row2: number) =>
+            ({row1, row2, col1: 0, col2: 0}) as never
+        expect(
+            getReferenceHighlightRects([ref(50, 60)], frozen(), 'Sheet1')
+        ).toEqual([])
     })
 })

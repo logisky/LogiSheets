@@ -77,6 +77,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
     const activeSheetRef = useRef(activeSheet)
     activeSheetRef.current = activeSheet
     const getActiveSheet = useCallback(() => activeSheetRef.current, [])
+    const getGrid = useCallback(() => sessionRef.current?.getGrid() ?? null, [])
     const setSelection = useCallback((d: SelectedData) => {
         sessionRef.current?.setSelection(d)
         setSelectedData(d)
@@ -274,6 +275,7 @@ export const SpreadsheetView = observer(function SpreadsheetView({
                 setActiveSheet={setViewSheet}
                 subscribeShortcut={subscribeShortcut}
                 clipboard={session}
+                getGrid={getGrid}
             />
             <HyperlinkDialog
                 dataSvc={dataSvc}

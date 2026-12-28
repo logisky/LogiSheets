@@ -6,6 +6,7 @@
 
 import type {Grid} from 'logisheets-engine'
 import {
+    isCellInGridWindow,
     toA1notation,
     xForColEnd,
     xForColStart,
@@ -50,13 +51,16 @@ export function cellRect(grid: Grid, row: number, col: number): Rect {
 }
 
 export function visible(grid: Grid, c: {row: number; col: number}): boolean {
-    const r0 = grid.rows[0]?.idx
-    const r1 = grid.rows[grid.rows.length - 1]?.idx
-    const c0 = grid.columns[0]?.idx
-    const c1 = grid.columns[grid.columns.length - 1]?.idx
-    if (r0 === undefined || c0 === undefined) return false
-    return c.row >= r0 && c.row <= r1! && c.col >= c0 && c.col <= c1!
+    return isCellInGridWindow(grid, c.row, c.col)
 }
+
+/** Whether any line of `from..=to` is on screen: with frozen lines, the ones
+ *  between the grid's first and last can all be scrolled past. */
+const anyShown = (
+    lines: readonly {idx: number}[],
+    from: number,
+    to: number
+): boolean => lines.some((l) => l.idx >= from && l.idx <= to)
 
 export type Sides = {
     top: boolean
@@ -87,6 +91,8 @@ export function areaBox(
     const clo = Math.max(a.col, c0)
     const chi = Math.min(lastCol, c1)
     if (rlo > rhi || clo > chi) return null
+    if (!anyShown(grid.rows, rlo, rhi) || !anyShown(grid.columns, clo, chi))
+        return null
     const x = LeftTop.width + xForColStart(clo, grid)
     const y = LeftTop.height + yForRowStart(rlo, grid)
     return {
@@ -237,7 +243,7 @@ export function lineRect(
         if (o0 === undefined || o1 === undefined) return null
         const lo = Math.max(l.crossStart, o0)
         const hi = Math.min(l.crossStart + l.crossCount - 1, o1)
-        if (lo > hi) return null
+        if (lo > hi || !anyShown(other, lo, hi)) return null
         const oStart = l.isRow ? xForColStart : yForRowStart
         const oEnd = l.isRow ? xForColEnd : yForRowEnd
         const oOffset = l.isRow ? LeftTop.width : LeftTop.height
@@ -252,13 +258,14 @@ export function lineRect(
 
     if (l.kind === 'removed') {
         if (l.start < first || l.start > last + 1) return null
+        if (!anyShown(along, l.start - 1, l.start)) return null
         const at =
             offset + (l.start > last ? end(last, grid) : start(l.start, grid))
         return box(at, at, across.a, across.b)
     }
     const lo = Math.max(l.start, first)
     const hi = Math.min(l.start + l.count - 1, last)
-    if (lo > hi) return null
+    if (lo > hi || !anyShown(along, lo, hi)) return null
     const a = offset + start(lo, grid)
     const b = offset + end(hi, grid)
     if (l.blockId !== undefined)

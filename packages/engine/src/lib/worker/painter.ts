@@ -135,6 +135,23 @@ export class Painter {
         this._ctx = canvas.getContext('2d') ?? undefined
     }
 
+    /** Run `draw` with everything it paints kept inside `clip`. */
+    public clipped(
+        clip: {x: number; y: number; width: number; height: number} | null,
+        draw: () => void
+    ): void {
+        if (!clip || !this._ctx) {
+            draw()
+            return
+        }
+        this._ctx.save()
+        this._ctx.beginPath()
+        this._ctx.rect(clip.x, clip.y, clip.width, clip.height)
+        this._ctx.clip()
+        draw()
+        this._ctx.restore()
+    }
+
     public render(resp: CellView, anchorX: number, anchorY: number): void {
         if (!this._ctx) return
         this._ctx.save()

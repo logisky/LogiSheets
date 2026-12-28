@@ -17,6 +17,7 @@ import {
     stepOutOfView,
     stepWhere,
     placeOfProp,
+    type ViewWindow,
 } from './review-model'
 import type {TFunction} from 'i18next'
 import {propAddr, propSummary} from './prop-text'
@@ -222,7 +223,7 @@ describe('block line marks', () => {
 })
 
 describe('placeInView / stepOutOfView', () => {
-    const w = {sheetIdx: 0, r0: 0, r1: 20, c0: 0, c1: 10}
+    const w = {sheetIdx: 0, rows: [[0, 20]], cols: [[0, 10]]} as ViewWindow
     const rows = (over: Partial<TempLineChange>): TempLineChange => ({
         sheetIdx: 0,
         crossStart: 0,
@@ -237,7 +238,7 @@ describe('placeInView / stepOutOfView', () => {
     const place = (l: TempLineChange) => reviewPlaces([], lineMarks([l]))[0]
 
     it('sees a sheet row run whatever the columns', () => {
-        expect(placeInView(place(rows({})), {...w, c0: 100, c1: 120})).toBe(
+        expect(placeInView(place(rows({})), {...w, cols: [[100, 120]]})).toBe(
             true
         )
     })
@@ -245,7 +246,7 @@ describe('placeInView / stepOutOfView', () => {
     it('needs a block row run to have some of the block across in view', () => {
         const b = rows({blockId: 1, crossStart: 30, crossCount: 4})
         expect(placeInView(place(b), w)).toBe(false)
-        expect(placeInView(place(b), {...w, c0: 32, c1: 40})).toBe(true)
+        expect(placeInView(place(b), {...w, cols: [[32, 40]]})).toBe(true)
     })
 
     it('counts a gap at the bottom edge as seen', () => {
@@ -294,10 +295,27 @@ describe('block changes', () => {
 
     it('are in view when any of the block shows', () => {
         const [p] = reviewPlaces([], [], [block({})])
-        const w = {sheetIdx: 0, r0: 12, r1: 40, c0: 3, c1: 9}
+        const w = {
+            sheetIdx: 0,
+            rows: [[12, 40]],
+            cols: [[3, 9]],
+        } as ViewWindow
         expect(placeInView(p, w)).toBe(true)
-        expect(placeInView(p, {...w, r0: 13})).toBe(false)
-        expect(placeInView(p, {...w, c0: 4})).toBe(false)
+        expect(placeInView(p, {...w, rows: [[13, 40]]})).toBe(false)
+        expect(placeInView(p, {...w, cols: [[4, 9]]})).toBe(false)
+    })
+
+    it('are out of view between frozen rows and the scrolled ones', () => {
+        const [p] = reviewPlaces([], [], [block({})])
+        const w: ViewWindow = {
+            sheetIdx: 0,
+            rows: [
+                [0, 1],
+                [100, 130],
+            ],
+            cols: [[0, 9]],
+        }
+        expect(placeInView(p, w)).toBe(false)
     })
 })
 

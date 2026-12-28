@@ -81,6 +81,7 @@ ancestor of the grid) to match your app:
 | `--logisheets-header-bg`, `-text`, `-hover` | row and column headers |
 | `--logisheets-header-selected-bg`, `-selected-text` | headers of the selected cells |
 | `--logisheets-line` | hairlines around headers, menus and fields |
+| `--logisheets-freeze-line` | the edge of the frozen rows and columns |
 | `--logisheets-surface`, `--logisheets-text`, `--logisheets-text-muted` | popups and panels |
 | `--logisheets-tooltip-bg` | tooltips |
 | `--logisheets-scroll-track`, `-thumb`, `-thumb-hover` | scrollbars |

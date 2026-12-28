@@ -5,7 +5,7 @@ import {observer} from 'mobx-react-lite'
 import styles from './content.module.scss'
 import {EditBarComponent} from './edit-bar'
 import {SheetsTabComponent} from '@/components/sheets-tab'
-import {Grid} from 'logisheets-engine'
+import {Grid, visibleRuns} from 'logisheets-engine'
 import {SelectedData} from 'logisheets-engine'
 import {SpreadsheetView} from '@/components/spreadsheet-view'
 import {ActiveViewBadge} from '@/components/spreadsheet-view/active-view-badge'
@@ -190,13 +190,12 @@ export const ContentComponent = observer(function ContentComponent({
 
 /** Changes the reviewer cannot see: off this sheet, or scrolled away. */
 function viewWindow(grid: Grid | null, activeSheet: number): ViewWindow | null {
-    const r0 = grid?.rows[0]?.idx
-    const r1 = grid?.rows[grid.rows.length - 1]?.idx
-    const c0 = grid?.columns[0]?.idx
-    const c1 = grid?.columns[grid.columns.length - 1]?.idx
-    if (r0 === undefined || r1 === undefined) return null
-    if (c0 === undefined || c1 === undefined) return null
-    return {sheetIdx: activeSheet, r0, r1, c0, c1}
+    if (!grid?.rows.length || !grid.columns.length) return null
+    return {
+        sheetIdx: activeSheet,
+        rows: visibleRuns(grid.rows, grid.freeze?.rowCount),
+        cols: visibleRuns(grid.columns, grid.freeze?.colCount),
+    }
 }
 
 function outOfView(grid: Grid | null, activeSheet: number): number {

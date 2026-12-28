@@ -224,6 +224,22 @@ export const StarIcon = drawn(
     true
 )
 
+// A table with its frozen row and column tinted. Without the tint it would be
+// `TableIcon`; Lucide's snowflake blurs into a blob at toolbar size.
+export const FreezeIcon = drawn(
+    'Freeze',
+    <>
+        <path
+            d="M5 3h14a2 2 0 0 1 2 2v4H9v12H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"
+            fill="currentColor"
+            fillOpacity={0.25}
+            stroke="none"
+        />
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18M9 3v18" />
+    </>
+)
+
 // Lucide dropped brand marks; this is the outline the design file uses.
 export const GithubIcon = drawn(
     'Github',

@@ -4,7 +4,7 @@ import {useCallback, useEffect, useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import {Box, Tooltip} from '@mui/material'
 import type {Grid} from 'logisheets-engine'
-import {xForColStart, yForRowStart} from 'logisheets-engine'
+import {visibleRuns, xForColStart, yForRowStart} from 'logisheets-engine'
 import type {CellInfo} from 'logisheets-web'
 import {isErrorMessage} from 'logisheets-web'
 import {interpretValidation} from 'logisheets-core'
@@ -46,47 +46,54 @@ export const DataValidationOverlay = observer(function DataValidationOverlay({
     const rows = grid.rows
     const cols = grid.columns
     const hasWindow = rows.length > 0 && cols.length > 0
-    const r0 = hasWindow ? rows[0].idx : 0
-    const r1 = hasWindow ? rows[rows.length - 1].idx : 0
-    const c0 = hasWindow ? cols[0].idx : 0
-    const c1 = hasWindow ? cols[cols.length - 1].idx : 0
+    // Frozen lines and the scrolled ones are read apart: the rows between them
+    // are scrolled past, and there can be hundreds of thousands.
+    const rowRuns = visibleRuns(rows, grid.freeze?.rowCount)
+    const colRuns = visibleRuns(cols, grid.freeze?.colCount)
     // Re-fetch only when the visible window (not every scroll pixel) changes.
-    const boundsKey = `${r0},${c0},${r1},${c1},${hasWindow ? 1 : 0}`
+    const boundsKey = JSON.stringify([rowRuns, colRuns])
 
     const refresh = useCallback(async () => {
         if (!hasWindow) {
             setInvalid([])
             return
         }
-        const cells = await workbook.getCells({
-            sheetIdx: activeSheet,
-            startRow: r0,
-            startCol: c0,
-            endRow: r1,
-            endCol: c1,
-        })
-        if (isErrorMessage(cells)) {
-            setInvalid([])
-            return
-        }
-        const width = c1 - c0 + 1
-        const out: InvalidCell[] = []
-        cells.forEach((ci: CellInfo, idx: number) => {
-            const shadow = ci.validationShadow
-            if (shadow === undefined) return
-            const violation = interpretValidation(
-                {sheetIdx: activeSheet, row: 0, col: 0, formula: ''},
-                shadow as never
+        const windows = rowRuns.flatMap(([r0, r1]) =>
+            colRuns.map(([c0, c1]) => ({r0, r1, c0, c1}))
+        )
+        const read = await Promise.all(
+            windows.map(({r0, r1, c0, c1}) =>
+                workbook.getCells({
+                    sheetIdx: activeSheet,
+                    startRow: r0,
+                    startCol: c0,
+                    endRow: r1,
+                    endCol: c1,
+                })
             )
-            if (!violation) return
-            out.push({
-                row: r0 + Math.floor(idx / width),
-                col: c0 + (idx % width),
-                message: violation.message,
+        )
+        const out: InvalidCell[] = []
+        read.forEach((cells, i) => {
+            if (isErrorMessage(cells)) return
+            const {r0, c0, c1} = windows[i]
+            const width = c1 - c0 + 1
+            cells.forEach((ci: CellInfo, idx: number) => {
+                const shadow = ci.validationShadow
+                if (shadow === undefined) return
+                const violation = interpretValidation(
+                    {sheetIdx: activeSheet, row: 0, col: 0, formula: ''},
+                    shadow as never
+                )
+                if (!violation) return
+                out.push({
+                    row: r0 + Math.floor(idx / width),
+                    col: c0 + (idx % width),
+                    message: violation.message,
+                })
             })
         })
         setInvalid(out)
-        // boundsKey captures r0/c0/r1/c1/hasWindow.
+        // boundsKey captures the runs and hasWindow.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [workbook, activeSheet, boundsKey])
 

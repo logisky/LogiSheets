@@ -78,6 +78,7 @@ pub use controller::{
 };
 pub use exclusive::{Appendix, AppendixWithCell};
 pub use logisheets_workbook::prelude::SerdeErr;
+pub use workbook::freeze::FreezePanes;
 
 pub use logisheets_base::BlockId;
 pub use logisheets_base::async_func::AsyncCalcResult;

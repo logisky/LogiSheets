@@ -21,6 +21,7 @@ export {
     xForColStart,
     xForColEnd,
     yForRowStart,
+    visibleRuns,
     yForRowEnd,
     getPosition,
     getSelectedCellRange,
@@ -71,6 +72,7 @@ export type {EnumInfo, EnumVariant, FieldInfo, FieldTypeEnum} from './block'
 // Re-export types
 export type {
     Grid,
+    GridFreeze,
     Row,
     Column,
     Range,

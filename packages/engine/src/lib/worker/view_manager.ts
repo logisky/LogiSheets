@@ -6,6 +6,7 @@ import type {
     DisplayWindowWithStartPoint,
     BlockDisplayInfo,
     Comment,
+    MergeCell,
 } from 'logisheets-web'
 import {isErrorMessage} from 'logisheets-web'
 import type {IWorkbookWorker, Result} from './types'
@@ -120,6 +121,11 @@ export class CellView {
         return this.data.flatMap((d) => d.mergeCells)
     }
 
+    /** The merges that touch the view, each with its full extent. */
+    public get sheetMerges(): readonly MergeCell[] {
+        return this.data.flatMap((d) => d.sheetMerges)
+    }
+
     public get blocks(): readonly BlockDisplayInfo[] {
         const set = new Set()
         const result: BlockDisplayInfo[] = []
@@ -153,6 +159,9 @@ export class CellViewData {
     /** Each column's hidden flag, by column index — a fit leaves hidden
      *  columns alone. */
     public colMeta: ReadonlyMap<number, {hidden: boolean}> = new Map()
+
+    /** The merges behind `mergeCells`, not cut to the window. Same order. */
+    public sheetMerges: readonly MergeCell[] = []
 
     constructor(
         public rows: readonly RenderCell[],
@@ -240,6 +249,59 @@ export class ViewManager {
         })
         if (isErrorMessage(pos)) return {startX: w.startX, startY: w.startY}
         return {startX: pos.x, startY: pos.y}
+    }
+
+    /**
+     * Give every merge that reaches past the window its real place and its
+     * first cell's content. The window cuts such a merge to what it covers, so
+     * its text would be laid out in the visible part alone, and be missing
+     * once the first cell is scrolled away or in another pane.
+     */
+    public placeMerges(view: CellView): void {
+        for (const chunk of view.data) {
+            chunk.sheetMerges.forEach((m, i) => {
+                const cell = chunk.mergeCells[i]
+                const c = cell.coordinate
+                if (
+                    c.startRow === m.startRow &&
+                    c.startCol === m.startCol &&
+                    c.endRow === m.endRow &&
+                    c.endCol === m.endCol
+                )
+                    return
+                const at = (row: number, col: number) =>
+                    this._workbook.getCellPosition({
+                        sheetIdx: this._sheetIdx,
+                        row,
+                        col,
+                    })
+                const from = at(m.startRow, m.startCol)
+                const to = at(m.endRow + 1, m.endCol + 1)
+                const info = this._workbook.getCell({
+                    sheetIdx: this._sheetIdx,
+                    row: m.startRow,
+                    col: m.startCol,
+                })
+                if (
+                    isErrorMessage(from) ||
+                    isErrorMessage(to) ||
+                    isErrorMessage(info)
+                )
+                    return
+                cell.setPosition(
+                    new Range()
+                        .setStartRow(ptToPx(from.y))
+                        .setEndRow(ptToPx(to.y))
+                        .setStartCol(widthToPx(from.x))
+                        .setEndCol(widthToPx(to.x))
+                ).setInfo(
+                    info,
+                    () => new StandardCell(),
+                    () => new StandardValue(),
+                    () => new StandardStyle()
+                )
+            })
+        }
     }
 
     public getViewResponse(
@@ -525,5 +587,6 @@ function parseDisplayWindow(
     )
     data.rowMeta = rowMeta
     data.colMeta = colMeta
+    data.sheetMerges = window.window.mergeCells
     return data
 }

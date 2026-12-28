@@ -12888,3 +12888,63 @@ fn default_sizes_ignore_custom_flags() {
     assert!((pos.y - 2. * 14.25).abs() < 1e-9);
     assert!((pos.x - (20. + 9. + 9.)).abs() < 1e-9);
 }
+
+#[test]
+fn frozen_panes_follow_edits_undo_and_a_save() {
+    use crate::FreezePanes;
+    use crate::edit_action::{DeleteCols, InsertRows, SetFreezePanes, StatusCode};
+
+    fn apply(wb: &mut Workbook, payload: EditPayload) -> StatusCode {
+        wb.handle_action(EditAction::Payloads(PayloadsAction {
+            payloads: vec![payload],
+            undoable: true,
+            init: false,
+        }))
+        .status
+    }
+    let freeze_of = |wb: &Workbook| wb.get_all_sheet_info()[0].freeze;
+    let set = |row_count, col_count| {
+        EditPayload::SetFreezePanes(SetFreezePanes {
+            sheet_idx: 0,
+            start_row: 0,
+            row_count,
+            start_col: 0,
+            col_count,
+        })
+    };
+
+    let mut wb = Workbook::default();
+    assert_eq!(freeze_of(&wb), None);
+    assert!(matches!(apply(&mut wb, set(2, 1)), StatusCode::Ok(_)));
+    let insert = InsertRows {
+        sheet_idx: 0,
+        start: 1,
+        count: 1,
+    };
+    apply(&mut wb, EditPayload::InsertRows(insert));
+    assert_eq!(freeze_of(&wb), FreezePanes::new(0, 3, 0, 1));
+    wb.undo();
+    assert_eq!(freeze_of(&wb), FreezePanes::new(0, 2, 0, 1));
+
+    // Freezing the whole sheet would leave nothing to scroll.
+    assert!(matches!(
+        apply(&mut wb, set(1_048_576, 0)),
+        StatusCode::Err(_)
+    ));
+
+    let saved = wb.save().unwrap();
+    let mut again = Workbook::from_file(&saved, "freeze.xlsx".to_string()).unwrap();
+    assert_eq!(freeze_of(&again), FreezePanes::new(0, 2, 0, 1));
+
+    let delete = DeleteCols {
+        sheet_idx: 0,
+        start: 0,
+        count: 1,
+    };
+    apply(&mut again, EditPayload::DeleteCols(delete));
+    assert_eq!(freeze_of(&again), FreezePanes::new(0, 2, 0, 0));
+    apply(&mut again, set(0, 0));
+    let saved = again.save().unwrap();
+    let last = Workbook::from_file(&saved, "freeze.xlsx".to_string()).unwrap();
+    assert_eq!(freeze_of(&last), None);
+}
