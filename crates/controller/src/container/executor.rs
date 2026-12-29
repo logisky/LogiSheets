@@ -213,14 +213,8 @@ impl ContainerExecutor {
                     .fetch_sheet_id_by_index(p.sheet_idx)
                     .map_err(|l| BasicError::SheetIdxExceed(l))?;
                 let mut exec_ctx = self;
-                let anchor_x = p.cells[0].coordinate.row;
-                let anchor_y = p.cells[0].coordinate.col;
-                for cell in p.cells {
-                    let cell_id = ctx.fetch_cell_id(
-                        &sheet_id,
-                        cell.coordinate.row - anchor_x + p.start_row,
-                        cell.coordinate.col - anchor_y + p.start_col,
-                    )?;
+                for (row, col, cell) in p.placed()? {
+                    let cell_id = ctx.fetch_cell_id(&sheet_id, row, col)?;
                     // Paste / fill lands on whatever the target rectangle
                     // covers, which may include a block's computed column.
                     // Skip those cells rather than refusing the whole
@@ -229,9 +223,10 @@ impl ContainerExecutor {
                         continue;
                     }
                     let cell_value = match cell.value {
-                        crate::Value::Str(s) => {
-                            CellValue::from_string(s, &mut |t| -> TextId { ctx.fetch_text_id(t) })
-                        }
+                        // Already known to be text, so it is not read again:
+                        // `001` must not come back as the number 1.
+                        crate::Value::Str(s) if s.is_empty() => CellValue::Blank,
+                        crate::Value::Str(s) => CellValue::String(ctx.fetch_text_id(&s)),
                         crate::Value::Bool(b) => CellValue::Boolean(b),
                         crate::Value::Number(n) => CellValue::Number(n),
                         crate::Value::Error(e) => {
@@ -240,6 +235,8 @@ impl ContainerExecutor {
                         crate::Value::Empty => CellValue::Blank,
                     };
                     let new_id = ctx.insert_style(cell.style.clone())?;
+                    exec_ctx.value_changed.push((sheet_id, cell_id));
+                    exec_ctx.style_changed.push((sheet_id, cell_id));
                     if let Some(c) = exec_ctx.container.get_cell_mut(sheet_id, &cell_id) {
                         c.style = new_id;
                         c.value = cell_value;

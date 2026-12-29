@@ -77,15 +77,13 @@ impl ExclusiveManagerExecutor {
                     .fetch_sheet_id_by_index(p.sheet_idx)
                     .map_err(|l| Error::Basic(BasicError::SheetIdxExceed(l)))?;
 
-                let anchor_x = p.cells[0].coordinate.row;
-                let anchor_y = p.cells[0].coordinate.col;
-
-                for cell in p.cells {
-                    let cell_id = ctx.fetch_cell_id(
-                        &sheet_id,
-                        cell.coordinate.row - anchor_x + p.start_row,
-                        cell.coordinate.col - anchor_y + p.start_col,
-                    )?;
+                for (row, col, cell) in p.placed()? {
+                    // Only a block cell can carry one; most cells have none
+                    // and may land anywhere.
+                    if cell.appendix.is_empty() {
+                        continue;
+                    }
+                    let cell_id = ctx.fetch_cell_id(&sheet_id, row, col)?;
                     match cell_id {
                         CellId::BlockCell(block_cell_id) => {
                             cell.appendix.iter().for_each(|appendix| {

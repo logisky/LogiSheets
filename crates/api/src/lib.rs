@@ -67,8 +67,8 @@ pub use logisheets_controller::api::{
     BlockOpForPayload, BlockOpPolicy, BlockSortOrder, CellInfo, CellRefRange, CfRuleInfo,
     DataValidationInfo, DataValidationVerdict, DefinedNameInfo, DependentCell, DuplicateBlockKey,
     EarlierCellWrite, EnumSetInfo, EnumVariantInfo, FieldValidationVerdict, FillRange,
-    HyperlinkInfo, PivotExcelNote, PivotPlan, PivotSpecParts, ReproducibleCell, SaveFileResult,
-    SheetCoordinate, SheetDimension, Workbook, Worksheet,
+    HyperlinkInfo, MoveCellsRange, MovePlan, PivotExcelNote, PivotPlan, PivotSpecParts,
+    ReproducibleCell, SaveFileResult, SheetCoordinate, SheetDimension, Workbook, Worksheet,
 };
 
 // Re-export display types
@@ -92,9 +92,9 @@ pub use logisheets_controller::edit_action::{
     InsertColsInBlock, InsertRows, InsertRowsInBlock, LineFormatBrush, LineStyleUpdate, MergeCells,
     ModifyPolicy, MoveBlock, OfPieSplitUpdate, PayloadsAction, RemoveBlock, RemoveHyperlink,
     RemoveName, RenameName, ReproduceCells, ResizeBlock, SetBlockDescription, SetBlockPermissions,
-    SetBlockSources, SetCellImage, SetColWidth, SetHyperlink, SetRowHeight, SetSheetColor,
-    SetSheetVisible, SheetCellId, SheetRename, SplitMergedCells, StatusCode, StyleUpdateType,
-    UpsertFieldRenderInfo, VerticalAlignment,
+    SetBlockSources, SetCellImage, SetColWidth, SetFreezePanes, SetHyperlink, SetRowHeight,
+    SetSheetColor, SetSheetVisible, SheetCellId, SheetRename, SplitMergedCells, StatusCode,
+    StyleUpdateType, UpsertFieldRenderInfo, VerticalAlignment,
 };
 
 // Re-export style types
@@ -114,7 +114,9 @@ pub use logisheets_controller::sid_assigner::ShadowKind;
 pub use logisheets_controller::checkpoint_manager::{CheckpointManager, CheckpointMeta};
 
 // Re-export value and style types
-pub use logisheets_controller::{Appendix, AppendixWithCell, Comment, MergeCell, Style, Value};
+pub use logisheets_controller::{
+    Appendix, AppendixWithCell, Comment, FreezePanes, MergeCell, Style, Value,
+};
 
 // Re-export FormulaDisplayInfo and lex functions
 pub use logisheets_controller::{FormulaDisplayInfo, lex_and_fmt, lex_success};

@@ -2,7 +2,7 @@ mod external_links;
 mod sheet;
 mod sst;
 mod styles;
-mod utils;
+pub(crate) mod utils;
 mod vertex;
 
 use logisheets_base::id_fetcher::SheetIdFetcherTrait;
@@ -30,6 +30,7 @@ use logisheets_base::SheetId;
 use std::sync::Arc;
 
 use self::sheet::{load_hyperlinks, load_preserved_parts, load_sheet_views};
+use crate::workbook::freeze::load_freeze;
 pub struct SheetIdFetcher<'a> {
     pub sheet_id_manager: &'a mut SheetIdManager,
 }
@@ -430,6 +431,7 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
                 }
                 if let Some(sheet_views) = &ws.worksheet_part.sheet_views {
                     load_sheet_views(&mut settings, sheet_id, sheet_views);
+                    sheet_info_manager.set_freeze(sheet_id, load_freeze(sheet_views));
                 }
                 if let Some(sheet_pr) = &ws.worksheet_part.sheet_pr {
                     load_sheet_pr(&mut sheet_info_manager, sheet_id, sheet_pr);

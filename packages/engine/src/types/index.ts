@@ -32,13 +32,36 @@ export interface Column {
 }
 
 /**
+ * The frozen part of a view. Its lines come first in `Grid.rows` /
+ * `Grid.columns`, directly followed on screen by the scrolling ones, so a jump
+ * in `idx` there means "scrolled past", not "hidden". On an axis with frozen
+ * lines the view scrolls by whole lines and its `subOffset` is 0.
+ */
+export interface GridFreeze {
+    /** How many of the laid-out rows / columns are frozen. */
+    rowCount: number
+    colCount: number
+    /** The canvas px they take. */
+    width: number
+    height: number
+    /** Document px of the frozen part's top-left. */
+    startX: number
+    startY: number
+    /** The least the rest can be scrolled to: `Grid.anchorX` / `anchorY` when
+     *  its first line directly follows the frozen ones. */
+    minAnchorX: number
+    minAnchorY: number
+}
+
+/**
  * What one render produced for one view: the resolved viewport and the
  * rows/columns (including partially visible ones) it painted, in order.
  * Overlays (selection, headers, block chrome) must be positioned from THIS
  * grid rather than recomputed, so they match the pixels on the canvas.
  */
 export interface Grid {
-    /** Viewport top-left in document CSS px, as resolved by the worker. */
+    /** Viewport top-left in document CSS px, as resolved by the worker. With
+     *  frozen lines: the top-left of the part that scrolls. */
     anchorX: number
     anchorY: number
     /**
@@ -50,6 +73,8 @@ export interface Grid {
     subOffsetY: number
     rows: readonly Row[]
     columns: readonly Column[]
+    /** Set while rows or columns are frozen. */
+    freeze?: GridFreeze
     mergeCells?: readonly MergeCell[]
     /** Visible cells that are links (`CellInfo.isHyperlink`). */
     hyperlinks?: readonly {row: number; col: number}[]

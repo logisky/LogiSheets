@@ -102,6 +102,7 @@ pub struct SheetInfo {
     pub hidden: bool,
     /// ARGB hex as stored (see `SetSheetColor`); `""` when unset.
     pub tab_color: String,
+    pub freeze: Option<crate::FreezePanes>,
 }
 
 #[derive(Debug, Clone, TS)]

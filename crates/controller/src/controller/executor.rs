@@ -445,6 +445,11 @@ impl<'a> Executor<'a> {
                     header_updated.insert(sheet_id);
                 }
             }
+            EditPayload::SetFreezePanes(p) => {
+                if let Some(sheet_id) = result.status.sheet_info_manager.get_sheet_id(p.sheet_idx) {
+                    header_updated.insert(sheet_id);
+                }
+            }
             EditPayload::SetVisible(p) => {
                 if let Some(sheet_id) = result.status.sheet_info_manager.get_sheet_id(p.sheet_idx) {
                     header_updated.insert(sheet_id);

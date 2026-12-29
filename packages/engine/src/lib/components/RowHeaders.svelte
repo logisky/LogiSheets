@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { Grid } from '$types/index'
     import HeaderResizer from './HeaderResizer.svelte'
-    import { hiddenLineGaps, hostWindow } from './utils'
+    import { gridHiddenGaps, hostWindow } from './utils'
     import UnhideHandle from './UnhideHandle.svelte'
 
     interface Props {
@@ -105,14 +105,7 @@
         return result
     }
 
-    const gaps = $derived(
-        grid
-            ? hiddenLineGaps(
-                  grid.rows.map((r) => ({ idx: r.idx, size: r.height })),
-                  grid.anchorY, grid.subOffsetY,
-              )
-            : [],
-    )
+    const gaps = $derived(grid ? gridHiddenGaps(grid, 'row') : [])
 
     // Double-clicking a boundary fits the line before it — unless lines are
     // hidden there: then, as in Excel, it shows them again.

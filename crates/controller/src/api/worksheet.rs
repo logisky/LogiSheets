@@ -44,14 +44,14 @@ use super::{CellRefRange, DependentCell, ReproducibleCell, SheetCoordinate, Shee
 /// A dependency-graph range vertex resolved to a concrete rectangle (internal to
 /// the dependency-tracking API). `all_rows`/`all_cols` mark whole-column /
 /// whole-row references, whose row/col bounds are unbounded.
-struct ResolvedRect {
+pub(super) struct ResolvedRect {
     sheet_id: SheetId,
-    r0: usize,
-    c0: usize,
-    r1: usize,
-    c1: usize,
-    all_rows: bool,
-    all_cols: bool,
+    pub(super) r0: usize,
+    pub(super) c0: usize,
+    pub(super) r1: usize,
+    pub(super) c1: usize,
+    pub(super) all_rows: bool,
+    pub(super) all_cols: bool,
 }
 
 impl ResolvedRect {
@@ -260,6 +260,24 @@ impl<'a> Worksheet<'a> {
             .formula_manager
             .formulas
             .contains_key(&(self.sheet_id, *cell_id))
+    }
+
+    pub(super) fn sheet_id(&self) -> SheetId {
+        self.sheet_id
+    }
+
+    /// Whether the cell's formula is its block field's, not its own.
+    pub(super) fn is_computed(&self, cell_id: &CellId) -> bool {
+        let CellId::BlockCell(cell) = cell_id else {
+            return false;
+        };
+        let status = &self.controller.status;
+        let analysis =
+            crate::connectors::analysis_of(&status.navigator, self.sheet_id, cell.block_id);
+        status
+            .block_schema_manager
+            .formula_for_block_cell(self.sheet_id, cell, analysis)
+            .is_some()
     }
 
     /// Unparse the formula at `cell_id`, shifting every relative reference
@@ -1330,8 +1348,8 @@ impl<'a> Worksheet<'a> {
         Ok(res)
     }
 
-    /// Snapshot a cell's value, raw style and appendices for `ReproduceCells`
-    /// (copy/paste). Formulas are not captured.
+    /// Snapshot a cell's value, formula, raw style and appendices for
+    /// `ReproduceCells` (copy/paste).
     pub fn get_reproducible_cell(&self, row: usize, col: usize) -> Result<ReproducibleCell> {
         let cell_id = self
             .controller
@@ -1353,6 +1371,10 @@ impl<'a> Worksheet<'a> {
         Ok(ReproducibleCell {
             coordinate: SheetCoordinate { row, col },
             value,
+            formula: self
+                .has_formula(&cell_id)
+                .then(|| self.get_formula_by_id(&cell_id))
+                .transpose()?,
             style,
             appendix,
         })
@@ -2415,7 +2437,11 @@ impl<'a> Worksheet<'a> {
     }
 
     /// Resolve a normal-range vertex to a rectangle. Block/ephemeral → None.
-    fn resolve_range_rect(&self, sheet_id: SheetId, range_id: RangeId) -> Option<ResolvedRect> {
+    pub(super) fn resolve_range_rect(
+        &self,
+        sheet_id: SheetId,
+        range_id: RangeId,
+    ) -> Option<ResolvedRect> {
         let range = self
             .controller
             .status

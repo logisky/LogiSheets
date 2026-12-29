@@ -2,6 +2,7 @@ import Menu, {type MenuProps} from '@mui/material/Menu'
 import MenuItem, {type MenuItemProps} from '@mui/material/MenuItem'
 import ListItemIcon from '@mui/material/ListItemIcon'
 import ListItemText from '@mui/material/ListItemText'
+import Typography from '@mui/material/Typography'
 import type {ReactNode} from 'react'
 import type {SxProps, Theme} from '@mui/material/styles'
 import {useHostDocument} from '@/ui/popout-window'
@@ -78,12 +79,15 @@ export interface ContextMenuItemProps extends MenuItemProps {
     icon?: ReactNode
     /** Destructive action styling (red text + icon). */
     danger?: boolean
+    /** The keys that do the same, shown at the right edge. */
+    shortcut?: string
 }
 
 /** MUI `<MenuItem>` with a fixed icon slot + label, pre-styled to match. */
 export function ContextMenuItem({
     icon,
     danger,
+    shortcut,
     children,
     sx,
     ...props
@@ -95,6 +99,11 @@ export function ContextMenuItem({
         >
             {icon !== undefined && <ListItemIcon>{icon}</ListItemIcon>}
             <ListItemText>{children}</ListItemText>
+            {shortcut && (
+                <Typography variant="body2" color="text.secondary">
+                    {shortcut}
+                </Typography>
+            )}
         </MenuItem>
     )
 }

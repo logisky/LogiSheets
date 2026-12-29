@@ -8,7 +8,8 @@ import type {ColFitWidth, Grid, RowFitHeight} from '$types/index'
 import type {IWorkbookWorker, Result} from './types'
 import {OffscreenRenderName} from './types'
 import {ViewManager} from './view_manager'
-import type {CellView} from './view_manager'
+import {CellView} from './view_manager'
+import {layoutPanes} from './panes'
 import {Painter, setShowCellValues, setShowFormulas} from './painter'
 import {Pool} from './pool'
 import {setGridVisibility} from './border_helper'
@@ -172,76 +173,55 @@ export class OffscreenWorkerService {
         // After scale, clearRect uses CSS pixel coordinates
         ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr)
 
-        const viewManager = new ViewManager(this._workbook, sheetIdx, pool)
-
+        const sheets = this._workbook.getAllSheetInfo()
         // Pass CSS pixel dimensions - all position values are in CSS pixels
-        const viewResponse = viewManager.getViewResponse(
+        const layout = layoutPanes(
+            this._workbook,
+            sheetIdx,
+            pool,
+            isErrorMessage(sheets) ? undefined : sheets[sheetIdx]?.freeze,
             anchorX,
             anchorY,
-            canvas.height / dpr,
-            canvas.width / dpr
+            canvas.width / dpr,
+            canvas.height / dpr
         )
-        if (isErrorMessage(viewResponse)) return viewResponse
+        if (isErrorMessage(layout)) return layout
 
-        state.anchorX = viewResponse.anchorX
-        state.anchorY = viewResponse.anchorY
+        state.anchorX = layout.anchorX
+        state.anchorY = layout.anchorY
         this._painter.setCanvas(canvas)
-        this._painter.render(
-            viewResponse.data,
-            viewResponse.anchorX,
-            viewResponse.anchorY
-        )
+        for (const pane of layout.panes) {
+            this._painter.clipped(pane.clip, () => {
+                this._painter.render(pane.view, pane.originX, pane.originY)
+                // Cell images go on top of the grid. They read the view, which
+                // is released to the pool below.
+                this._renderCellImages(
+                    canvasId,
+                    sheetId,
+                    pane.view,
+                    pane.originX,
+                    pane.originY
+                )
+            })
+        }
 
-        // Draw cell images on top of the grid. Uses viewResponse.data (released to
-        // the pool below), so must run before that release.
-        this._renderCellImages(
-            canvasId,
-            sheetId,
-            viewResponse.data,
-            viewResponse.anchorX,
-            viewResponse.anchorY
-        )
-
-        // Include all visible rows/columns (including partially visible ones)
-        // A row/column is visible if its end position extends beyond the anchor
-        const visibleRows = viewResponse.data.rows.filter(
-            (r) => r.position.endRow > viewResponse.anchorY
-        )
-        const visibleCols = viewResponse.data.cols.filter(
-            (c) => c.position.endCol > viewResponse.anchorX
-        )
-        const rows = visibleRows.map((r) => ({
+        const rows = layout.rows.map((r) => ({
             idx: r.coordinate.startRow,
             height: r.position.height,
         }))
-        const columns = visibleCols.map((c) => ({
+        const columns = layout.cols.map((c) => ({
             idx: c.coordinate.startCol,
             width: c.position.width,
         }))
-        // Sub-row/col offset: pixels by which the first visible row/col is
-        // scrolled past the canvas top/left. Overlay helpers subtract this so
-        // their results stay in canvas-pixel space.
-        const subOffsetY =
-            visibleRows.length > 0
-                ? viewResponse.anchorY - visibleRows[0].position.startRow
-                : 0
-        const subOffsetX =
-            visibleCols.length > 0
-                ? viewResponse.anchorX - visibleCols[0].position.startCol
-                : 0
-        const mergeCells = viewResponse.data.mergeCells.map((m) => ({
-            startRow: m.coordinate.startRow,
-            startCol: m.coordinate.startCol,
-            endRow: m.coordinate.endRow,
-            endCol: m.coordinate.endCol,
-        }))
-
-        const hyperlinks = viewResponse.data.cells
-            .filter((c) => c.info?.isHyperlink)
-            .map((c) => ({
-                row: c.coordinate.startRow,
-                col: c.coordinate.startCol,
-            }))
+        const views = new CellView(layout.panes.flatMap((p) => p.view.data))
+        const hyperlinks = layout.panes.flatMap((p) =>
+            p.view.cells
+                .filter((c) => c.info?.isHyperlink)
+                .map((c) => ({
+                    row: c.coordinate.startRow,
+                    col: c.coordinate.startCol,
+                }))
+        )
 
         const getRowHeight = (rowIdx: number): number | undefined => {
             const r = this._workbook
@@ -281,22 +261,23 @@ export class OffscreenWorkerService {
         const nextColWidth = getColWidth(nextCol)
 
         const result: Grid = {
-            anchorX: viewResponse.anchorX,
-            anchorY: viewResponse.anchorY,
-            subOffsetX,
-            subOffsetY,
+            anchorX: layout.anchorX,
+            anchorY: layout.anchorY,
+            subOffsetX: layout.subOffsetX,
+            subOffsetY: layout.subOffsetY,
             rows,
             columns,
-            mergeCells,
+            freeze: layout.freeze,
+            mergeCells: layout.merges,
             hyperlinks,
-            blockInfos: viewResponse.data.blocks,
+            blockInfos: views.blocks,
             preRowHeight,
             preColWidth,
             nextRowHeight,
             nextColWidth,
         }
 
-        pool.releaseCellView(viewResponse.data)
+        layout.panes.forEach((p) => pool.releaseCellView(p.view))
 
         return result
     }

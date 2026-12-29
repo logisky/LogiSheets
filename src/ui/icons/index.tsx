@@ -26,7 +26,10 @@ import {
     ChevronUp,
     CircleMinus,
     CircleQuestionMark,
+    ClipboardPaste,
+    ClipboardType,
     Columns3,
+    Copy,
     Database,
     Download,
     Eraser,
@@ -85,6 +88,7 @@ import {
     WrapText,
     X,
     type LucideIcon,
+    Scissors,
 } from 'lucide-react'
 import {forwardRef, type ReactNode} from 'react'
 
@@ -154,6 +158,8 @@ export const CraftIcon = icon(Puzzle)
 export const DatabaseIcon = icon(Database)
 export const DeleteIcon = icon(Trash2)
 export const DownloadIcon = icon(Download)
+export const CopyIcon = icon(Copy)
+export const CutIcon = icon(Scissors)
 export const DragHandleIcon = icon(GripVertical)
 export const EditIcon = icon(PencilLine)
 export const EraserIcon = icon(Eraser)
@@ -218,6 +224,22 @@ export const StarIcon = drawn(
     true
 )
 
+// A table with its frozen row and column tinted. Without the tint it would be
+// `TableIcon`; Lucide's snowflake blurs into a blob at toolbar size.
+export const FreezeIcon = drawn(
+    'Freeze',
+    <>
+        <path
+            d="M5 3h14a2 2 0 0 1 2 2v4H9v12H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"
+            fill="currentColor"
+            fillOpacity={0.25}
+            stroke="none"
+        />
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18M9 3v18" />
+    </>
+)
+
 // Lucide dropped brand marks; this is the outline the design file uses.
 export const GithubIcon = drawn(
     'Github',
@@ -267,3 +289,5 @@ export const BorderRightIcon = border('BorderRight', ['right'])
 export const BorderBottomIcon = border('BorderBottom', ['bottom'])
 export const BorderLeftIcon = border('BorderLeft', ['left'])
 export const BorderClearIcon = border('BorderClear', [])
+export const PasteIcon = icon(ClipboardPaste)
+export const PasteValuesIcon = icon(ClipboardType)

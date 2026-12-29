@@ -22,7 +22,7 @@ use crate::{
     id_manager::SheetIdManager,
     navigator::SheetNav,
     settings::Settings,
-    workbook::sheet_info_manager::SheetInfoManager,
+    workbook::{freeze::save_freeze, sheet_info_manager::SheetInfoManager},
 };
 
 use super::{SaverTrait, error::SaveError};
@@ -274,7 +274,10 @@ fn save_worksheet_part<S: SaverTrait>(
     let merge_cells = save_merge_cells(sheet_id, attachment_manager, saver);
     let sheet_pr = save_sheet_pr(sheet_id, sheet_info_manager, saver);
     let sheet_format_pr = settings.sheet_format_pr.get(&sheet_id).map(|e| e.clone());
-    let sheet_views = settings.sheet_views.get(&sheet_id).map(|e| e.clone());
+    let sheet_views = save_freeze(
+        settings.sheet_views.get(&sheet_id).cloned(),
+        sheet_info_manager.get_freeze(&sheet_id),
+    );
     // Re-emit the unmodeled worksheet parts captured at load (conditional
     // formatting, hyperlinks, filters, page setup, protection, table parts, ...)
     // so open→save preserves them instead of dropping them.

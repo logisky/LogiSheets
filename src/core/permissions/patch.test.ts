@@ -133,10 +133,39 @@ describe('validate: a transaction is judged in order', () => {
             getCellId: async ({colIdx}: {colIdx: number}) => ({
                 cellId: {
                     type: 'blockCell',
-                    value: {blockId: colIdx < 2 ? 1 : 2, row: 1, col: 0},
+                    value:
+                        colIdx < 2
+                            ? {blockId: 1, row: 1, col: 0}
+                            : {blockId: 2, row: 2, col: colIdx - 2},
                 },
             }),
             getSheetId: async () => 0,
+            getAllBlocks: async () => [
+                {
+                    blockId: 2,
+                    rowStart: 0,
+                    colStart: 2,
+                    rowCnt: 20,
+                    colCnt: 4,
+                    schema: {
+                        schemaType: 'row',
+                        fields: [
+                            {idx: 0, writePolicy: 'ownerOnly'},
+                            {
+                                idx: 1,
+                                writePolicy: 'inherit',
+                                validationFormula: '=x',
+                            },
+                            {
+                                idx: 2,
+                                writePolicy: 'ownerOnly',
+                                valueFormula: '=1',
+                            },
+                            {idx: 3, writePolicy: 'anyone'},
+                        ],
+                    },
+                },
+            ],
             getBlockInfo: async () => ({schema: {fields: []}}),
             getBlockModifyInfo: async () => info(),
             getBlockOpPolicies: async () => [{op: 'cellInput', stated: true}],
@@ -187,6 +216,46 @@ describe('validate: a transaction is judged in order', () => {
     it('still refuses the write when nothing earlier makes it valid', async () => {
         const seen: CheckFieldValidationParams[] = []
         expect(await validate(client(seen), [input(3, 'Erin')])).toBe(false)
+    })
+
+    /** One row of copied text landing at (2, col). */
+    const paste = (col: number, ...texts: string[]) => ({
+        type: 'reproduceCells' as const,
+        value: {
+            sheetIdx: 0,
+            startRow: 2,
+            startCol: col,
+            // As copied from elsewhere: only the distances count.
+            cells: texts.map((value, i) => ({
+                coordinate: {row: 7, col: 5 + i},
+                value: {type: 'str', value},
+                appendix: [],
+            })),
+        },
+    })
+
+    it('holds pasted and cleared cells to the fields they land in', async () => {
+        const ok = (...p: unknown[]) => validate(client([]), p)
+        // Outside every block, and in a field anyone may write.
+        expect(await ok(paste(10, 'a', 'b'))).toBe(true)
+        expect(await ok(paste(5, 'a'))).toBe(true)
+        // The owner's field, wherever in the paste it is.
+        expect(await ok(paste(2, 'a'))).toBe(false)
+        expect(await ok(paste(0, 'a', 'b', 'c'))).toBe(false)
+        expect(
+            await ok({type: 'cellClear', value: {sheetIdx: 0, row: 2, col: 2}})
+        ).toBe(false)
+        // A computed field is skipped by the engine, not written.
+        expect(await ok(paste(4, 'a', 'b'))).toBe(true)
+    })
+
+    it('holds pasted values to the field’s validation rule', async () => {
+        const seen: CheckFieldValidationParams[] = []
+        expect(await validate(client(seen), [paste(3, 'Erin')])).toBe(false)
+        expect(seen.map((p) => p.proposed)).toEqual(['Erin'])
+        expect(
+            await validate(client([]), [input(0, 'Erin'), paste(3, 'Erin')])
+        ).toBe(true)
     })
 
     it('counts a cleared cell as an earlier write of nothing', async () => {

@@ -12,6 +12,7 @@ export {
     xForColStart,
     xForColEnd,
     yForRowStart,
+    visibleRuns,
     yForRowEnd,
     getPosition,
     getSelectedCellRange,

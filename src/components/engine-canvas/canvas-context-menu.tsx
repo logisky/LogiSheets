@@ -22,10 +22,13 @@ import Box from '@mui/material/Box'
 import type {
     BlockInfo,
     ContextMenuContext,
+    Grid,
     SelectedData,
     Transaction,
     Payload,
     DataService,
+    Session,
+    ShortcutId,
     SessionEventMap,
 } from 'logisheets-engine'
 import {autoSumPayload} from '@/core/auto-sum'
@@ -33,6 +36,7 @@ import {
     isErrorMessage,
     getSelectedCellRange,
     getSelectedLines,
+    shortcutLabel,
 } from 'logisheets-engine'
 import FormatDialogContent, {
     type FormatDialogValue,
@@ -46,7 +50,8 @@ import {useToast} from '@/ui/notification/useToast'
 import {globalStore} from '@/store'
 import {useOps} from '@/core/engine/provider'
 import {Dialog, DialogTitle} from '@/ui/dialog'
-import type {HyperlinkInfo} from 'logisheets-web'
+import {freezeThrough} from '@/core/freeze'
+import type {FreezePanes, HyperlinkInfo} from 'logisheets-web'
 import {getHyperlink} from '@/core/hyperlinks'
 import {
     HyperlinkDialog,
@@ -57,10 +62,15 @@ import {
     AddCommentIcon,
     AddIcon,
     ClearLayersIcon,
+    CopyIcon,
+    CutIcon,
+    PasteIcon,
+    PasteValuesIcon,
     DeleteIcon,
     EditIcon,
     EraserIcon,
     GridIcon,
+    FreezeIcon,
     HiddenIcon,
     ImageIcon,
     ImageOffIcon,
@@ -159,6 +169,9 @@ export interface CanvasContextMenuProps {
     subscribeShortcut?: (
         cb: (e: SessionEventMap['shortcutIntent']) => void
     ) => () => void
+    /** The view whose selection the clipboard items act on. */
+    clipboard: Pick<Session, 'copy' | 'cut' | 'paste'> | null
+    getGrid: () => Grid | null
 }
 
 export function CanvasContextMenu({
@@ -168,6 +181,8 @@ export function CanvasContextMenu({
     setSelection,
     setActiveSheet,
     subscribeShortcut,
+    clipboard,
+    getGrid,
 }: CanvasContextMenuProps): ReactNode {
     const {t, i18n} = useTranslation()
     const {toast} = useToast()
@@ -434,6 +449,46 @@ export function CanvasContextMenu({
             toast(e instanceof Error ? e.message : String(e), {type: 'error'})
         }
     }
+
+    // What is frozen now. Read as the menu draws; it closes before it changes.
+    const frozen = menu
+        ? dataSvc?.getCacheAllSheetInfo()[getActiveSheet()]?.freeze
+        : undefined
+
+    const setFreeze = async (freeze: FreezePanes | null) => {
+        close()
+        const effect = await ops.setFreeze(getActiveSheet(), freeze)
+        if (effect.status.type === 'err')
+            toast(effect.errorMessage ?? t('toolbar.view.freezeFailed'), {
+                type: 'error',
+            })
+    }
+
+    const freezeItems = (ctx: ContextMenuContext, axis: 'row' | 'col') => [
+        <ContextMenuItem
+            key="freeze"
+            icon={<FreezeIcon />}
+            onClick={() => {
+                const grid = getGrid()
+                const [, last] = selectedLineRange(ctx)
+                if (grid)
+                    void setFreeze(freezeThrough(axis, last, grid, frozen))
+            }}
+        >
+            {t(axis === 'row' ? 'ui.menu.freezeRows' : 'ui.menu.freezeCols')}
+        </ContextMenuItem>,
+        ...(frozen
+            ? [
+                  <ContextMenuItem
+                      key="unfreeze"
+                      icon={<FreezeIcon />}
+                      onClick={() => setFreeze(null)}
+                  >
+                      {t('toolbar.view.unfreeze')}
+                  </ContextMenuItem>,
+              ]
+            : []),
+    ]
 
     const stepper = (
         <Box
@@ -751,10 +806,52 @@ export function CanvasContextMenu({
     )
 
     const ctx = menu?.context
+    // Run inside the click, which is what opens the system clipboard.
+    const clip = (
+        key: string,
+        label: string,
+        icon: ReactNode,
+        shortcut: ShortcutId,
+        run: () => void
+    ) => (
+        <ContextMenuItem
+            key={key}
+            icon={icon}
+            shortcut={shortcutLabel(shortcut)}
+            onClick={() => {
+                close()
+                run()
+            }}
+        >
+            {t(label)}
+        </ContextMenuItem>
+    )
+    const clipboardItems: ReactNode[] = clipboard
+        ? [
+              clip('cut', 'ui.menu.cut', <CutIcon />, 'cut', () =>
+                  clipboard.cut()
+              ),
+              clip('copy', 'ui.menu.copy', <CopyIcon />, 'copy', () =>
+                  clipboard.copy()
+              ),
+              clip('paste', 'ui.menu.paste', <PasteIcon />, 'paste', () =>
+                  clipboard.paste()
+              ),
+              clip(
+                  'paste-values',
+                  'ui.menu.pasteValues',
+                  <PasteValuesIcon />,
+                  'pasteSpecial',
+                  () => clipboard.paste({valuesOnly: true})
+              ),
+              <Divider key="clipd" />,
+          ]
+        : []
     const items: ReactNode = !ctx
         ? null
         : ctx.target === 'cell'
           ? [
+                ...clipboardItems,
                 <ContextMenuItem
                     key="format"
                     icon={<TuneIcon />}
@@ -924,6 +1021,7 @@ export function CanvasContextMenu({
             ]
           : ctx.target === 'row'
             ? [
+                  ...clipboardItems,
                   <ContextMenuItem
                       key="ia"
                       icon={<AddIcon />}
@@ -961,6 +1059,7 @@ export function CanvasContextMenu({
                   >
                       {t('ui.menu.unhideRows')}
                   </ContextMenuItem>,
+                  ...freezeItems(ctx, 'row'),
                   <Divider key="d2" />,
                   <ContextMenuItem
                       key="del"
@@ -972,6 +1071,7 @@ export function CanvasContextMenu({
                   </ContextMenuItem>,
               ]
             : [
+                  ...clipboardItems,
                   <ContextMenuItem
                       key="il"
                       icon={<AddIcon />}
@@ -1009,6 +1109,7 @@ export function CanvasContextMenu({
                   >
                       {t('ui.menu.unhideCols')}
                   </ContextMenuItem>,
+                  ...freezeItems(ctx, 'col'),
                   <Divider key="d2" />,
                   <ContextMenuItem
                       key="del"

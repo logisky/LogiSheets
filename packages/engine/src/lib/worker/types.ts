@@ -59,6 +59,8 @@ export enum MethodName {
     GetCells = 'getCells',
     GetCellsExceptWindow = 'getCellsExceptWindow',
     PredictFill = 'predictFill',
+    PlanMoveCells = 'planMoveCells',
+    ReadCellsForCopy = 'readCellsForCopy',
     GetBlockInfo = 'getBlockInfo',
     GetCellPosition = 'getCellPosition',
     Undo = 'undo',
@@ -177,6 +179,14 @@ export enum OffscreenRenderName {
 // ============================================================================
 
 export type Result<T> = T | ErrorMessage
+
+/** A rectangle's cells for the clipboard, three parallel row-major lists. */
+export interface CellsForCopy {
+    infos: readonly CellInfo[]
+    cells: readonly ReproducibleCell[]
+    /** Each value as the grid displays it. */
+    texts: readonly string[]
+}
 
 // ============================================================================
 // Workbook Worker Interface

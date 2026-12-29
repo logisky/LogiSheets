@@ -15,7 +15,6 @@
 //!
 //! Nothing here evaluates or renders anything — this is the rule store.
 
-pub(crate) mod a1_shift;
 pub(crate) mod executor;
 pub(crate) mod query;
 pub(crate) mod spec;

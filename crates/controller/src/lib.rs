@@ -30,6 +30,7 @@
 #[macro_use]
 extern crate lazy_static;
 
+mod a1_refs;
 pub mod api;
 mod async_func_manager;
 mod block_manager;
@@ -77,6 +78,7 @@ pub use controller::{
 };
 pub use exclusive::{Appendix, AppendixWithCell};
 pub use logisheets_workbook::prelude::SerdeErr;
+pub use workbook::freeze::FreezePanes;
 
 pub use logisheets_base::BlockId;
 pub use logisheets_base::async_func::AsyncCalcResult;

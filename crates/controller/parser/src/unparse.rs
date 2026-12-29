@@ -410,7 +410,7 @@ fn sheet_name_needs_quoting(name: &str) -> bool {
 /// are quoted the way Excel quotes them: the apostrophes go OUTSIDE, around
 /// `Sheet1:Sheet3` and around `[Book]Sheet` alike, never around a single piece
 /// of either.
-fn quote_sheet_prefix(prefix: &str) -> String {
+pub fn quote_sheet_prefix(prefix: &str) -> String {
     if !prefix
         .chars()
         .any(|c| c.is_whitespace() || matches!(c, '\'' | '[' | ']'))

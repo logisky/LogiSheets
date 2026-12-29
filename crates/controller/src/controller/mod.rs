@@ -926,6 +926,7 @@ impl Controller {
                 id: *id,
                 hidden: info_manager.is_hidden(id),
                 tab_color: info_manager.get_color(id).unwrap_or(String::new()),
+                freeze: info_manager.get_freeze(id),
             })
             .collect()
     }

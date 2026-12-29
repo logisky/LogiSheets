@@ -16,6 +16,7 @@ pub use block_schema_connector::BlockSchemaConnector;
 pub use calc_connector::CalcConnector;
 pub use cell_attachments_connector::CellAttachmentsConnector;
 pub use container_connector::ContainerConnector;
+pub(crate) use container_connector::analysis_of;
 pub use cube_connector::CubeConnector;
 pub use exclusive_connector::ExclusiveConnector;
 pub use field_render_connector::FieldRenderConnector;

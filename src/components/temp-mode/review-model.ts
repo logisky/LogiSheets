@@ -241,13 +241,12 @@ function key(row: number, col: number): string {
     return `${row}:${col}`
 }
 
-/** The part of one sheet the grid shows: inclusive row and column ranges. */
+/** The part of one sheet the grid shows, as inclusive `[first, last]` runs:
+ *  one per axis, or two when frozen lines are followed by scrolled ones. */
 export interface ViewWindow {
     sheetIdx: number
-    r0: number
-    r1: number
-    c0: number
-    c1: number
+    rows: readonly [number, number][]
+    cols: readonly [number, number][]
 }
 
 /**
@@ -257,8 +256,10 @@ export interface ViewWindow {
  */
 export function placeInView(p: ReviewPlace, w: ViewWindow | null): boolean {
     if (!w || p.sheetIdx !== w.sheetIdx) return false
-    const rowsIn = (a: number, b: number) => b >= w.r0 && a <= w.r1
-    const colsIn = (a: number, b: number) => b >= w.c0 && a <= w.c1
+    const rowsIn = (a: number, b: number) =>
+        w.rows.some(([lo, hi]) => b >= lo && a <= hi)
+    const colsIn = (a: number, b: number) =>
+        w.cols.some(([lo, hi]) => b >= lo && a <= hi)
     const b = p.block
     if (b)
         return (

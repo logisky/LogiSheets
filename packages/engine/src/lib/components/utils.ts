@@ -33,7 +33,10 @@ export const xForColStart = (colIdx: number, grid: Grid): number => {
 
 export const xForColEnd = (colIdx: number, grid: Grid): number => {
     let acc = -grid.subOffsetX
-    for (const c of grid.columns) {
+    for (const [i, c] of grid.columns.entries()) {
+        // The line itself is not laid out (hidden, or scrolled past behind
+        // frozen ones): it ends where the lines before it do.
+        if (i > 0 && c.idx > colIdx) break
         acc += c.width
         if (c.idx >= colIdx) break
     }
@@ -51,14 +54,41 @@ export const yForRowStart = (rowIdx: number, grid: Grid): number => {
 
 export const yForRowEnd = (rowIdx: number, grid: Grid): number => {
     let acc = -grid.subOffsetY
-    for (const r of grid.rows) {
+    for (const [i, r] of grid.rows.entries()) {
+        if (i > 0 && r.idx > rowIdx) break
         acc += r.height
         if (r.idx >= rowIdx) break
     }
     return acc
 }
 
-// The four helpers above answer only for rows and columns the grid has laid
+/** Whether any of the lines `from..=to` is laid out. A range between the grid's
+ *  first and last line can still be wholly out of view: hidden, or scrolled
+ *  past behind frozen lines. */
+export const hasLineIn = (
+    lines: readonly {idx: number}[],
+    from: number,
+    to: number
+): boolean => lines.some((l) => l.idx >= from && l.idx <= to)
+
+/**
+ * The laid-out lines as unbroken runs of indexes, `[first, last]` each: one,
+ * or two when frozen lines are followed by scrolled ones. Read cells by these
+ * rather than from the first line to the last, which spans everything scrolled
+ * past.
+ */
+export const visibleRuns = (
+    lines: readonly {idx: number}[],
+    frozen = 0
+): [number, number][] => {
+    const parts = [lines.slice(0, frozen), lines.slice(frozen)]
+    const runs: [number, number][] = []
+    for (const p of parts)
+        if (p.length > 0) runs.push([p[0].idx, p[p.length - 1].idx])
+    return runs
+}
+
+// The helpers above answer only for rows and columns the grid has laid
 // out; asked about one that is scrolled away they return the window's own
 // edge. That is right for hit-testing (nothing off-screen can be hit) but
 // wrong for positioning something anchored to a cell — an overlay whose anchor
@@ -135,11 +165,13 @@ export const isCellInGridWindow = (
     row: number,
     col: number
 ): boolean => {
-    const minRow = grid.rows[0]?.idx ?? 0
-    const maxRow = grid.rows[grid.rows.length - 1]?.idx ?? 0
-    const minCol = grid.columns[0]?.idx ?? 0
-    const maxCol = grid.columns[grid.columns.length - 1]?.idx ?? 0
-    return row >= minRow && row <= maxRow && col >= minCol && col <= maxCol
+    const {freeze} = grid
+    const within = (lines: readonly {idx: number}[], n: number, idx: number) =>
+        visibleRuns(lines, n).some(([a, b]) => idx >= a && idx <= b)
+    return (
+        within(grid.rows, freeze?.rowCount ?? 0, row) &&
+        within(grid.columns, freeze?.colCount ?? 0, col)
+    )
 }
 
 /** A cell reference as parsed by the backend (getDisplayUnitsOfFormula). */
@@ -251,6 +283,11 @@ export const getReferenceHighlightRects = (
                 }
             }
         }
+        if (
+            !hasLineIn(grid.rows, startRow, endRow) ||
+            !hasLineIn(grid.columns, startCol, endCol)
+        )
+            continue
         startRow = clampRow(startRow)
         endRow = clampRow(endRow)
         startCol = clampCol(startCol)
@@ -349,6 +386,33 @@ export function hiddenLineGaps(
     return result
 }
 
+/** {@link hiddenLineGaps} of one axis of a grid. Frozen lines and the ones
+ *  after them are looked at apart: between them lines are scrolled past, not
+ *  hidden. */
+export function gridHiddenGaps(
+    grid: Grid,
+    axis: 'row' | 'col'
+): HiddenLineGap[] {
+    const {freeze} = grid
+    const lines =
+        axis === 'row'
+            ? grid.rows.map((r) => ({idx: r.idx, size: r.height}))
+            : grid.columns.map((c) => ({idx: c.idx, size: c.width}))
+    const anchor = axis === 'row' ? grid.anchorY : grid.anchorX
+    const subOffset = axis === 'row' ? grid.subOffsetY : grid.subOffsetX
+    const frozen = (axis === 'row' ? freeze?.rowCount : freeze?.colCount) ?? 0
+    if (!freeze || frozen === 0) return hiddenLineGaps(lines, anchor, subOffset)
+    const start = axis === 'row' ? freeze.startY : freeze.startX
+    const size = axis === 'row' ? freeze.height : freeze.width
+    return [
+        ...hiddenLineGaps(lines.slice(0, frozen), start, 0),
+        ...hiddenLineGaps(lines.slice(frozen), anchor, 0).map((g) => ({
+            ...g,
+            pos: g.pos + size,
+        })),
+    ]
+}
+
 /** The offsets alone of {@link hiddenLineGaps}. */
 export function hiddenLineBoundaries(
     lines: readonly {idx: number; size: number}[],
@@ -363,12 +427,26 @@ export function hiddenLineBoundaries(
  * `height` px starting at document-y `anchor`. Note the row and column
  * variants disagree at the far edge: rows stop one before the row that
  * overflows, columns include the last overflowing one.
+ *
+ * Frozen rows are always in view and not in the range: it is the part that
+ * scrolls. `height` still counts from the canvas' top.
  */
 export const findVisibleRowIdxRange = (
     anchor: number,
     height: number,
     grid: Grid
 ): [number, number] => {
+    if (grid.freeze && grid.freeze.rowCount > 0) {
+        const from = grid.freeze.rowCount
+        let bottom = grid.freeze.height
+        let to = from
+        for (let i = from; i < grid.rows.length; i += 1) {
+            bottom += grid.rows[i].height
+            if (bottom >= height) break
+            to = i
+        }
+        return [from, to]
+    }
     // First row's actual data-y start (the painter's row[0] sits at
     // canvasY = -subOffsetY, equivalent to data-y = anchorY - subOffsetY).
     let s = grid.anchorY - grid.subOffsetY
@@ -399,6 +477,17 @@ export const findVisibleColIdxRange = (
     width: number,
     grid: Grid
 ): [number, number] => {
+    if (grid.freeze && grid.freeze.colCount > 0) {
+        const from = grid.freeze.colCount
+        let right = grid.freeze.width
+        let to = from
+        for (let i = from; i < grid.columns.length; i += 1) {
+            right += grid.columns[i].width
+            if (right > width) break
+            to = i
+        }
+        return [from, to]
+    }
     let s = grid.anchorX - grid.subOffsetX
     let startIdx = 0
     for (let i = 0; i < grid.columns.length; i += 1) {

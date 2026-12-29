@@ -176,6 +176,7 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
             params.dst_end_row,
             params.dst_end_col,
         )),
+        Message::PlanMoveCells(params) => res_to_js(ws::plan_move_cells(&mgr, id, params)),
         Message::GetCellsExceptWindow(params) => res_to_js(ws::get_cell_infos_except_window(
             &mgr,
             id,

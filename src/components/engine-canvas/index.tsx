@@ -29,6 +29,7 @@ import {
     useFollowHyperlinkEvent,
     useInsertHyperlinkShortcut,
 } from '@/components/hyperlink'
+import {useClipboardNotices} from '@/components/clipboard'
 import styles from './engine-canvas.module.scss'
 
 // The grid's own canvas, not an overlay drawn over it (see DiffLayer).
@@ -73,6 +74,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
     const setSelectionRef = useRef(selectedData$)
     setSelectionRef.current = selectedData$
     const getActiveSheet = useCallback(() => activeSheetRef.current, [])
+    const getGrid = useCallback(() => engine.getGrid(), [engine])
     const setSelection = useCallback(
         (d: SelectedData) => setSelectionRef.current(d),
         []
@@ -145,6 +147,7 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
     )
     // Ctrl/⌘+K: insert or edit the link on the active cell.
     const [linkTarget, setLinkTarget] = useInsertHyperlinkShortcut(engine)
+    useClipboardNotices(engine)
     // The engine renders no menu — it emits `contextMenu`; the host menu below
     // subscribes here.
     const subscribeContextMenu = useCallback(
@@ -278,6 +281,8 @@ export const EngineCanvas: FC<EngineCanvasProps> = ({
                 setSelection={setSelection}
                 setActiveSheet={setActiveSheet}
                 subscribeShortcut={subscribeShortcut}
+                clipboard={engine.getDefaultSession()}
+                getGrid={getGrid}
             />
             <HyperlinkDialog
                 dataSvc={dataSvc}

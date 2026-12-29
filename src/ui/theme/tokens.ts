@@ -131,6 +131,7 @@ const engineVars: [string, string][] = [
     ['--logisheets-header-selected-bg', 'var(--ls-color-green-tint)'],
     ['--logisheets-header-selected-text', 'var(--ls-color-green-content)'],
     ['--logisheets-line', 'var(--ls-color-line)'],
+    ['--logisheets-freeze-line', 'var(--ls-color-ink-faint)'],
     ['--logisheets-surface', 'var(--ls-color-paper)'],
     ['--logisheets-text', 'var(--ls-color-ink)'],
     ['--logisheets-text-muted', 'var(--ls-color-ink-muted)'],

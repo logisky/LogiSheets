@@ -25,6 +25,7 @@ import type {
     StPatternType,
     Value,
     SheetCellId,
+    FreezePanes,
     TempStepInfo,
     HistoryInfo,
     TempStatusDiff,
@@ -638,6 +639,23 @@ export class WorkbookOps {
         if (effect.status.type === 'err')
             throw new Error(effect.errorMessage ?? 'CSV import was rejected')
         return {sheetIdx, sheetName, rows: records.length, cols}
+    }
+
+    // ---- frozen rows / columns ------------------------------------------
+
+    /**
+     * Freeze the first lines of a sheet, replacing what was frozen; `null`
+     * unfreezes. See `FreezePanes` for what the starts mean.
+     */
+    setFreeze(
+        sheetIdx: number,
+        freeze: FreezePanes | null
+    ): Promise<ActionEffect> {
+        const value = {
+            sheetIdx,
+            ...(freeze ?? {startRow: 0, rowCount: 0, startCol: 0, colCount: 0}),
+        }
+        return this.apply([{type: 'setFreezePanes', value}], true)
     }
 
     // ---- row / column visibility ----------------------------------------

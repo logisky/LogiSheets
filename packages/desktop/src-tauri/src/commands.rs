@@ -147,6 +147,7 @@ impl AppState {
                             params.dst_end_row,
                             params.dst_end_col,
                         )),
+                        Message::PlanMoveCells(params) => res_to_json(ws::plan_move_cells(&mgr, id, params)),
                         Message::GetCellsExceptWindow(params) => {
                             res_to_json(ws::get_cell_infos_except_window(
                                 &mgr,

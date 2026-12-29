@@ -55,6 +55,9 @@ export type {
 // Client exports (for advanced usage)
 export {DataService, WorkbookClient, OffscreenClient} from './clients'
 
+export type {ClipboardEventInfo} from './clipboard/events'
+export type {ClipboardProblem} from './clipboard'
+
 // Worker exports
 export {WorkbookWorkerService, OffscreenWorkerService} from './worker'
 
@@ -72,6 +75,7 @@ export type {EnumInfo, EnumVariant, FieldInfo, FieldTypeEnum} from './block'
 // Types
 export type {
     Grid,
+    GridFreeze,
     Row,
     Column,
     Range,
@@ -98,6 +102,7 @@ export {
     xForColStart,
     xForColEnd,
     yForRowStart,
+    visibleRuns,
     yForRowEnd,
     getPosition,
     getSelectedCellRange,
