@@ -927,6 +927,7 @@ impl Controller {
                 hidden: info_manager.is_hidden(id),
                 tab_color: info_manager.get_color(id).unwrap_or(String::new()),
                 freeze: info_manager.get_freeze(id),
+                filters: crate::block_manager::filter::filters_on(&self.status, *id),
             })
             .collect()
     }
@@ -1128,6 +1129,7 @@ impl Controller {
             changes: crate::navigator::NavChanges::default(),
             props: vec![],
             header_updated: HashSet::new(),
+            filters_set: vec![],
         };
         let result = match executor.execute_and_calc(exec_action, &author) {
             Ok(r) => r,
@@ -1342,6 +1344,7 @@ impl Controller {
             changes: crate::navigator::NavChanges::default(),
             props: vec![],
             header_updated: HashSet::new(),
+            filters_set: vec![],
         };
         let result = executor.execute_and_calc(exec_action, &author);
         match result {
@@ -1551,6 +1554,7 @@ impl Controller {
                     changes: crate::navigator::NavChanges::default(),
                     props: vec![],
                     header_updated: HashSet::new(),
+                    filters_set: vec![],
                 };
                 match executor.calc() {
                     Ok(result) => ActionEffect {

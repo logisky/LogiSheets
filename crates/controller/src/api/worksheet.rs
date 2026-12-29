@@ -172,6 +172,9 @@ pub struct Worksheet<'a> {
     pub(crate) sheet_id: SheetId,
     pub(crate) controller: &'a Controller,
     pub(crate) positioner: Locked<CellPositionerDefault>,
+    /// The rows filters hide, worked out on first use. A `Worksheet` borrows
+    /// the workbook, so nothing can move them while it lives.
+    pub(crate) filtered_rows: std::sync::OnceLock<HashSet<usize>>,
 }
 
 impl<'a> Worksheet<'a> {
@@ -2643,7 +2646,65 @@ impl<'a> Worksheet<'a> {
             .navigator
             .fetch_row_id(&self.sheet_id, row)
             .ok()?;
-        self.get_row_info_by_id(row_id)
+        self.get_row_info_by_id(row_id).or_else(|| {
+            self.is_row_filtered(row).then(|| RowInfo {
+                height: self.get_default_row_height(),
+                hidden: true,
+                ..RowInfo::default(row)
+            })
+        })
+    }
+
+    /// Whether a block's filter hides the row, however the user left it.
+    pub fn is_row_filtered(&self, row: usize) -> bool {
+        self.filtered_rows
+            .get_or_init(|| {
+                crate::block_manager::filter::filtered_rows(
+                    &self.controller.status.navigator,
+                    self.sheet_id,
+                )
+            })
+            .contains(&row)
+    }
+
+    /// The distinct values of a block's field, to choose a filter from. At
+    /// most `limit` of them.
+    pub fn get_block_filter_values(
+        &self,
+        block_id: BlockId,
+        field: &str,
+        limit: usize,
+    ) -> Result<crate::block_manager::filter::BlockFilterValues> {
+        use crate::block_manager::filter::{self, BlockFilterValue, BlockFilterValues};
+        let status = &self.controller.status;
+        let found = filter::distinct(status, self.sheet_id, block_id, field)?;
+        let truncated = found.len() > limit;
+        let values = found
+            .into_iter()
+            .take(limit)
+            .map(|d| {
+                let text = match d.number {
+                    Some(n) => {
+                        let fmt = self
+                            .get_style_by_id(&CellId::BlockCell(d.cell))
+                            .map(|s| s.formatter)
+                            .unwrap_or_default();
+                        format_with(Some(&fmt), n)
+                    }
+                    None => d.value.clone(),
+                };
+                BlockFilterValue {
+                    value: d.value,
+                    text,
+                    count: d.count,
+                }
+            })
+            .collect();
+        Ok(BlockFilterValues {
+            values,
+            truncated,
+            shares_rows: filter::shares_rows(status, self.sheet_id, block_id),
+        })
     }
 
     pub(crate) fn get_row_info_by_id(&self, row_id: RowId) -> Option<RowInfo> {
@@ -2670,7 +2731,7 @@ impl<'a> Worksheet<'a> {
         let info = RowInfo {
             idx: row_idx,
             height: row_height,
-            hidden: row_info.hidden,
+            hidden: row_info.hidden || self.is_row_filtered(row_idx),
             custom_height: row_info.custom_height,
         };
         Some(info)
@@ -3075,6 +3136,11 @@ impl<'a> Worksheet<'a> {
             modify_policy: block_place.modify_policy,
             permissions: block_place.permissions.clone(),
             origin: block_place.origin.as_deref().cloned(),
+            filter: crate::block_manager::filter::info(
+                &self.controller.status,
+                self.sheet_id,
+                block_id,
+            ),
         })
     }
 

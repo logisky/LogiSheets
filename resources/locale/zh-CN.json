@@ -1569,6 +1569,53 @@
             "copy": "复制",
             "copied": "已复制",
             "note": "这里记录的是数据写入时的来源。之后对单元格的修改请看历史记录，不会反映在这里。"
+        },
+        "filter": {
+            "open": "筛选…",
+            "title": "按“{{field}}”筛选",
+            "byValue": "按值",
+            "byCondition": "按条件",
+            "search": "搜索值",
+            "all": "全选",
+            "allFound": "选中全部搜索结果",
+            "blank": "（空白）",
+            "truncated": "只列出了前 {{count}} 个值，其余的请用条件筛选。",
+            "op": "比较方式",
+            "value": "比较的值",
+            "addCondition": "再加一个条件（需同时满足）",
+            "removeCondition": "去掉这个条件",
+            "notNumeric": "请输入数字，或 2025-01-31 这样的日期。",
+            "sharesRowsTitle": "旁边的内容也一起隐藏吗？",
+            "sharesRows": "筛选会隐藏整行，而这个区块所在的行上还有其他内容。清除筛选之前，它们会跟着一起隐藏。",
+            "filterAnyway": "仍然筛选",
+            "clearField": "清除此字段的筛选",
+            "clear": "显示全部行",
+            "apply": "应用",
+            "shown": "{{shown}} / {{total}} 行",
+            "reapply": "重新筛选",
+            "staleTip": "筛选之后数据有变动，符合条件的行可能不同了。点击重新筛选。",
+            "onlyThis": "只看这个值",
+            "withoutThis": "排除这个值",
+            "ops": {
+                "in": "等于",
+                "notIn": "不等于",
+                "gt": "大于",
+                "gte": "大于或等于",
+                "lt": "小于",
+                "lte": "小于或等于",
+                "between": "介于",
+                "absGt": "绝对值大于",
+                "contains": "包含",
+                "notContains": "不包含",
+                "beginsWith": "开头是",
+                "endsWith": "结尾是",
+                "isBlank": "为空",
+                "notBlank": "不为空"
+            },
+            "stillFiltered": "其中有些行是被区块的筛选隐藏的，清除筛选才会显示。"
+        },
+        "field": {
+            "headerTip": "{{field}} — 点击排序或筛选，拖动调整顺序"
         }
     },
     "watson": {
@@ -2185,7 +2232,8 @@
                     "blockFields": "字段",
                     "blockDescription": "说明",
                     "blockPermissions": "权限",
-                    "sep": "、"
+                    "sep": "、",
+                    "blockFilter": "筛选"
                 },
                 "rowsHidden": "隐藏了行",
                 "rowsShown": "重新显示行",
@@ -2202,7 +2250,10 @@
                 "nameChanged": "名称有改动",
                 "nameRenamed": "由 {{from}} 改名",
                 "nameCreatedAs": "新名称：{{formula}}",
-                "nameDeletedWas": "删除了名称（原为 {{formula}}）"
+                "nameDeletedWas": "删除了名称（原为 {{formula}}）",
+                "blockFilter": "筛选已改",
+                "filterCleared": "筛选已清除",
+                "filterNone": "（无筛选）"
             },
             "leave": {
                 "title": "有未审阅的改动，仍要离开吗？",

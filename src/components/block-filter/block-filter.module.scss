@@ -1,0 +1,85 @@
+.list {
+    display: flex;
+    flex-direction: column;
+    height: 260px;
+    margin: 8px 0;
+    overflow-y: auto;
+    border: 1px solid var(--ls-color-line);
+    border-radius: var(--ls-radius-control);
+}
+
+.row {
+    flex-shrink: 0;
+    margin: 0 !important; /* over MUI's negative left margin */
+    padding: 0 10px 0 2px;
+
+    > :last-child {
+        display: flex;
+        flex: 1;
+        gap: 12px;
+        min-width: 0;
+        font-size: 13px;
+    }
+
+    &:hover {
+        background: var(--ls-color-hover);
+    }
+}
+
+.text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.count {
+    color: var(--ls-color-ink-muted);
+}
+
+.condition {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--ls-color-green-deep);
+    color: var(--ls-color-on-ink);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: auto;
+}
+
+/* The records shown are no longer the ones the conditions pick. */
+.stale {
+    background: var(--ls-color-warning);
+}
+
+.name {
+    max-width: 140px;
+    margin-right: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.action {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}

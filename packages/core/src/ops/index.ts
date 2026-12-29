@@ -26,6 +26,7 @@ import type {
     Value,
     SheetCellId,
     FreezePanes,
+    BlockFilterCondition,
     TempStepInfo,
     HistoryInfo,
     TempStatusDiff,
@@ -848,6 +849,46 @@ export class WorkbookOps {
             ],
             undoable
         )
+    }
+
+    /**
+     * Show only the block's records that meet every condition, hiding the
+     * sheet rows of the rest; no conditions clears the filter. It is judged
+     * once: sending the same conditions again applies it to today's data.
+     *
+     * Hides whole rows, so whatever stands beside the block goes with them —
+     * `getBlockFilterValues().sharesRows` says whether anything does.
+     *
+     * Throws for a block without fields or whose records are columns, an
+     * unknown field, or a condition that cannot be read.
+     */
+    async setBlockFilter(
+        sheetIdx: number,
+        blockId: number,
+        conditions: readonly BlockFilterCondition[]
+    ): Promise<ActionEffect> {
+        const effect = await this.apply(
+            [
+                {
+                    type: 'setBlockFilter',
+                    value: {
+                        sheetIdx,
+                        blockId,
+                        // Copied: ones read off a grid are the view's
+                        // reactive proxies, which cannot cross to the worker.
+                        conditions: conditions.map(({field, op, values}) => ({
+                            field,
+                            op,
+                            values: [...values],
+                        })),
+                    },
+                },
+            ],
+            true
+        )
+        if (effect.status.type === 'err')
+            throw new Error(effect.errorMessage ?? 'The filter was rejected')
+        return effect
     }
 
     /**

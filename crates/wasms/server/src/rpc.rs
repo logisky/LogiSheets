@@ -377,6 +377,14 @@ pub fn handle(msg: JsValue, book_id: Option<usize>) -> JsValue {
             params.field,
             params.asc,
         )),
+        Message::GetBlockFilterValues(params) => res_to_js(controller::get_block_filter_values(
+            &mgr,
+            id,
+            params.sheet_idx,
+            params.block_id,
+            params.field,
+            params.limit,
+        )),
         Message::PivotPlan(params) => res_to_js(controller::pivot_plan(
             &mgr,
             id,

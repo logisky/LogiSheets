@@ -313,6 +313,7 @@ impl Workbook {
                 block_range_cache: Default::default(),
                 range_value_cache: Default::default(),
                 block_key_index: Default::default(),
+                filtered_rows: Default::default(),
                 block_schema_manager: &status.block_schema_manager,
                 formula_manager: &status.formula_manager,
                 name_id_manager: &status.name_id_manager,

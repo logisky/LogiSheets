@@ -70,6 +70,10 @@ mod workbook;
 use logisheets_base::CellId;
 use logisheets_base::SheetId;
 
+pub use block_manager::filter::{
+    BlockFilterCondition, BlockFilterInfo, BlockFilterValue, BlockFilterValues, FilterOp,
+    SheetFilter,
+};
 pub use controller::{
     Controller, FormulaFormat, StepMeta, TEMP_MODE_OPEN_REFUSAL,
     display::{Comment, CommentMentionInfo, CommentNote, CommentPerson, MergeCell, Value},

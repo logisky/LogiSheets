@@ -10,6 +10,7 @@ use logisheets_workbook::prelude::*;
 use sheet::{load_comments, load_persons, load_threaded_comments};
 
 use crate::{
+    block_manager::filter,
     chart_manager::{Chart, ChartExtent, ChartManager, ChartMarker, PreservedChart},
     connectors::FormulaConnector,
     controller::{Controller, status::Status},
@@ -136,6 +137,9 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
             sheet_info_manager.hiddens.insert(sheet_id);
         }
     });
+    // Rows the file hides only because a filter does: not the user's own
+    // hidden rows, so the flag comes off once the rows are read.
+    let mut filter_hidden: Vec<(SheetId, usize)> = vec![];
     let mut app_data = vec![];
     let mut review = vec![];
     // Chart-to-block bindings are restored after the sheet walk: the charts
@@ -272,6 +276,20 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
                         // not a pivot, the same refusal the payload path makes.
                         .filter(|_| block_range.analyzes.is_some()),
                     );
+                    let filter = block_range
+                        .filter
+                        .as_ref()
+                        .and_then(|x| filter::from_xml(x, &block_place));
+                    // Also when the filter itself is not understood, so that
+                    // its records come back into view.
+                    if let Some(x) = &block_range.filter {
+                        filter_hidden.extend(
+                            filter::hidden_by_filter_only(x)
+                                .into_iter()
+                                .map(|line| (sheet_id, master_row + line)),
+                        );
+                    }
+                    let block_place = block_place.with_filter(filter);
                     let sheet_container = container.get_sheet_container_mut(sheet_id);
                     restore_line_infos(block_range.row_infos, &block_place.rows, |id, info| {
                         sheet_container
@@ -501,6 +519,12 @@ pub fn load_file(wb: Wb, book_name: String) -> Controller {
                 }
             }
         });
+
+    for (sheet_id, row) in filter_hidden {
+        if let Ok(id) = navigator.fetch_row_id(&sheet_id, row) {
+            container.get_row_info_mut(sheet_id, id).hidden = false;
+        }
+    }
 
     // Range→member-cell dependency edges aren't laid down during the
     // incremental load (`add_ast_node` records only the formula→range edge, and

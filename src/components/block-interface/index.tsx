@@ -19,6 +19,7 @@ import {MenuComponent} from './menu'
 import {BlockComposerComponent} from '@/components/block-composer'
 import {useOps, useDataService} from '@/core/engine/provider'
 import type {FieldInfo} from 'logisheets-engine'
+import type {BlockFilterCondition, BlockFilterInfo} from 'logisheets-web'
 import {projectBlockFields} from '@/core/blocks/field-projection'
 import {
     BlockCellInfo,
@@ -37,6 +38,8 @@ import type {
 } from 'logisheets-core'
 import {OriginChip, OriginDialog} from './origin'
 import {FieldRuleDialog} from './field-rule-dialog'
+import {BlockFilterDialog, FilterBadge} from '@/components/block-filter'
+import {withFieldConditions} from '@/core/blocks/filter'
 import {PivotDialog, type PivotSpecChoice} from './pivot-dialog'
 import {AnalysisDialog, type AnalysisChoice} from './analysis-dialog'
 import type {FieldRuleKind} from '@/components/block-composer/field-formula'
@@ -77,6 +80,8 @@ import {
     AlertIcon,
     ArrowDownIcon,
     ArrowUpIcon,
+    FilterIcon,
+    FilterOffIcon,
     RefreshIcon,
     RuleIcon,
     SettingsIcon,
@@ -405,6 +410,8 @@ export const BlockInterfaceComponent = (props: BlockInterfaceProps) => {
                         analysisSource={analysisSourceOf(info)}
                         pivotContext={pivotContextOf(info)}
                         headerRowIdx={info.schema.headerIdx}
+                        filter={info.filter}
+                        canFilter={info.schema.schemaType === 'row'}
                         analyzes={
                             info.analyzes === undefined
                                 ? undefined
@@ -521,6 +528,10 @@ interface BlockInterfaceInternalProps {
      * are field names rather than a record's values.
      */
     headerRowIdx?: number
+    /** Which records are shown, when only some are. */
+    filter?: BlockFilterInfo
+    /** Whether its records are rows, which is what a filter can hide. */
+    canFilter: boolean
     /** The block this one analyses, and the blocks that analyse it. */
     analyzes?: {blockId: number; name: string}
     analyzedBy: ReadonlyArray<{blockId: number; name: string}>
@@ -579,6 +590,8 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
         analysisSource,
         pivotContext,
         headerRowIdx,
+        filter,
+        canFilter,
         analyzes,
         analyzedBy,
         isPaired,
@@ -933,6 +946,24 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     e instanceof Error ? e.message : String(e)
                 }`
             )
+        }
+    }
+
+    // Which field's filter dialog is open.
+    const [filterField, setFilterField] = useState<string | null>(null)
+    const filterConditions = filter?.conditions ?? []
+    const isFiltered = (field: string) =>
+        filterConditions.some((c) => c.field === field)
+
+    const handleFilter = async (
+        conditions: readonly BlockFilterCondition[]
+    ) => {
+        setFilterField(null)
+        setSortMenu(null)
+        try {
+            await ops.setBlockFilter(sheetIdx, blockId, conditions)
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : String(e))
         }
     }
 
@@ -1612,6 +1643,30 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     </Tooltip>
                 )}
 
+                {/* Rows are missing from the table, so the block says so
+                    whether or not anyone points at it. */}
+                {filter && (
+                    <Box
+                        sx={{
+                            position: 'absolute',
+                            bottom: '-14px',
+                            // Right of the add-row button, however narrow
+                            // the block is.
+                            left: 'calc(50% + 14px)',
+                            zIndex: 1,
+                            display: 'flex',
+                        }}
+                    >
+                        <FilterBadge
+                            shown={filter.shown}
+                            total={filter.total}
+                            stale={filter.stale}
+                            onReapply={() => handleFilter(filter.conditions)}
+                            onClear={() => handleFilter([])}
+                        />
+                    </Box>
+                )}
+
                 {/* Field headers (top) */}
                 {showInfo && fieldInfo.length > 0 && (
                     <Box
@@ -1660,9 +1715,9 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                             return (
                                 <Tooltip
                                     key={idx}
-                                    title={`${
-                                        f.description || fieldName
-                                    } — click to sort, drag to reorder`}
+                                    title={t('block.field.headerTip', {
+                                        field: f.description || fieldName,
+                                    })}
                                     arrow
                                 >
                                     <Box
@@ -1729,6 +1784,14 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                                         >
                                             {fieldName}
                                         </Typography>
+                                        {isFiltered(fieldName) && (
+                                            <FilterIcon
+                                                sx={{
+                                                    fontSize: 13,
+                                                    color: BLOCK_TITLE_ICON,
+                                                }}
+                                            />
+                                        )}
                                     </Box>
                                 </Tooltip>
                             )
@@ -1789,6 +1852,33 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                     >
                         {t('block.menu.sortDescending')}
                     </ContextMenuItem>
+                    {canFilter && (
+                        <ContextMenuItem
+                            icon={<FilterIcon />}
+                            onClick={() => {
+                                if (sortMenu) setFilterField(sortMenu.field)
+                                setSortMenu(null)
+                            }}
+                        >
+                            {t('block.filter.open')}
+                        </ContextMenuItem>
+                    )}
+                    {sortMenu && isFiltered(sortMenu.field) && (
+                        <ContextMenuItem
+                            icon={<FilterOffIcon />}
+                            onClick={() =>
+                                handleFilter(
+                                    withFieldConditions(
+                                        filterConditions,
+                                        sortMenu.field,
+                                        []
+                                    )
+                                )
+                            }
+                        >
+                            {t('block.filter.clearField')}
+                        </ContextMenuItem>
+                    )}
                     {/* The two rules a field can carry. Labelled by whether one
                         is already in force, so the menu says what the column
                         does without having to open anything. */}
@@ -1823,6 +1913,21 @@ const BlockInterface = observer((props: BlockInterfaceInternalProps) => {
                             : t('block.rule.setValidation')}
                     </ContextMenuItem>
                 </ContextMenu>
+
+                {filterField !== null && (
+                    <BlockFilterDialog
+                        sheetIdx={sheetIdx}
+                        blockId={blockId}
+                        field={filterField}
+                        enumSetId={
+                            schemaFields.find((f) => f.field === filterField)
+                                ?.fieldType?.enumSetId || undefined
+                        }
+                        conditions={filterConditions}
+                        onApply={handleFilter}
+                        onClose={() => setFilterField(null)}
+                    />
+                )}
 
                 {ruleDialog && (
                     <FieldRuleDialog

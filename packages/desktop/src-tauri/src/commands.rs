@@ -336,6 +336,16 @@ impl AppState {
                                 params.col_ids,
                             ))
                         }
+                        Message::GetBlockFilterValues(params) => {
+                            res_to_json(controller::get_block_filter_values(
+                                &mgr,
+                                id,
+                                params.sheet_idx,
+                                params.block_id,
+                                params.field,
+                                params.limit,
+                            ))
+                        }
                         Message::GetBlockSortOrder(params) => {
                             res_to_json(controller::get_block_sort_order(
                                 &mgr,

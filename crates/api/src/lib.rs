@@ -91,10 +91,10 @@ pub use logisheets_controller::edit_action::{
     EditAction, EditPayload, EphemeralCellInput, HorizontalAlignment, InsertCols,
     InsertColsInBlock, InsertRows, InsertRowsInBlock, LineFormatBrush, LineStyleUpdate, MergeCells,
     ModifyPolicy, MoveBlock, OfPieSplitUpdate, PayloadsAction, RemoveBlock, RemoveHyperlink,
-    RemoveName, RenameName, ReproduceCells, ResizeBlock, SetBlockDescription, SetBlockPermissions,
-    SetBlockSources, SetCellImage, SetColWidth, SetFreezePanes, SetHyperlink, SetRowHeight,
-    SetSheetColor, SetSheetVisible, SheetCellId, SheetRename, SplitMergedCells, StatusCode,
-    StyleUpdateType, UpsertFieldRenderInfo, VerticalAlignment,
+    RemoveName, RenameName, ReproduceCells, ResizeBlock, SetBlockDescription, SetBlockFilter,
+    SetBlockPermissions, SetBlockSources, SetCellImage, SetColWidth, SetFreezePanes, SetHyperlink,
+    SetRowHeight, SetSheetColor, SetSheetVisible, SheetCellId, SheetRename, SplitMergedCells,
+    StatusCode, StyleUpdateType, UpsertFieldRenderInfo, VerticalAlignment,
 };
 
 // Re-export style types
@@ -112,6 +112,12 @@ pub use logisheets_controller::sid_assigner::ShadowKind;
 // Re-export checkpoint primitives so the WASM RPC layer can build
 // response DTOs from them.
 pub use logisheets_controller::checkpoint_manager::{CheckpointManager, CheckpointMeta};
+
+// Re-export the filter types
+pub use logisheets_controller::{
+    BlockFilterCondition, BlockFilterInfo, BlockFilterValue, BlockFilterValues, FilterOp,
+    SheetFilter,
+};
 
 // Re-export value and style types
 pub use logisheets_controller::{

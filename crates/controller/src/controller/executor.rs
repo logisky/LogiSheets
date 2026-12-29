@@ -62,6 +62,9 @@ pub struct Executor<'a> {
     /// Sheets, merges, sizes and block settings the payloads touched.
     pub props: Vec<super::step_props::PropKey>,
 
+    /// Blocks whose filter a payload set, to be judged once values are in.
+    pub filters_set: Vec<(SheetId, BlockId)>,
+
     pub sheet_updated: bool,
     pub cell_updated: bool, // todo: updated celll
     /// Sheets whose row-height or column-width changed. Cell content is
@@ -107,7 +110,11 @@ impl<'a> Executor<'a> {
             super::pivot_guard::check_pivot_field_conflicts(&result.status)?;
         }
 
-        let result = result.calc()?;
+        let hidden_by_hand = payload_action
+            .payloads
+            .iter()
+            .any(|p| matches!(p, EditPayload::SetVisible(_)));
+        let result = result.calc()?.apply_filters(&before, hidden_by_hand)?;
 
         if payload_action.init {
             result
@@ -117,6 +124,32 @@ impl<'a> Executor<'a> {
             result.version_manager.record(result.status.clone());
         }
         Ok(result)
+    }
+
+    /// Judge the filters this transaction set, on the values it left, and
+    /// recalculate what counts only visible rows if those changed.
+    fn apply_filters(self, before: &Navigator, hidden_by_hand: bool) -> Result<Self, Error> {
+        use crate::block_manager::filter;
+        let mut result = self;
+        for (sheet_id, block_id) in std::mem::take(&mut result.filters_set) {
+            filter::apply(&mut result.status, sheet_id, block_id)?;
+        }
+        // Not only a filter that was set: a sort, a move or a removed block
+        // brings other rows out as well.
+        let refiltered = filter::sheets_refiltered(before, &result.status.navigator);
+        if refiltered.is_empty() && !hidden_by_hand {
+            return Ok(result);
+        }
+        if !refiltered.is_empty() {
+            result.cell_updated = true;
+            result.header_updated.extend(refiltered);
+        }
+        let formulas = filter::visibility_formulas(&result.status);
+        if formulas.is_empty() {
+            return Ok(result);
+        }
+        result.status.dirty_cells_next_round.extend(formulas);
+        result.calc()
     }
 
     /// Apply one payload of a transaction, plus whatever it implies.
@@ -194,6 +227,15 @@ impl<'a> Executor<'a> {
             // to refresh canvases and re-render widgets.
             result.cell_updated = true;
             result.sheet_updated = true;
+            return Ok(result);
+        }
+
+        // A filter reads the block's schema and touches only its place, so it
+        // skips the per-manager pipeline too. See `apply_filters`.
+        if let EditPayload::SetBlockFilter(ref p) = payload {
+            let set = crate::block_manager::filter::set(&mut result.status, p)?;
+            result.filters_set.push(set);
+            result.cell_updated = true;
             return Ok(result);
         }
 
@@ -505,6 +547,7 @@ impl<'a> Executor<'a> {
             style_updated: result.style_updated,
             changes: result.changes,
             props: result.props,
+            filters_set: result.filters_set,
             header_updated,
         })
     }
@@ -529,6 +572,7 @@ impl<'a> Executor<'a> {
             cell_updated,
             changes,
             props,
+            filters_set,
             header_updated,
         } = self;
 
@@ -584,6 +628,7 @@ impl<'a> Executor<'a> {
             block_range_cache: Default::default(),
             range_value_cache: Default::default(),
             block_key_index: Default::default(),
+            filtered_rows: Default::default(),
             block_schema_manager: &status.block_schema_manager,
             formula_manager: &status.formula_manager,
             name_id_manager: &status.name_id_manager,
@@ -620,6 +665,7 @@ impl<'a> Executor<'a> {
             cell_updated,
             changes,
             props,
+            filters_set,
             header_updated,
         })
     }

@@ -199,10 +199,43 @@ pub struct BlockRange {
     /// recorded that for, which is every block written before this existed.
     #[xmlserde(name = b"origin", ty = "child")]
     pub origin: Option<BlockOriginXml>,
+    /// Which records are shown. Absent on a block without a filter.
+    #[xmlserde(name = b"filter", ty = "child")]
+    pub filter: Option<BlockFilterXml>,
     #[xmlserde(name = b"rowInfos", ty = "child")]
     pub row_infos: Vec<BlockLineInfo>,
     #[xmlserde(name = b"colInfos", ty = "child")]
     pub col_infos: Vec<BlockLineInfo>,
+}
+
+/// Lines are the block's own, counted from 0; a list of them is separated by
+/// spaces.
+#[derive(Debug, XmlSerialize, XmlDeserialize)]
+pub struct BlockFilterXml {
+    /// The records that failed when the filter was last applied.
+    #[xmlserde(name = b"hidden", ty = "attr")]
+    pub hidden: String,
+    /// Those of them whose sheet row the user had hidden as well.
+    #[xmlserde(name = b"byHand", ty = "attr")]
+    pub by_hand: Option<String>,
+    #[xmlserde(name = b"condition", ty = "child")]
+    pub conditions: Vec<BlockFilterConditionXml>,
+}
+
+#[derive(Debug, XmlSerialize, XmlDeserialize)]
+pub struct BlockFilterConditionXml {
+    #[xmlserde(name = b"col", ty = "attr")]
+    pub col: usize,
+    #[xmlserde(name = b"op", ty = "attr")]
+    pub op: String,
+    #[xmlserde(name = b"value", ty = "child")]
+    pub values: Vec<FilterValueXml>,
+}
+
+#[derive(Debug, XmlSerialize, XmlDeserialize)]
+pub struct FilterValueXml {
+    #[xmlserde(name = b"value", ty = "attr")]
+    pub value: String,
 }
 
 /// Free text here is element text, not attributes: an XML reader turns a line

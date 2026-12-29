@@ -1,6 +1,6 @@
 use crate::{
-    ActionEffect, AppData, BasicError, BlockDataRow, BlockField, BlockId, BlockSortOrder,
-    CellCoordinateWithSheet, CellInfo, ColId, DisplayWindow, Error, ErrorMessage,
+    ActionEffect, AppData, BasicError, BlockDataRow, BlockField, BlockFilterValues, BlockId,
+    BlockSortOrder, CellCoordinateWithSheet, CellInfo, ColId, DisplayWindow, Error, ErrorMessage,
     FormulaDisplayInfo, PayloadsAction, PivotExcelNote, PivotPlan, PivotSpecParts, RowId, RowInfo,
     SaveFileResult, ShadowCellInfo, SheetCellId, SheetId, SheetInfo, TempStatusDiff, TempStepInfo,
     Workbook, lex_and_fmt, lex_success,
@@ -377,6 +377,20 @@ pub fn get_block_sort_order(
 ) -> Result<BlockSortOrder, ErrorMessage> {
     let wb = mgr.workbook(id)?;
     wb.get_block_sort_order(sheet_idx, block_id, &field, asc)
+        .map_err(ErrorMessage::from)
+}
+
+pub fn get_block_filter_values(
+    mgr: &Manager,
+    id: usize,
+    sheet_idx: usize,
+    block_id: BlockId,
+    field: String,
+    limit: usize,
+) -> Result<BlockFilterValues, ErrorMessage> {
+    let wb = mgr.workbook(id)?;
+    let ws = wb.get_sheet_by_idx(sheet_idx).map_err(ErrorMessage::from)?;
+    ws.get_block_filter_values(block_id, &field, limit)
         .map_err(ErrorMessage::from)
 }
 

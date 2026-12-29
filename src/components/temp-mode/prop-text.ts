@@ -24,7 +24,8 @@ export function isBlockProp(p: TempPropChange): boolean {
     return (
         p.kind === 'blockFields' ||
         p.kind === 'blockDescription' ||
-        p.kind === 'blockPermissions'
+        p.kind === 'blockPermissions' ||
+        p.kind === 'blockFilter'
     )
 }
 
@@ -98,6 +99,11 @@ export function settingsText(
 ): string {
     const what = props.map((p) => {
         const word = String(t(`ui.tempMode.prop.tag.${p.kind}`))
+        if (p.kind === 'blockFilter' && p.toText) {
+            // The hover card has all of a long one.
+            const to = p.toText
+            return `${word} (${to.length > 40 ? `${to.slice(0, 40)}…` : to})`
+        }
         if (p.kind !== 'blockFields') return word
         const diffs = fieldDiff(p.fromFields, p.toFields)
         const shown = diffs.slice(0, 2).map(fieldShort).join(', ')
@@ -127,6 +133,10 @@ export function propSummary(p: TempPropChange, t: TFunction): string {
             const more = diffs.length > 3 ? ', …' : ''
             return shown ? `${String(t(key))}: ${shown}${more}` : String(t(key))
         }
+        case 'blockFilter':
+            return p.toText
+                ? `${String(t(key))}: ${p.toText}`
+                : String(t('ui.tempMode.prop.filterCleared'))
         case 'nameCreated':
             return String(
                 t('ui.tempMode.prop.nameCreatedAs', {

@@ -15,6 +15,7 @@ use logisheets_workbook::{
 };
 
 use crate::{
+    block_manager::filter,
     cell_attachments::CellAttachmentsManager,
     container::SheetDataContainer,
     file_saver::utils::{SortedSet, convert_string_to_plain_text_string, unparse_cell},
@@ -41,7 +42,7 @@ pub fn save_sheets<S: SaverTrait>(
     let pos = sheet_info_manager
         .get_sheet_idx(&sheet_id)
         .ok_or(SaveError::SheetIdPosError(sheet_id))?;
-    let worksheet = save_worksheet(
+    let mut worksheet = save_worksheet(
         sheet_id,
         sheet_data_container,
         formula_manager,
@@ -71,6 +72,7 @@ pub fn save_sheets<S: SaverTrait>(
         },
         id,
     };
+    let mut filtered = std::collections::BTreeSet::new();
     let block_ranges = sheet_nav
         .data
         .blocks
@@ -116,6 +118,24 @@ pub fn save_sheets<S: SaverTrait>(
                 })
                 .collect::<Vec<_>>();
             if let Ok((row_idx, col_idx)) = saver.fetch_normal_cell_index(&sheet_id, &master) {
+                let filter = filter::to_xml(block, |line| {
+                    let row = saver.fetch_row_id(sheet_id, row_idx + line);
+                    sheet_data_container
+                        .row_info
+                        .get_row_info(row)
+                        .is_some_and(|i| i.hidden)
+                });
+                if let Some(f) = &block.filter {
+                    let hidden = |r: &u32| f.hidden.contains(r);
+                    filtered.extend(
+                        block
+                            .rows
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, r)| hidden(r))
+                            .map(|(line, _)| (row_idx + line) as u32 + 1),
+                    );
+                }
                 let owner = if block.owner.is_empty() {
                     None
                 } else {
@@ -161,6 +181,7 @@ pub fn save_sheets<S: SaverTrait>(
                     perm_override_validation: perm(BlockOp::OverrideValidation),
                     analyzes: block.analyzes,
                     origin: block.origin.as_deref().map(super::block_origin::to_xml),
+                    filter,
                     pivot_row_dim: pivot.as_ref().map(|p| p.row_dim.clone()),
                     pivot_col_dim: pivot.as_ref().and_then(|p| p.col_dim.clone()),
                     pivot_measure: pivot.as_ref().map(|p| p.measure.clone()),
@@ -200,8 +221,48 @@ pub fn save_sheets<S: SaverTrait>(
     // file — a follower replaying an agent's edits is checked byte for byte —
     // and table ids are handed out in this order, so it is fixed here.
     let mut block_ranges = block_ranges;
+    hide_rows(&mut worksheet.worksheet_part.sheet_data.rows, filtered);
     block_ranges.sort_by_key(|r| r.block_id);
     Ok((pos, ct_sheet, worksheet, block_ranges))
+}
+
+/// Mark the rows (1-based) hidden, adding those the sheet has nothing on. A
+/// row that does not say its number is the one after the row before it.
+fn hide_rows(rows: &mut Vec<CtRow>, hidden: std::collections::BTreeSet<u32>) {
+    if hidden.is_empty() {
+        return;
+    }
+    let mut hidden = hidden.into_iter().peekable();
+    let mut out = Vec::with_capacity(rows.len());
+    let blank = |r: u32| CtRow {
+        cells: vec![],
+        r: Some(r),
+        spans: None,
+        s: 0,
+        custom_format: false,
+        ht: None,
+        hidden: true,
+        custom_height: false,
+        outline_level: 0,
+        collapsed: false,
+        thick_top: false,
+        thick_bot: false,
+        ph: false,
+    };
+    let mut last = 0;
+    for mut row in rows.drain(..) {
+        let r = row.r.unwrap_or(last + 1);
+        while let Some(h) = hidden.next_if(|h| *h < r) {
+            out.push(blank(h));
+        }
+        if hidden.next_if_eq(&r).is_some() {
+            row.hidden = true;
+        }
+        last = r;
+        out.push(row);
+    }
+    out.extend(hidden.map(blank));
+    *rows = out;
 }
 
 fn save_worksheet<S: SaverTrait>(
