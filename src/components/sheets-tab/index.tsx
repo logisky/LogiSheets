@@ -15,6 +15,8 @@ import Box from '@mui/material/Box'
 import Tabs from '@mui/material/Tabs'
 import Tab from '@mui/material/Tab'
 import IconButton from '@mui/material/IconButton'
+import {toast} from 'react-toastify'
+import {FilterBadge} from '@/components/block-filter'
 import {ContextMenuComponent} from './contextmenu'
 import {formulaEditCoordinator} from '@/core/formula-edit-coordinator'
 import styles from './sheets-tab.module.scss'
@@ -281,6 +283,27 @@ export const SheetsTabComponent: FC<SheetTabProps> = ({
                 tabs alone left this half empty, and these are the two things a
                 status bar is for. */}
             <div className={styles.status}>
+                {/* Here too, not only on the block: one whose every record is
+                    filtered out has nothing left on the sheet to say so. */}
+                {(sheets[activeSheet]?.filters ?? []).map((f) => (
+                    <FilterBadge
+                        key={f.blockId}
+                        name={f.name}
+                        shown={f.shown}
+                        total={f.total}
+                        onClear={() =>
+                            void ops
+                                .setBlockFilter(activeSheet, f.blockId, [])
+                                .catch((e) =>
+                                    toast.error(
+                                        e instanceof Error
+                                            ? e.message
+                                            : String(e)
+                                    )
+                                )
+                        }
+                    />
+                ))}
                 {selectionLabel ? (
                     <span className={styles.selection}>
                         <span className={styles.selectionAddress}>

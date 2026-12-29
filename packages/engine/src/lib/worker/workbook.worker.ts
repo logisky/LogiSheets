@@ -46,6 +46,8 @@ import type {
     LinkInfo,
     BlockSortOrder,
     GetBlockSortOrderParams,
+    BlockFilterValues,
+    GetBlockFilterValuesParams,
     PivotPlan,
     PivotPlanParams,
     PivotPlanForParams,
@@ -470,6 +472,12 @@ export class WorkbookWorkerService implements IWorkbookWorker {
         params: GetBlockSortOrderParams
     ): Result<BlockSortOrder> {
         return this.workbook.getBlockSortOrder(params)
+    }
+
+    public getBlockFilterValues(
+        params: GetBlockFilterValuesParams
+    ): Result<BlockFilterValues> {
+        return this.workbook.getBlockFilterValues(params)
     }
 
     /**
@@ -1067,6 +1075,9 @@ export class WorkbookWorkerService implements IWorkbookWorker {
                     break
                 case MethodName.GetBlockSortOrder:
                     result = this.getBlockSortOrder(args)
+                    break
+                case MethodName.GetBlockFilterValues:
+                    result = this.getBlockFilterValues(args)
                     break
                 case MethodName.PivotPlan:
                     result = this.pivotPlan(args)

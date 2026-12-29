@@ -3,6 +3,7 @@ use std::sync::Arc;
 use imbl::Vector;
 use logisheets_base::{BlockId, ColId, NormalCellId, RowId};
 
+use crate::block_manager::filter::BlockFilter;
 use crate::block_manager::schema_manager::field_type::PivotSpec;
 use crate::edit_action::{BlockOrigin, BlockPermissions, ModifyPolicy};
 
@@ -55,6 +56,8 @@ pub struct BlockPlace {
     /// Who made this block, how, and from what data. Shared, because a block's
     /// place is copied on every resize and an SQL statement can be long.
     pub origin: Option<Arc<BlockOrigin>>,
+    /// Which of its records are shown. Shared for the same reason.
+    pub filter: Option<Arc<BlockFilter>>,
 }
 
 impl BlockPlace {
@@ -82,6 +85,7 @@ impl BlockPlace {
             analyzes: None,
             pivot: None,
             origin: None,
+            filter: None,
         }
     }
 
@@ -103,6 +107,19 @@ impl BlockPlace {
 
     pub fn with_origin(mut self, origin: Option<BlockOrigin>) -> Self {
         self.origin = origin.map(Arc::new);
+        self
+    }
+
+    pub fn with_filter(mut self, filter: Option<BlockFilter>) -> Self {
+        self.filter = filter.map(Arc::new);
+        self
+    }
+
+    /// Drop from the filter what named a column the block no longer has.
+    fn prune_filter(mut self) -> Self {
+        if let Some(f) = &self.filter {
+            self.filter = f.without_missing_cols(&self.cols).map(Arc::new);
+        }
         self
     }
 
@@ -156,7 +173,9 @@ impl BlockPlace {
             analyzes: result.analyzes,
             pivot: result.pivot,
             origin: result.origin,
+            filter: result.filter,
         }
+        .prune_filter()
     }
 
     pub fn add_new_rows(self, idx: usize, cnt: u32) -> Self {
@@ -180,6 +199,7 @@ impl BlockPlace {
             analyzes: self.analyzes,
             pivot: self.pivot,
             origin: self.origin,
+            filter: self.filter,
         }
     }
 
@@ -204,6 +224,7 @@ impl BlockPlace {
             analyzes: self.analyzes,
             pivot: self.pivot,
             origin: self.origin,
+            filter: self.filter,
         }
     }
 
@@ -224,6 +245,7 @@ impl BlockPlace {
             analyzes: self.analyzes,
             pivot: self.pivot,
             origin: self.origin,
+            filter: self.filter,
         }
     }
 
@@ -244,7 +266,9 @@ impl BlockPlace {
             analyzes: self.analyzes,
             pivot: self.pivot,
             origin: self.origin,
+            filter: self.filter,
         }
+        .prune_filter()
     }
 
     pub fn get_inner_id(&self, row: usize, col: usize) -> Option<(RowId, ColId)> {
@@ -307,6 +331,7 @@ mod tests {
             analyzes: None,
             pivot: None,
             origin: None,
+            filter: None,
         }
     }
 

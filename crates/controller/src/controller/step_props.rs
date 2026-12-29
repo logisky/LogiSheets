@@ -36,6 +36,7 @@ pub enum PropKey {
     BlockFields(SheetId, BlockId),
     BlockDescription(SheetId, BlockId),
     BlockPermissions(SheetId, BlockId),
+    BlockFilter(SheetId, BlockId),
     /// A defined name, by the id formulas hold: stable across a rename.
     Name(NameId),
 }
@@ -52,7 +53,8 @@ impl PropKey {
             | PropKey::ColHidden(s, _)
             | PropKey::BlockFields(s, _)
             | PropKey::BlockDescription(s, _)
-            | PropKey::BlockPermissions(s, _) => *s,
+            | PropKey::BlockPermissions(s, _)
+            | PropKey::BlockFilter(s, _) => *s,
             PropKey::Name(_) => return None,
         })
     }
@@ -120,6 +122,9 @@ pub fn touched_before(status: &Status, payload: &EditPayload) -> Vec<PropKey> {
         }
         EditPayload::SetBlockPermissions(p) => {
             sheet(p.sheet_idx).map(|s| PropKey::BlockPermissions(s, p.block_id))
+        }
+        EditPayload::SetBlockFilter(p) => {
+            sheet(p.sheet_idx).map(|s| PropKey::BlockFilter(s, p.block_id))
         }
         _ => None,
     };

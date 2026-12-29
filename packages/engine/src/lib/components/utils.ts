@@ -386,13 +386,31 @@ export function hiddenLineGaps(
     return result
 }
 
-/** {@link hiddenLineGaps} of one axis of a grid. Frozen lines and the ones
- *  after them are looked at apart: between them lines are scrolled past, not
- *  hidden. */
+/**
+ * {@link hiddenLineGaps} of one axis of a grid, without the runs inside a
+ * filtered block: unhiding rows does not bring filtered records back, so a
+ * handle there would do nothing. The block says itself that it is filtered.
+ */
 export function gridHiddenGaps(
     grid: Grid,
     axis: 'row' | 'col'
 ): HiddenLineGap[] {
+    const gaps = allHiddenGaps(grid, axis)
+    if (axis === 'col') return gaps
+    const filtered = (grid.blockInfos ?? [])
+        .map((b) => b.info)
+        .filter((b) => b.filter)
+    return gaps.filter(
+        (g) =>
+            !filtered.some(
+                (b) => g.from >= b.rowStart && g.to < b.rowStart + b.rowCnt
+            )
+    )
+}
+
+/** Frozen lines and the ones after them are looked at apart: between them
+ *  lines are scrolled past, not hidden. */
+function allHiddenGaps(grid: Grid, axis: 'row' | 'col'): HiddenLineGap[] {
     const {freeze} = grid
     const lines =
         axis === 'row'

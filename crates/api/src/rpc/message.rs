@@ -22,10 +22,10 @@ use gents_derives::{Interface, TS};
 
 use crate::BlockId;
 use crate::{
-    ActionEffect, AppData, AppendixWithCell, BlockActor, BlockDataRow, BlockField, BlockInfo,
-    BlockModifyInfo, BlockOp, BlockOpForPayload, BlockOpPolicy, BlockSortOrder,
-    CellCoordinateWithSheet, CellImageInfo, CellInfo, CellInput, CellPosition, CellRefRange,
-    CfRuleInfo, ChartInfo, ColId, Comment, DataValidationInfo, DataValidationVerdict,
+    ActionEffect, AppData, AppendixWithCell, BlockActor, BlockDataRow, BlockField,
+    BlockFilterValues, BlockInfo, BlockModifyInfo, BlockOp, BlockOpForPayload, BlockOpPolicy,
+    BlockSortOrder, CellCoordinateWithSheet, CellImageInfo, CellInfo, CellInput, CellPosition,
+    CellRefRange, CfRuleInfo, ChartInfo, ColId, Comment, DataValidationInfo, DataValidationVerdict,
     DefinedNameInfo, DependentCell, DisplayWindow, DisplayWindowWithStartPoint, DuplicateBlockKey,
     EditPayload, EnumSetInfo, ErrorMessage, FieldValidationVerdict, FormulaDisplayInfo,
     HyperlinkInfo, LinkInfo, MergeCell, MovePlan, PivotExcelNote, PivotPlan, PivotSpecParts,
@@ -107,6 +107,7 @@ pub enum Message {
     GetSheetId(GetSheetIdParams),
     GetBlockValues(GetBlockValuesParams),
     GetBlockSortOrder(GetBlockSortOrderParams),
+    GetBlockFilterValues(GetBlockFilterValuesParams),
     PivotPlan(PivotPlanParams),
     PivotExcelNote(PivotPlanParams),
     PivotPlanFor(PivotPlanForParams),
@@ -802,6 +803,24 @@ pub struct GetBlockSortOrderParams {
     pub asc: bool,
 }
 
+/// The distinct values of a block's field, to choose a `SetBlockFilter`
+/// condition from, among the records the block's other conditions let through.
+/// Read-only. Errors on an unknown field, and on a block that cannot be
+/// filtered.
+#[derive(Debug, Clone, TS)]
+#[ts(
+    file_name = "rpc_get_block_filter_values_params.ts",
+    rename_all = "camelCase"
+)]
+pub struct GetBlockFilterValuesParams {
+    pub sheet_idx: usize,
+    pub block_id: BlockId,
+    /// The name of the field.
+    pub field: String,
+    /// The most values to return.
+    pub limit: usize,
+}
+
 /// The shape a pivot block should have now, and whether it has it. Read-only.
 #[derive(Debug, Clone, TS)]
 #[ts(file_name = "rpc_pivot_plan_params.ts", rename_all = "camelCase")]
@@ -1294,6 +1313,10 @@ pub struct WorkbookMethods {
         params: GetBlockSortOrderParams,
         book_id: Option<usize>,
     ) -> Result<BlockSortOrder, ErrorMessage>,
+    pub get_block_filter_values: fn(
+        params: GetBlockFilterValuesParams,
+        book_id: Option<usize>,
+    ) -> Result<BlockFilterValues, ErrorMessage>,
     pub pivot_plan:
         fn(params: PivotPlanParams, book_id: Option<usize>) -> Result<PivotPlan, ErrorMessage>,
     pub pivot_plan_for:

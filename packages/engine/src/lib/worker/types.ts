@@ -18,6 +18,7 @@ import type {
     ActionEffect,
     CellCoordinate,
     BlockSortOrder,
+    BlockFilterValues,
 } from 'logisheets-web'
 
 import type {ColFitWidth, Grid, RowFitHeight} from '$types/index'
@@ -114,6 +115,7 @@ export enum MethodName {
     GetSheetId = 'getSheetId',
     GetBlockValues = 'getBlockValues',
     GetBlockSortOrder = 'getBlockSortOrder',
+    GetBlockFilterValues = 'getBlockFilterValues',
     PivotPlan = 'pivotPlan',
     PivotExcelNote = 'pivotExcelNote',
     PivotPlanFor = 'pivotPlanFor',
@@ -212,6 +214,7 @@ export interface IWorkbookWorker {
     getSheetIdx(params: any): Result<number>
     getBlockValues(params: any): Result<readonly string[]>
     getBlockSortOrder(params: any): Result<BlockSortOrder>
+    getBlockFilterValues(params: any): Result<BlockFilterValues>
     getAvailableBlockId(params: any): Result<number>
     getSheetId(params: any): Result<number>
     getDisplayUnitsOfFormula(f: string): Result<FormulaDisplayInfo>

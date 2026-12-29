@@ -48,6 +48,7 @@ import type {
     BlockActor,
     BlockInfo,
     BlockOp,
+    BlockFilterInfo,
     BlockOrigin,
     BlockSchemaFieldEntry,
     CellInfo,
@@ -2214,6 +2215,11 @@ interface DescribeBlockOutput {
      */
     origin: BlockOrigin | null
     /**
+     * Set when the user sees only some of the records. `keys` and `rows`
+     * still list every one.
+     */
+    filter?: BlockFilterInfo
+    /**
      * Which operations are closed to you. Absent keys are open. You are not
      * the owner of a block some other craft built, so an entry here for
      * anything you were about to do means: do not, and say why.
@@ -2257,6 +2263,8 @@ export const describeBlock: Tool<DescribeBlockInput, DescribeBlockOutput> = {
             'block it analyses: that counts the same numbers twice. A field with ' +
             '`aggregates` set is engine-computed from the source; writes to it are ' +
             'dropped, and you change it by changing the declaration.',
+        '',
+        '`filter` is set when the sheet shows only some of the records: `shown` of `total`. Everything reported here covers ALL of them, so say which you mean when quoting a count or a total; `stale` means the data changed since it was applied.',
         '',
         "`origin` says who made the block, when, and what its data was read from (a query's exact SQL, for one). Quote it when asked where numbers came from; when it is null, say that nobody recorded it rather than guessing.",
         '',
@@ -2527,6 +2535,7 @@ export const describeBlock: Tool<DescribeBlockInput, DescribeBlockOutput> = {
             description: nonEmpty(block.description),
             owner: nonEmpty(block.owner),
             origin: block.origin ?? null,
+            filter: block.filter,
             block_id: block.blockId,
             sheet: sheetName,
             sheet_idx: block.sheetIdx,

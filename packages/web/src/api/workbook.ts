@@ -6,6 +6,8 @@ import {
     BlockInfo,
     BlockSortOrder,
     GetBlockSortOrderParams,
+    BlockFilterValues,
+    GetBlockFilterValuesParams,
     PivotPlan,
     PivotPlanParams,
     PivotExcelNote,
@@ -963,6 +965,20 @@ export class Workbook {
     ): Result<BlockSortOrder> {
         return rpc(
             'getBlockSortOrder',
+            params as unknown as Record<string, unknown>,
+            this._id
+        )
+    }
+
+    /**
+     * Read-only: the distinct values of one field, to build a block filter's
+     * `in` / `notIn` list from. Other fields' conditions already narrow it.
+     */
+    public getBlockFilterValues(
+        params: GetBlockFilterValuesParams
+    ): Result<BlockFilterValues> {
+        return rpc(
+            'getBlockFilterValues',
             params as unknown as Record<string, unknown>,
             this._id
         )

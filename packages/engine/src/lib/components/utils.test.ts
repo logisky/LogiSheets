@@ -179,6 +179,32 @@ describe('getReferenceHighlightRects', () => {
     })
 })
 
+it('offers no unhide handle for the rows a block filter hides', () => {
+    const rows = [0, 3, 6, 9].map((idx) => ({idx, height: 20}))
+    const block = (filter?: object) =>
+        ({
+            rows,
+            columns: [],
+            anchorX: 0,
+            anchorY: 0,
+            subOffsetX: 0,
+            subOffsetY: 0,
+            blockInfos: [{info: {rowStart: 2, rowCnt: 5, filter}}],
+        }) as unknown as Parameters<typeof gridHiddenGaps>[0]
+    const runs = (g: ReturnType<typeof block>) =>
+        gridHiddenGaps(g, 'row').map((r) => [r.from, r.to])
+    expect(runs(block())).toEqual([
+        [1, 2],
+        [4, 5],
+        [7, 8],
+    ])
+    // Only the run wholly inside: the others hold rows hidden by hand.
+    expect(runs(block({shown: 1}))).toEqual([
+        [1, 2],
+        [7, 8],
+    ])
+})
+
 describe('hiddenLineGaps', () => {
     const lines = (...idx: number[]) => idx.map((i) => ({idx: i, size: 20}))
 

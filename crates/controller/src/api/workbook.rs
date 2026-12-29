@@ -616,7 +616,8 @@ impl Workbook {
                     block_settings_changed: props(|k| match k {
                         PropKey::BlockFields(s, b)
                         | PropKey::BlockDescription(s, b)
-                        | PropKey::BlockPermissions(s, b) => Some(PropKey::BlockFields(*s, *b)),
+                        | PropKey::BlockPermissions(s, b)
+                        | PropKey::BlockFilter(s, b) => Some(PropKey::BlockFields(*s, *b)),
                         _ => None,
                     }),
                     sheet_idxs,
@@ -1159,6 +1160,7 @@ impl Workbook {
         let positioner = self.get_cell_positioner(sheet_id);
         let c = &self.controller;
         Ok(Worksheet {
+            filtered_rows: Default::default(),
             sheet_id,
             controller: c,
             positioner,
@@ -1182,6 +1184,7 @@ impl Workbook {
     pub fn get_sheet_by_idx(&self, idx: usize) -> Result<Worksheet<'_>> {
         match self.controller.get_sheet_id_by_idx(idx) {
             Some(sheet_id) => Ok(Worksheet {
+                filtered_rows: Default::default(),
                 sheet_id,
                 controller: &self.controller,
                 positioner: self.get_cell_positioner(sheet_id),
@@ -2167,6 +2170,21 @@ fn temp_prop_changes(span: &Span, now: &Status) -> Vec<TempPropChange> {
                 let Some(at) = block(block_id) else { continue };
                 TempPropChange {
                     kind: TempPropKind::BlockDescription,
+                    from_text: Some(from),
+                    to_text: Some(to),
+                    ..at
+                }
+            }
+            PropKey::BlockFilter(_, block_id) => {
+                use crate::block_manager::filter::describe;
+                let from = describe(fork, sheet_id, block_id);
+                let to = describe(now, sheet_id, block_id);
+                if from == to {
+                    continue;
+                }
+                let Some(at) = block(block_id) else { continue };
+                TempPropChange {
+                    kind: TempPropKind::BlockFilter,
                     from_text: Some(from),
                     to_text: Some(to),
                     ..at

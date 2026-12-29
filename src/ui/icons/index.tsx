@@ -41,6 +41,8 @@ import {
     FlaskConical,
     Focus,
     FolderOpen,
+    Funnel,
+    FunnelX,
     Grid2x2,
     GripVertical,
     History,
@@ -147,6 +149,8 @@ export const BlocksIcon = icon(Blocks)
 export const BoldIcon = icon(Bold)
 export const ChartIcon = icon(ChartColumn)
 export const CheckIcon = icon(Check)
+export const FilterIcon = icon(Funnel)
+export const FilterOffIcon = icon(FunnelX)
 export const ChevronDownIcon = icon(ChevronDown)
 export const ChevronRightIcon = icon(ChevronRight)
 export const ChevronUpIcon = icon(ChevronUp)

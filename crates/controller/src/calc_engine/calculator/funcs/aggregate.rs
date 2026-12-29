@@ -116,10 +116,9 @@ where
 // …)`; 14–19 use the array form `AGGREGATE(n, opts, array, k)`.
 //
 // `options` we honor: error-ignoring (2, 3, 6, 7 drop error cells; otherwise an
-// error in the data propagates). NOT yet honored: "ignore hidden rows" (1, 3,
-// 5, 7 — needs row-visibility at calc time, not exposed here) and "ignore
-// nested SUBTOTAL/AGGREGATE" (we don't tag those results). The error half of
-// options 3 / 7 still applies; only the hidden-row half is a no-op.
+// error in the data propagates) and hidden-row-ignoring (1, 3, 5, 7, for rows
+// hidden by a filter or by hand; reference form only, as in Excel). NOT yet
+// honored: "ignore nested SUBTOTAL/AGGREGATE" (we don't tag those results).
 
 /// Read a required scalar argument as an f64.
 fn scalar<C>(fetcher: &mut C, v: CalcVertex) -> Result<f64, ast::Error>
@@ -228,6 +227,14 @@ where
     if rest.is_empty() {
         return CalcVertex::from_error(ast::Error::Unspecified);
     }
+    let rest = if options % 2 == 1 {
+        let hidden = |f: &mut C, sheet, row, _| f.is_row_hidden(sheet, row, true);
+        rest.into_iter()
+            .map(|v| super::subtotal::mask(v, fetcher, hidden))
+            .collect()
+    } else {
+        rest
+    };
     let vals = match apply_error_policy(flatten(fetcher, rest), ignore_errors) {
         Ok(v) => v,
         Err(e) => return CalcVertex::from_error(e),

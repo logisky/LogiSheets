@@ -865,6 +865,11 @@ export class WorkbookClient implements Client {
             Client['getBlockSortOrder']
         >
 
+    getBlockFilterValues: Client['getBlockFilterValues'] = (params) =>
+        this._call(MethodName.GetBlockFilterValues, params) as ReturnType<
+            Client['getBlockFilterValues']
+        >
+
     pivotPlan: Client['pivotPlan'] = (params) =>
         this._call(MethodName.PivotPlan, params) as ReturnType<
             Client['pivotPlan']

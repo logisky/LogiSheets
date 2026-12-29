@@ -65,6 +65,11 @@ pub trait Connector:
     ) -> Option<Vec<BlockCellId>> {
         None
     }
+    /// Whether a filter hides the row; with `by_hand`, whether anything does.
+    /// Backs `SUBTOTAL` and `AGGREGATE`.
+    fn is_row_hidden(&mut self, _sheet_id: SheetId, _row: usize, _by_hand: bool) -> bool {
+        false
+    }
     fn is_async_func(&self, func_name: &str) -> bool;
     fn get_range(&self, sheet_id: &SheetId, range: &RangeId) -> Option<Range>;
     fn get_active_sheet(&self) -> SheetId;

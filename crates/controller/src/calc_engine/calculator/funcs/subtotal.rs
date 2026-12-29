@@ -1,7 +1,6 @@
 //! SUBTOTAL(function_num, ref1, …) — apply an aggregate to the refs, chosen by
-//! `function_num` (1–11 include hidden rows, 101–111 exclude them). Headless
-//! there are no hidden rows, so both ranges behave identically and we simply
-//! dispatch to the matching aggregate.
+//! `function_num`. Rows a filter hides never count; rows hidden by hand count
+//! for 1–11 and not for 101–111.
 
 use super::{aggregate, average, count, distribution, sum};
 use crate::calc_engine::calculator::calc_vertex::{CalcValue, CalcVertex, Reference, Value};
@@ -16,14 +15,24 @@ where
     let mut iter = args.into_iter();
     let first = fetcher.get_calc_value(iter.next().unwrap());
     assert_f64_from_calc_value!(fnum, first);
-    // Nested SUBTOTALs are blanked out before the aggregate ever sees them.
-    let rest: Vec<CalcVertex> = iter.map(|v| without_nested(v, fetcher)).collect();
-
-    // 101–111 (exclude hidden) collapse onto 1–11 in a headless engine.
-    let code = {
+    let (code, by_hand) = {
         let n = fnum.trunc() as i64;
-        if n >= 101 { n - 100 } else { n }
+        if n >= 101 {
+            (n - 100, true)
+        } else {
+            (n, false)
+        }
     };
+    // Nested SUBTOTALs and hidden rows are blanked out before the aggregate
+    // ever sees them.
+    let rest: Vec<CalcVertex> = iter
+        .map(|v| {
+            mask(v, fetcher, |f, sheet, row, col| {
+                f.is_row_hidden(sheet, row, by_hand) || is_subtotal(f, sheet, row, col)
+            })
+        })
+        .collect();
+
     match code {
         1 => average::calc_average(rest, fetcher),
         2 => count::calc(rest, fetcher),
@@ -40,9 +49,9 @@ where
     }
 }
 
-/// Blank out every cell of `v` that itself holds a SUBTOTAL formula.
+/// Blank out every cell of `v` for which `drop(fetcher, sheet, row, col)`.
 ///
-/// **This is the whole reason SUBTOTAL exists rather than SUM.** The shape it
+/// For the cells that hold a SUBTOTAL themselves, **this is the whole reason SUBTOTAL exists rather than SUM.** The shape it
 /// is built for is a column of groups, each with its own subtotal, and a grand
 /// total at the bottom whose range spans the lot; if the grand total counted
 /// the group subtotals it would report double. Excel documents it as "nested
@@ -54,10 +63,12 @@ where
 ///
 /// Whole-column and whole-row references are passed through untouched — the
 /// mask is positional and there is no bounded matrix to walk. A nested
-/// subtotal inside `SUBTOTAL(9,A:A)` is therefore still counted.
-fn without_nested<C>(v: CalcVertex, fetcher: &mut C) -> CalcVertex
+/// subtotal or a hidden row inside `SUBTOTAL(9,A:A)` is therefore still
+/// counted.
+pub(super) fn mask<C, F>(v: CalcVertex, fetcher: &mut C, drop: F) -> CalcVertex
 where
     C: Connector,
+    F: Fn(&mut C, logisheets_base::SheetId, usize, usize) -> bool,
 {
     let (sheet, start) = match &v {
         CalcVertex::Reference(r) => match &r.reference {
@@ -72,7 +83,7 @@ where
             let (rows, cols) = m.get_size();
             for i in 0..rows {
                 for j in 0..cols {
-                    if is_subtotal(fetcher, sheet, start.row + i, start.col + j) {
+                    if drop(fetcher, sheet, start.row + i, start.col + j) {
                         m.insert(i, j, Value::Blank);
                     }
                 }
@@ -80,7 +91,7 @@ where
             CalcVertex::Value(CalcValue::Range(m))
         }
         CalcValue::Scalar(s) => {
-            if is_subtotal(fetcher, sheet, start.row, start.col) {
+            if drop(fetcher, sheet, start.row, start.col) {
                 CalcVertex::Value(CalcValue::Scalar(Value::Blank))
             } else {
                 CalcVertex::Value(CalcValue::Scalar(s))

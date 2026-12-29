@@ -79,6 +79,8 @@ pub struct CalcConnector<'a> {
     /// Where each key sits among a block's records, for `BLOCKWINDOW` (see
     /// `BlockKeyIndex`).
     pub block_key_index: BlockKeyIndex,
+    /// The rows filters hide, per sheet asked about. A pass moves no row.
+    pub filtered_rows: HashMap<SheetId, HashSet<usize>>,
 }
 
 /// A block's records in order, and the position of each key among them,
@@ -676,6 +678,21 @@ impl<'a> Connector for CalcConnector<'a> {
         self.formula_manager
             .formulas
             .contains_key(&(sheet_id, *cell_id))
+    }
+
+    fn is_row_hidden(&mut self, sheet_id: SheetId, row: usize, by_hand: bool) -> bool {
+        let navigator = &*self.navigator;
+        let filtered = self
+            .filtered_rows
+            .entry(sheet_id)
+            .or_insert_with(|| crate::block_manager::filter::filtered_rows(navigator, sheet_id));
+        filtered.contains(&row)
+            || (by_hand
+                && navigator
+                    .fetch_row_id(&sheet_id, row)
+                    .ok()
+                    .and_then(|id| self.container.get_row_info(sheet_id, id))
+                    .is_some_and(|i| i.hidden))
     }
 
     fn set_curr_as_dirty(&mut self) -> Result<()> {

@@ -203,9 +203,13 @@ function PropCardBody({prop}: {prop: TempPropChange}) {
                     )}
                 </>
             )
+        case 'blockFilter':
         case 'blockDescription': {
-            const text = (s?: string) =>
-                s ? s : String(t('ui.tempMode.prop.descriptionEmpty'))
+            const none =
+                prop.kind === 'blockFilter'
+                    ? 'ui.tempMode.prop.filterNone'
+                    : 'ui.tempMode.prop.descriptionEmpty'
+            const text = (s?: string) => (s ? s : String(t(none)))
             return (
                 <>
                     {head}

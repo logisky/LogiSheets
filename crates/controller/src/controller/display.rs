@@ -103,6 +103,9 @@ pub struct SheetInfo {
     /// ARGB hex as stored (see `SetSheetColor`); `""` when unset.
     pub tab_color: String,
     pub freeze: Option<crate::FreezePanes>,
+    /// The filtered blocks of the sheet, by id. Here because a block whose
+    /// every row is filtered out is in no display window to say so itself.
+    pub filters: Vec<crate::SheetFilter>,
 }
 
 #[derive(Debug, Clone, TS)]
@@ -161,6 +164,8 @@ pub struct BlockInfo {
     /// nobody recorded it: a block from an older file, or from a writer that
     /// did not sign its transaction. `owner` may still name the craft.
     pub origin: Option<crate::edit_action::BlockOrigin>,
+    /// The filter on it, if any: some of its records may not be showing.
+    pub filter: Option<crate::block_manager::filter::BlockFilterInfo>,
 }
 
 /// A range that is linked to a backing block: the *source* range (the cells the
@@ -970,6 +975,9 @@ pub enum TempPropKind {
     BlockFields,
     BlockDescription,
     BlockPermissions,
+    /// A block's filter set, changed or removed. `from_text`/`to_text` spell
+    /// out the conditions, empty for none.
+    BlockFilter,
     /// A defined name. `from_text`/`to_text` are its spelling, and
     /// `from_formula`/`to_formula` what it refers to; `sheet_idx`, `row`,
     /// `col` are where it points when that is one plain reference.

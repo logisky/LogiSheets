@@ -20,6 +20,7 @@ import Divider from '@mui/material/Divider'
 import {ContextMenu, ContextMenuItem} from '@/ui/context-menu'
 import Box from '@mui/material/Box'
 import type {
+    BlockDisplayInfo,
     BlockInfo,
     ContextMenuContext,
     Grid,
@@ -51,13 +52,19 @@ import {globalStore} from '@/store'
 import {useOps} from '@/core/engine/provider'
 import {Dialog, DialogTitle} from '@/ui/dialog'
 import {freezeThrough} from '@/core/freeze'
-import type {FreezePanes, HyperlinkInfo} from 'logisheets-web'
+import type {
+    BlockFilterCondition,
+    FreezePanes,
+    HyperlinkInfo,
+} from 'logisheets-web'
 import {getHyperlink} from '@/core/hyperlinks'
 import {
     HyperlinkDialog,
     useFollowHyperlink,
     type HyperlinkTarget,
 } from '@/components/hyperlink'
+import {SharedRowsDialog} from '@/components/block-filter'
+import {filterValueOf, onlyValue, withoutValue} from '@/core/blocks/filter'
 import {
     AddCommentIcon,
     AddIcon,
@@ -71,6 +78,8 @@ import {
     EraserIcon,
     GridIcon,
     FreezeIcon,
+    FilterIcon,
+    FilterOffIcon,
     HiddenIcon,
     ImageIcon,
     ImageOffIcon,
@@ -84,6 +93,38 @@ import {
     UnlinkIcon,
     VisibleIcon,
 } from '@/ui/icons'
+
+/** The block cell under the pointer, as a filter would name it. */
+interface FilterCell {
+    sheetIdx: number
+    blockId: number
+    field: string
+    value: string
+    conditions: readonly BlockFilterCondition[]
+}
+
+/** Null where a filter cannot be: a header cell, or records in columns. */
+function filterCellOf(
+    b: BlockInfo,
+    row: number,
+    col: number
+): FilterCell | null {
+    const [r, c] = [row - b.rowStart, col - b.colStart]
+    const field = b.schema?.fields.find((f) => f.idx === c)?.field
+    if (
+        b.schema?.schemaType !== 'row' ||
+        r === b.schema.headerIdx ||
+        field === undefined
+    )
+        return null
+    return {
+        sheetIdx: b.sheetIdx,
+        blockId: b.blockId,
+        field,
+        value: filterValueOf(b.cells[r * b.colCnt + c]?.value),
+        conditions: b.filter?.conditions ?? [],
+    }
+}
 
 /** Payload of the engine/session `contextMenu` event. */
 export interface ContextMenuTrigger {
@@ -241,6 +282,9 @@ export function CanvasContextMenu({
         sheetId: number
         blockId: number
     } | null>(null)
+    const [filterCell, setFilterCell] = useState<FilterCell | null>(null)
+    // A one-click filter waiting for "yes, hide what stands beside it too".
+    const [sharedFilter, setSharedFilter] = useState<(() => void) | null>(null)
     const [editComposer, setEditComposer] = useState<{
         sheetIdx: number
         sheetId: number
@@ -274,6 +318,7 @@ export function CanvasContextMenu({
             // the "Edit block…" item can appear. Enumerate the sheet's blocks
             // and find the one whose rect contains the anchor cell.
             setEditCandidate(null)
+            setFilterCell(null)
             setMenuLink(null)
             const ctx = e.context
             if (ctx.target !== 'cell') return
@@ -311,6 +356,7 @@ export function CanvasContextMenu({
                     sheetId: hit.sheetId,
                     blockId: hit.blockId,
                 })
+                setFilterCell(filterCellOf(hit, row, col))
             })()
         })
     }, [subscribe])
@@ -444,7 +490,21 @@ export function CanvasContextMenu({
                 // drawn over the next visible line instead — which would then
                 // look selected while Delete cleared the hidden ones.
                 setSelection({source: 'none'})
-            } else await ops.unhideLines(sheetIdx, axis, lo, hi)
+            } else {
+                await ops.unhideLines(sheetIdx, axis, lo, hi)
+                // Rows a filter hides are not brought back this way.
+                const filtered = getGrid()?.blockInfos?.some(
+                    ({info: b}: BlockDisplayInfo) =>
+                        b.filter &&
+                        b.filter.shown < b.filter.total &&
+                        lo < b.rowStart + b.rowCnt &&
+                        hi >= b.rowStart
+                )
+                if (axis === 'row' && filtered)
+                    toast(String(t('block.filter.stillFiltered')), {
+                        type: 'info',
+                    })
+            }
         } catch (e) {
             toast(e instanceof Error ? e.message : String(e), {type: 'error'})
         }
@@ -669,6 +729,36 @@ export function CanvasContextMenu({
         close()
         if (!editCandidate) return
         setEditComposer(editCandidate)
+    }
+
+    // "Show only this value" / "leave it out". The first filter on a block
+    // asks before it hides what stands beside it; after that it already does.
+    const filterBy = async (
+        cell: FilterCell,
+        conditions: BlockFilterCondition[]
+    ) => {
+        close()
+        const {sheetIdx, blockId, field} = cell
+        const run = async () => {
+            setSharedFilter(null)
+            try {
+                await ops.setBlockFilter(sheetIdx, blockId, conditions)
+            } catch (e) {
+                toast(e instanceof Error ? e.message : String(e), {
+                    type: 'error',
+                })
+            }
+        }
+        if (cell.conditions.length === 0) {
+            const found = await dataSvc
+                .getWorkbook()
+                .getBlockFilterValues({sheetIdx, blockId, field, limit: 1})
+            if (!isErrorMessage(found) && found.sharesRows) {
+                setSharedFilter(() => () => void run())
+                return
+            }
+        }
+        await run()
     }
 
     // Insert an image into the clicked cell. Opens a native file picker, reads
@@ -932,6 +1022,42 @@ export function CanvasContextMenu({
                               }}
                           >
                               {t('ui.menu.removeLink')}
+                          </ContextMenuItem>,
+                      ]
+                    : []),
+                ...(filterCell
+                    ? [
+                          <ContextMenuItem
+                              key="filter-only"
+                              icon={<FilterIcon />}
+                              onClick={() =>
+                                  filterBy(
+                                      filterCell,
+                                      onlyValue(
+                                          filterCell.conditions,
+                                          filterCell.field,
+                                          filterCell.value
+                                      )
+                                  )
+                              }
+                          >
+                              {t('block.filter.onlyThis')}
+                          </ContextMenuItem>,
+                          <ContextMenuItem
+                              key="filter-without"
+                              icon={<FilterOffIcon />}
+                              onClick={() =>
+                                  filterBy(
+                                      filterCell,
+                                      withoutValue(
+                                          filterCell.conditions,
+                                          filterCell.field,
+                                          filterCell.value
+                                      )
+                                  )
+                              }
+                          >
+                              {t('block.filter.withoutThis')}
                           </ContextMenuItem>,
                       ]
                     : []),
@@ -1242,6 +1368,12 @@ export function CanvasContextMenu({
                 />
             )}
 
+            {sharedFilter && (
+                <SharedRowsDialog
+                    onConfirm={sharedFilter}
+                    onClose={() => setSharedFilter(null)}
+                />
+            )}
             {editComposer && (
                 <BlockComposerComponent
                     editTarget={editComposer}

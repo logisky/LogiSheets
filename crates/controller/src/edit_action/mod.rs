@@ -141,6 +141,7 @@ pub enum EditPayload {
     SetBlockPermissions(SetBlockPermissions),
     SetBlockAnalyzes(SetBlockAnalyzes),
     SetBlockSources(SetBlockSources),
+    SetBlockFilter(SetBlockFilter),
     UpsertEnumSet(UpsertEnumSet),
     RemoveEnumSet(RemoveEnumSet),
 
@@ -951,6 +952,31 @@ impl From<SetBlockSources> for EditPayload {
         EditPayload::SetBlockSources(value)
     }
 }
+
+/// Show only the block's records that meet every condition, replacing the
+/// filter it had. No conditions removes it.
+///
+/// Judged once, after the transaction's formulas are computed. Send the same
+/// conditions again to re-apply them to data that changed since; see
+/// `BlockFilterInfo::stale`.
+///
+/// It hides whole sheet rows, whatever else stands on them. It changes no
+/// data, so no write policy governs it. Rejected for a block without fields,
+/// and for one whose records are columns.
+#[derive(Debug, Clone, TS)]
+#[ts(file_name = "set_block_filter.ts", builder, rename_all = "camelCase")]
+pub struct SetBlockFilter {
+    pub sheet_idx: usize,
+    pub block_id: usize,
+    pub conditions: Vec<crate::block_manager::filter::BlockFilterCondition>,
+}
+
+impl From<SetBlockFilter> for EditPayload {
+    fn from(value: SetBlockFilter) -> Self {
+        EditPayload::SetBlockFilter(value)
+    }
+}
+impl Payload for SetBlockFilter {}
 
 /// Replace a block's per-operation policies, and optionally its default one.
 ///

@@ -1569,6 +1569,53 @@
             "copy": "Copy",
             "copied": "Copied",
             "note": "This is where the data came from when it was written. Later edits to the cells are in the history, not here."
+        },
+        "filter": {
+            "open": "Filter…",
+            "title": "Filter by {{field}}",
+            "byValue": "Values",
+            "byCondition": "Condition",
+            "search": "Search values",
+            "all": "Select all",
+            "allFound": "Select all found",
+            "blank": "(blank)",
+            "truncated": "Only the first {{count}} values are listed. For the others, use a condition.",
+            "op": "Comparison",
+            "value": "Value to compare with",
+            "addCondition": "Add a condition (all must hold)",
+            "removeCondition": "Remove this condition",
+            "notNumeric": "Enter a number, or a date as 2025-01-31.",
+            "sharesRowsTitle": "Hide what is beside the block too?",
+            "sharesRows": "Filtering hides whole rows, and other content stands on this block's rows. It will be hidden along with them until the filter is cleared.",
+            "filterAnyway": "Filter anyway",
+            "clearField": "Clear this field's filter",
+            "clear": "Show all rows",
+            "apply": "Apply",
+            "shown": "{{shown}} / {{total}} rows",
+            "reapply": "Reapply",
+            "staleTip": "The data changed since this filter was applied, so other rows may match now. Click to apply it again.",
+            "onlyThis": "Show only this value",
+            "withoutThis": "Exclude this value",
+            "ops": {
+                "in": "equals",
+                "notIn": "does not equal",
+                "gt": "greater than",
+                "gte": "at least",
+                "lt": "less than",
+                "lte": "at most",
+                "between": "between",
+                "absGt": "absolute value over",
+                "contains": "contains",
+                "notContains": "does not contain",
+                "beginsWith": "begins with",
+                "endsWith": "ends with",
+                "isBlank": "is blank",
+                "notBlank": "is not blank"
+            },
+            "stillFiltered": "Some of these rows are hidden by the block's filter. Clear the filter to show them."
+        },
+        "field": {
+            "headerTip": "{{field}} — click to sort or filter, drag to reorder"
         }
     },
     "watson": {
@@ -2185,7 +2232,8 @@
                     "blockFields": "fields",
                     "blockDescription": "description",
                     "blockPermissions": "permissions",
-                    "sep": ", "
+                    "sep": ", ",
+                    "blockFilter": "filter"
                 },
                 "rowsHidden": "Rows hidden",
                 "rowsShown": "Rows shown again",
@@ -2202,7 +2250,10 @@
                 "nameChanged": "Name changed",
                 "nameRenamed": "renamed from {{from}}",
                 "nameCreatedAs": "New name: {{formula}}",
-                "nameDeletedWas": "Name deleted (was {{formula}})"
+                "nameDeletedWas": "Name deleted (was {{formula}})",
+                "blockFilter": "Filter changed",
+                "filterCleared": "Filter cleared",
+                "filterNone": "(no filter)"
             },
             "leave": {
                 "title": "Leave with unreviewed changes?",
