@@ -1,6 +1,9 @@
 # LogiSheets
 
-![LogiSheets](./docs/public/logo/banner.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/public/logo/logisheets-dark.svg">
+  <img alt="LogiSheets — From sheets to systems" src="./docs/public/logo/logisheets.png">
+</picture>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![npm: logisheets-web](https://img.shields.io/npm/v/logisheets-web?label=logisheets-web&logo=npm)](https://www.npmjs.com/package/logisheets-web)

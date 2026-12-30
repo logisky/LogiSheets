@@ -105,7 +105,36 @@ function tauriOverride(dist) {
                 'http://timestamp.digicert.com',
         }
     }
+
+    // macOS: with no Apple certificate in the environment, sign ad hoc ("-").
+    // A downloaded app whose bundle carries no signature is reported as
+    // "damaged" on Apple Silicon, with no way past it; an ad-hoc signed one
+    // gets the "unidentified developer" warning, which the user can override.
+    //
+    // The hardened runtime is off in that case. Only notarization requires it,
+    // and it refuses libraries from another signer — which makes a bundle built
+    // in the nix dev shell (linked to nix's libiconv) abort at launch.
+    //
+    // With a certificate this stays out of the way: Tauri reads the APPLE_*
+    // variables itself, and signs and notarizes from them.
+    if (!haveAppleCertificate()) {
+        o.bundle.macOS = {signingIdentity: '-', hardenedRuntime: false}
+    }
     return o
+}
+
+function haveAppleCertificate() {
+    return Boolean(
+        process.env.APPLE_CERTIFICATE || process.env.APPLE_SIGNING_IDENTITY
+    )
+}
+
+/** What this build's bundles will be signed with, on the current OS. */
+function signing() {
+    if (process.platform === 'darwin') {
+        return haveAppleCertificate() ? 'signed' : 'ad-hoc'
+    }
+    return process.env.WINDOWS_CERT_THUMBPRINT ? 'signed' : 'unsigned'
 }
 
 const cmd = process.argv[2]
@@ -122,9 +151,7 @@ if (cmd === 'crafts') {
 } else if (cmd === 'signing') {
     // For the workflow's own log line: says whether this build will be signed
     // without printing the thumbprint itself.
-    process.stdout.write(
-        (process.env.WINDOWS_CERT_THUMBPRINT ? 'signed' : 'unsigned') + '\n'
-    )
+    process.stdout.write(signing() + '\n')
 } else if (cmd === 'locale') {
     // The default language the bundle is built for. Vite injects it as
     // __APP_LOCALE__; exposed here too so a release script can name artifacts

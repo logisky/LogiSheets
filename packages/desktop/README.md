@@ -2,10 +2,10 @@
 
 A desktop build of LogiSheets, packaged with [Tauri](https://tauri.app/).
 
-> **Status: Windows ships, macOS does not.** `yarn workspace logisheets-desktop
-> build` produces a Windows installer, and the desktop-build workflow can attach
-> one to a draft GitHub Release. macOS builds but cannot be distributed without
-> Apple signing and notarization — see [Not done yet](#not-done-yet).
+> **Status: Windows and macOS ship.** `yarn workspace logisheets-desktop build`
+> produces an installer for the OS it runs on, and publishing a GitHub Release
+> builds and attaches both. Neither is signed with a real certificate until one
+> is configured — see [Releasing](#releasing).
 
 ## What it is
 
@@ -124,14 +124,16 @@ window title. `en` and `zh` are the release builds; `default` is the full app.
 already holds (fast, and wrong if you forgot to build).
 
 Bundles land in `src-tauri/target/release/bundle/` — on Windows, `nsis/*-setup.exe`
-(the friendly installer) and `msi/*.msi` (for enterprise deployment).
+(the friendly installer) and `msi/*.msi` (for enterprise deployment); on macOS,
+`dmg/*.dmg`. A local macOS build covers only your own machine's architecture;
+the released one is universal.
 
 > `cargo tauri build` on its own also works, but it bundles whatever `dist/`
 > happens to exist: `beforeBuildCommand` is deliberately empty because CI builds
 > the frontend once on Linux and hands the same `dist/` to each OS bundler.
 > `scripts/tauri-build.mjs` is what closes that gap locally.
 
-## Releasing (Windows)
+## Releasing
 
 **Create the release; CI builds the installers and attaches them.**
 
@@ -144,8 +146,9 @@ gh release create v1.14.2 --title "…" --notes "…"   # or the web UI
 
 Publishing the release (directly, or by publishing a draft) triggers
 `.github/workflows/release.yaml`: it builds **both** distributions (`en` and
-`zh`) for Windows and uploads all four installers as release assets. You write
-the notes; CI supplies the binaries. Pushing a tag on its own builds nothing.
+`zh`) for Windows and macOS and uploads all six installers as release assets:
+an `.exe` and an `.msi` for Windows and one universal `.dmg` (Apple Silicon and
+Intel) for macOS, per distribution. You write the notes; CI supplies the binaries. Pushing a tag on its own builds nothing.
 
 Before building, it checks two things and refuses if either fails:
 
@@ -163,11 +166,14 @@ marked block it rewrites on a re-run — your own text is left alone.
 
 Both distributions build a product called "LogiSheets" and would otherwise
 produce the same `LogiSheets_<version>_x64-setup.exe`; the release step renames
-them to `LogiSheets-<version>-{en,zh}-x64.{exe,msi}` on the way in.
+them to `LogiSheets-<version>-{en,zh}-x64.{exe,msi}` (and
+`…-{en,zh}-universal.dmg`) on the way in.
 
 The **desktop build** workflow (`.github/workflows/desktop.yaml`) is still
 there for one-off manual builds, and is what `release.yaml` calls per
 distribution.
+
+### Signing (Windows)
 
 **Code signing is opt-in and needs a certificate you supply.** Set two
 repository secrets:
@@ -193,6 +199,26 @@ WebView2 (the engine the app runs in) is fetched by the installer on machines
 that lack it: `bundle.windows.webviewInstallMode = downloadBootstrapper`. Most
 Windows 10 and every Windows 11 machine already has it and skips the download.
 
+### Signing (macOS)
+
+Also opt-in, and it needs a paid Apple Developer account. Set **all five**
+repository secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `APPLE_CERTIFICATE` | Base64 of a "Developer ID Application" `.p12` — `base64 -i cert.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | The password that `.p12` was exported with |
+| `APPLE_ID` | The Apple ID email used for notarization |
+| `APPLE_PASSWORD` | An app-specific password for it, not the account password |
+| `APPLE_TEAM_ID` | The team ID of the developer account |
+
+With all of them, Tauri signs and notarizes the app and it opens normally. With
+any missing, the app is signed **ad hoc**: macOS blocks it on first run, and the
+user has to open it once and then choose "Open Anyway" in System Settings →
+Privacy & Security. The ad-hoc signature is not decoration — without one, a
+downloaded app is reported as "damaged" on Apple Silicon and cannot be opened
+that way at all.
+
 ## Versions
 
 The app version lives in **one** place: `src-tauri/Cargo.toml`. `tauri.conf.json`
@@ -204,9 +230,6 @@ repo moved to 1.14.x, which is exactly the failure one source of truth avoids.)
 
 ## Not done yet
 
-- **macOS** — the bundle builds, but distributing it needs an Apple Developer
-  ID, signing, and notarization; without those, Gatekeeper refuses to open it.
-  `platforms: windows+macos` builds one for testing.
 - **Auto-update** — no updater endpoint is configured, so users update by
   downloading a new installer.
 - A Linux-friendly `beforeDevCommand` (the current empty value assumes you start

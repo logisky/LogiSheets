@@ -7,9 +7,8 @@ name: desktop build
 # release.yaml, which builds every distribution when a release is published.
 # A release goes through THAT workflow, not this one's `release` input.
 #
-# Windows is the only platform built by default — macOS needs Apple Developer
-# signing and notarization to produce something a user can actually open, and
-# that is not set up yet. Flip `platforms` to build it anyway for testing.
+# A manual run builds Windows only unless `platforms` says otherwise; a release
+# builds both. The macOS build is one universal .dmg (Apple Silicon + Intel).
 #
 # `distribution` selects which crafts the app ships, its default UI language,
 # and its product name / bundle id / window title — see crafts.config.json
@@ -19,6 +18,12 @@ name: desktop build
 # `WINDOWS_CERTIFICATE` (base64 of a .pfx) and `WINDOWS_CERTIFICATE_PASSWORD`.
 # Without them the build still succeeds and SmartScreen will warn users on
 # first run. The workflow says which one you got, in the summary.
+#
+# SIGNING (macOS): signed and notarized when the repository has all of
+# `APPLE_CERTIFICATE` (base64 of a "Developer ID Application" .p12),
+# `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific
+# password) and `APPLE_TEAM_ID`. Otherwise it is signed ad hoc, and the user
+# has to allow it in System Settings on first run.
 on:
   workflow_dispatch:
     inputs:
@@ -138,13 +143,16 @@ jobs:
         # Expressed as a JSON literal because `workflow_dispatch` inputs cannot
         # drive `matrix` any other way.
         include: ${{ inputs.platforms == 'windows+macos'
-          && fromJSON('[{"os":"windows-latest","artifact":"windows"},{"os":"macos-latest","artifact":"macos"}]')
+          && fromJSON('[{"os":"windows-latest","artifact":"windows"},{"os":"macos-latest","artifact":"macos","target":"universal-apple-darwin"}]')
           || fromJSON('[{"os":"windows-latest","artifact":"windows"}]') }}
     runs-on: ${{ matrix.os }}
     env:
       # A step's `if` cannot read `secrets`; it can read job `env`. This is the
       # documented way to ask "was a certificate configured?".
       HAVE_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+      HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+      # `--target` moves cargo's output under target/<triple>/.
+      BUNDLE_DIR: packages/desktop/src-tauri/target/${{ matrix.target && format('{0}/', matrix.target) || '' }}release/bundle
     steps:
       - uses: actions/checkout@v4
 
@@ -158,6 +166,8 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.95"
+          # A universal binary is both of these, joined.
+          targets: ${{ matrix.artifact == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -192,6 +202,27 @@ jobs:
           # The thumbprint is what tauri.conf's certificateThumbprint selects.
           "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
 
+      # Tauri imports the certificate into a temporary keychain and notarizes
+      # on its own, given these variables. They are exported only when all are
+      # configured: an APPLE_CERTIFICATE that is set but empty fails the build.
+      - name: Configure Apple signing
+        if: matrix.artifact == 'macos' && env.HAVE_APPLE_CERT == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          ID: ${{ secrets.APPLE_ID }}
+          PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          {
+            # `base64` may have wrapped its output; an env file is line-based.
+            echo "APPLE_CERTIFICATE=$(printf '%s' "$CERTIFICATE" | tr -d '\r\n')"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"
+            echo "APPLE_ID=$ID"
+            echo "APPLE_PASSWORD=$PASSWORD"
+            echo "APPLE_TEAM_ID=$TEAM_ID"
+          } >> "$GITHUB_ENV"
+
       # Product name / bundle id / window title / locale for this distribution
       # (plus signing, when the step above set a thumbprint), merged over
       # src-tauri/tauri.conf.json. Passed as a raw JSON string (not a file
@@ -203,7 +234,8 @@ jobs:
         working-directory: packages/desktop
         run: |
           echo "signing: $(node ../../scripts/craft-dist.mjs signing)"
-          tauri build -c "$(node ../../scripts/craft-dist.mjs tauri)"
+          tauri build ${{ matrix.target && format('--target {0}', matrix.target) || '' }} \
+            -c "$(node ../../scripts/craft-dist.mjs tauri)"
 
       - name: Summarise
         shell: bash
@@ -212,7 +244,7 @@ jobs:
             echo "### ${{ matrix.artifact }} (${{ inputs.distribution }})"
             echo "- signing: \`$(node scripts/craft-dist.mjs signing)\`"
             echo '```'
-            find packages/desktop/src-tauri/target/release/bundle -type f \
+            find "$BUNDLE_DIR" -type f \
               \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) -exec basename {} \;
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -223,7 +255,7 @@ jobs:
           name: logisheets-desktop-${{ inputs.distribution }}-${{ matrix.artifact }}
           # Windows: bundle/nsis/*-setup.exe + bundle/msi/*.msi
           # macOS:   bundle/dmg/*.dmg + bundle/macos/*.app
-          path: packages/desktop/src-tauri/target/release/bundle/**
+          path: ${{ env.BUNDLE_DIR }}/**
           if-no-files-found: error
           retention-days: 7
 
@@ -239,6 +271,7 @@ jobs:
       contents: write
     env:
       HAVE_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+      HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -268,6 +301,13 @@ jobs:
             SIGNING="**Unsigned** — Windows SmartScreen will warn on first run."
           fi
           NOTES="Windows installers for the \`${{ inputs.distribution }}\` distribution. $SIGNING"
+          if ls release/*.dmg >/dev/null 2>&1; then
+            if [ "$HAVE_APPLE_CERT" = "true" ]; then
+              NOTES="$NOTES macOS: signed and notarized."
+            else
+              NOTES="$NOTES macOS: **not notarized** — allow it in System Settings → Privacy & Security on first run."
+            fi
+          fi
           gh release create "${{ inputs.tag }}" \
             --draft \
             --title "LogiSheets Desktop ${{ inputs.tag }}" \
