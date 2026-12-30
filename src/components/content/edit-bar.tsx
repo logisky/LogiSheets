@@ -88,7 +88,12 @@ export const EditBarComponent = observer(function EditBarComponent({
     const [rawValue, setRawValue] = useState('')
     const [isEditing, setIsEditing] = useState(false)
     const [invalidOpen, setInvalidOpen] = useState(false)
-    const [nameBoxEditing, setNameBoxEditing] = useState(false)
+    // What is being typed in the name box; null while nobody is typing. Kept
+    // apart from `coordinate`: the effect that follows the selection can run
+    // after the first keystroke (a click, then typing at once, on a slow
+    // machine), and with one shared state it wrote the old address over what
+    // was typed, so Enter jumped back to the cell already selected.
+    const [nameDraft, setNameDraft] = useState<string | null>(null)
     const [showFormula, setShowFormula] = useState(true)
     // `showValidation` overrides the value/formula toggle when true: the
     // input box displays the block field's validation formula (the
@@ -218,10 +223,9 @@ export const EditBarComponent = observer(function EditBarComponent({
     )
 
     // The name box shows the selection's address — or its name, when the
-    // selection is exactly a named range. It has its own editing flag: the
-    // formula editor's can outlive an edit, and would freeze the box.
+    // selection is exactly a named range. While typing, `nameDraft` shows
+    // instead.
     useEffect(() => {
-        if (nameBoxEditing) return
         const r = getSelectedCellRange(selectedData)
         if (!r) return
         const named = names.find((n) => {
@@ -238,7 +242,7 @@ export const EditBarComponent = observer(function EditBarComponent({
         setCoordinate(
             named ? named.name : `${toA1notation(r.startCol)}${r.startRow + 1}`
         )
-    }, [selectedData, nameBoxEditing, names, sheetName])
+    }, [selectedData, names, sheetName])
 
     useEffect(() => {
         if (isEditing) return
@@ -541,14 +545,12 @@ export const EditBarComponent = observer(function EditBarComponent({
     // selection, the way Excel's name box works.
     const locationChange = async (newText: string) => {
         // Focus and leave without typing: keep the selection as it is.
-        if (!nameBoxEditing) return
+        if (nameDraft === null) return
         const text = newText.trim()
-        setNameBoxEditing(false)
-        const resetBox = () => {
-            const cell = getFirstCell(selectedData)
-            setCoordinate(`${toA1notation(cell.x)}${cell.y + 1}`)
-        }
-        if (!text) return resetBox()
+        setNameDraft(null)
+        // With the draft gone the box shows the selection again, so giving
+        // up needs nothing more than returning.
+        if (!text) return
         const result = parseA1notation(text)
         if (result) {
             selectedData$(
@@ -583,12 +585,11 @@ export const EditBarComponent = observer(function EditBarComponent({
                         type: 'info',
                     }
                 )
-                resetBox()
             }
             return
         }
         const selected = getSelectedCellRange(selectedData)
-        if (!selected || !sheetName) return resetBox()
+        if (!selected || !sheetName) return
         const err = await commitNamePayload(dataSvc, {
             type: 'defineName',
             value: {
@@ -599,7 +600,6 @@ export const EditBarComponent = observer(function EditBarComponent({
         })
         if (err) {
             toast(err, {type: 'error'})
-            resetBox()
             return
         }
         toast(String(t('ui.nameManager.defined', {name: text})), {
@@ -621,11 +621,8 @@ export const EditBarComponent = observer(function EditBarComponent({
                 aria-label={String(t('ui.editBar.nameBox'))}
                 title={String(t('ui.editBar.nameBoxTip'))}
                 list="ls-defined-names"
-                value={coordinate}
-                onChange={(e) => {
-                    setCoordinate(e.target.value)
-                    setNameBoxEditing(true)
-                }}
+                value={nameDraft ?? coordinate}
+                onChange={(e) => setNameDraft(e.target.value)}
                 onFocus={(e) => {
                     void refreshNames()
                     e.target.select()
@@ -634,7 +631,7 @@ export const EditBarComponent = observer(function EditBarComponent({
                     if (e.key !== 'Enter') return
                     // Nothing typed: no jump to make, but Enter still means
                     // "back to the grid", selection unchanged.
-                    const unchanged = !nameBoxEditing
+                    const unchanged = nameDraft === null
                     e.currentTarget.blur()
                     if (unchanged) focusView()
                 }}

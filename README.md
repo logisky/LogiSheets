@@ -1,6 +1,6 @@
 # LogiSheets
 
-![Logo](./docs/public/logo/logisheets.jpg)
+![LogiSheets](./docs/public/logo/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![npm: logisheets-web](https://img.shields.io/npm/v/logisheets-web?label=logisheets-web&logo=npm)](https://www.npmjs.com/package/logisheets-web)
@@ -18,7 +18,7 @@ LogiSheets closes that gap in the document itself. **Blocks** give regions a sta
 
 > An **open-source spreadsheet library** and **Excel (`.xlsx`) engine** for **JavaScript / TypeScript** and **Rust** — read, write, and evaluate spreadsheets with **formula** support in the **browser** (via **WebAssembly**), on **Node.js**, or natively in Rust. A programmable alternative to SheetJS / ExcelJS with a full recalculation engine, an embeddable UI, and a first-class agent toolkit.
 
-### ▶ See it in action — [Factory Simulator live demo](https://www.logisheets.com/?craft=factory-simulator)
+### ▶ See it in action — [Factory Simulator live demo](https://app.logisheets.com/?craft=factory-simulator)
 
 An interactive simulation game built entirely on LogiSheets — Blocks, live formulas, and clickable cell interactions in the browser. The best one-minute tour of what the engine can do.
 
@@ -53,7 +53,7 @@ Every tool declares whether it mutates the workbook and carries a confirmation p
 
 **From sheets to systems.** Crafts are self-contained mini-apps that extend LogiSheets through the same public API the core uses. They're written in **plain JavaScript/TypeScript**, so the entire rich frontend ecosystem — UI libraries, charts, editors, AI SDKs — can be brought right into the spreadsheet.
 
-- **factory-simulator** (under `crafts/`) — interactive simulation game (zh / en) showcasing Blocks, formulas, and craft interactions. **[▶ Try it live](https://www.logisheets.com/?craft=factory-simulator)**
+- **factory-simulator** (under `crafts/`) — interactive simulation game (zh / en) showcasing Blocks, formulas, and craft interactions. **[▶ Try it live](https://app.logisheets.com/?craft=factory-simulator)**
 - Every other craft — what-if-calculator, markdown-table-extractor, sudoku, minesweeper, four-elements and more — lives in the **[craft registry](https://github.com/logisky/crafts)**, which publishes them as ready-to-install `.craft` packages. The app installs them at runtime: each distribution installs its picks on first start (see `crafts.config.json`), and the craft panel's **Browse** tab offers the rest, plus updates.
 
 Scaffold, check, and build a craft with the **`craftsmith`** CLI (`npx craftsmith new`). A craft can also expose **tools** to **Watson** (the built-in AI assistant) just by annotating its functions — one implementation drives both your UI and the AI. See [Write your own craft](https://docs.logisheets.com/craft/writing-a-craft).

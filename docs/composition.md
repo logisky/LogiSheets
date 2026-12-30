@@ -137,5 +137,5 @@ mess. With them, it is a workbook you can still open in Excel.
 ## Where to go next
 
 - Write one → **[Write your own craft](/craft/writing-a-craft)**
-- See how far a craft can go → **[Factory Simulator](https://www.logisheets.com/?craft=factory-simulator)**, an interactive simulation running inside an ordinary workbook
+- See how far a craft can go → **[Factory Simulator](https://app.logisheets.com/?craft=factory-simulator)**, an interactive simulation running inside an ordinary workbook
 - Why any of this is the right shape → **[What is real AI-native?](/ideas/what-is-real-AI-native)**

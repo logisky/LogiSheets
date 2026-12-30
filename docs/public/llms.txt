@@ -57,4 +57,4 @@ Essays on why the project exists, aimed at readers deciding whether the approach
 - [llms-full.txt](https://docs.logisheets.com/llms-full.txt): Every documentation page concatenated into one file, generated at build time.
 - [GitHub repository](https://github.com/logisky/LogiSheets): Source code, issues, and the full monorepo.
 - [logisheets-mcp](https://github.com/logisky/logisheets-mcp): Model Context Protocol server exposing the engine to any MCP host (Claude Desktop, Cursor, custom agents). Self-hostable.
-- [Live demo — Factory Simulator](https://www.logisheets.com/?craft=factory-simulator): An interactive simulation game built entirely on LogiSheets (blocks, live formulas, clickable cells).
+- [Live demo — Factory Simulator](https://app.logisheets.com/?craft=factory-simulator): An interactive simulation game built entirely on LogiSheets (blocks, live formulas, clickable cells).

@@ -7,7 +7,7 @@ const OG_DESC =
     'A web-based spreadsheet engine in Rust + WebAssembly that reads, edits, and writes real .xlsx (Excel) files, usable from Rust, Node.js and the browser — and built as common ground for people and AI agents to work in the same document.'
 // Social-card image, deliberately NOT the square nav logo: link previews crop
 // to roughly 1.91:1, which a 626x626 mark survives badly. This one is 1528x462.
-const OG_IMAGE = `${HOSTNAME}/logo/logisheets.jpg`
+const OG_IMAGE = `${HOSTNAME}/logo/banner.png`
 
 // The site's reading order. Hoisted out of `themeConfig` because buildEnd
 // reuses it below to order llms-full.txt and to check llms.txt for staleness.

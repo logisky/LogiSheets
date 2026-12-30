@@ -8,7 +8,7 @@ state, **live formulas** driving the simulation, and **craft interactions**
 [`factory-simulator-core`](../factory-simulator-core); this package is the
 English edition's UI shell.
 
-### ▶ [Play it live](https://www.logisheets.com/?craft=factory-simulator)
+### ▶ [Play it live](https://app.logisheets.com/?craft=factory-simulator)
 
 ## Build
 

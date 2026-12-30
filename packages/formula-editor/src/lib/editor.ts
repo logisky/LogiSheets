@@ -741,6 +741,12 @@ export function createFormulaEditor(
         try {
             const formula = text.startsWith('=') ? text.slice(1) : text
             const displayInfo = await live.getDisplayUnits(formula)
+            // The answer is for text that is no longer there (typed on, or
+            // committed and emptied), or for a view since replaced. Applying
+            // it would put marks past the end of the document, and the next
+            // edit would throw mapping them. The edit that changed the text
+            // has scheduled its own refresh.
+            if (v !== view || v.state.doc.toString() !== text) return
             if (!displayInfo) {
                 v.dispatch({
                     effects: [
