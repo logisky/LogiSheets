@@ -122,3 +122,26 @@ test.describe('selection takes the keyboard @webkit', () => {
         await expect(selector(page)).not.toHaveClass(/inactive/)
     })
 })
+
+test('an address typed right after a click is kept on a slow machine', async ({
+    page,
+    browserName,
+}) => {
+    test.skip(browserName !== 'chromium', 'CPU throttling is Chromium-only')
+    await open(page)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', {rate: 6})
+    // The box follows the selection a moment after a click; that update used
+    // to land on top of what was typed meanwhile, and Enter went back to the
+    // clicked cell. It took a few tries to hit, so keep trying for a while:
+    // by time, not by count, as a slow runner is slowed further here.
+    const end = Date.now() + 15_000
+    while (Date.now() < end) {
+        await gridCanvas(page).click({position: {x: 150, y: 120}})
+        await nameBox(page).fill('C3')
+        await nameBox(page).press('Enter')
+        await expect(nameBox(page)).toHaveValue('C3', {timeout: 5_000})
+        // Past the double-click window, or the next click opens the editor.
+        await page.waitForTimeout(350)
+    }
+})
