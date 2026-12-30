@@ -77,5 +77,5 @@ run('cargo', ['tauri', 'build', '-c', configPath, ...passThrough], desktop)
 
 console.log(
     `\nBundles: packages/desktop/src-tauri/target/release/bundle/` +
-        `\n(Windows: nsis/*-setup.exe and msi/*.msi)`
+        `\n(Windows: nsis/*-setup.exe and msi/*.msi; macOS: dmg/*.dmg)`
 )

@@ -1,7 +1,7 @@
 name: release
 
-# Create a GitHub Release; this builds the Windows installers and attaches
-# them to it.
+# Create a GitHub Release; this builds the Windows and macOS installers
+# and attaches them to it.
 #
 #   just release 1.14.2                     # bumps every version, desktop included
 #   git commit -am "Release 1.14.2" && git push        # onto main
@@ -14,8 +14,8 @@ name: release
 # bundled crafts and default language. Their installers are renamed on the way
 # in, because both are called "LogiSheets" and would otherwise collide.
 #
-# macOS is not built: it needs Apple Developer signing and notarization to be
-# openable at all. See packages/desktop/README.md.
+# Signing for both platforms is opt-in, through repository secrets. See
+# packages/desktop/README.md.
 on:
   release:
     # Fires when a release is published — directly, or by publishing a draft.
@@ -90,7 +90,7 @@ jobs:
     uses: ./.github/workflows/desktop.yaml
     with:
       distribution: ${{ matrix.distribution }}
-      platforms: windows
+      platforms: windows+macos
       # The release already exists; this workflow attaches to it rather than
       # letting the called workflow create one of its own.
       release: false
@@ -101,6 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAVE_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+      HAVE_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,12 +110,13 @@ jobs:
       - name: Download every distribution's bundles
         uses: actions/download-artifact@v4
         with:
-          pattern: logisheets-desktop-*-windows
+          pattern: logisheets-desktop-*
           path: bundles
 
       # Both distributions build a product called "LogiSheets", so both produce
-      # `LogiSheets_<version>_x64-setup.exe`. Tag each with the distribution it
-      # came from, or the second one silently overwrites the first.
+      # `LogiSheets_<version>_x64-setup.exe` (and `_universal.dmg`). Tag each
+      # with the distribution it came from, or the second one silently
+      # overwrites the first.
       - name: Collect and name the installers
         run: |
           mkdir -p release
@@ -126,6 +128,10 @@ jobs:
               ext="${base##*.}"
               cp "$f" "release/LogiSheets-${{ needs.check.outputs.version }}-$dist-x64.$ext"
             done
+
+            dmg=$(find "bundles/logisheets-desktop-$dist-macos" -type f -name '*.dmg' | head -n 1)
+            [ -n "$dmg" ] || { echo "::error::no macOS bundle for '$dist'"; exit 1; }
+            cp "$dmg" "release/LogiSheets-${{ needs.check.outputs.version }}-$dist-universal.dmg"
           done
           ls -la release
           test -n "$(ls -A release)" || { echo "::error::no installers found"; exit 1; }
@@ -148,26 +154,33 @@ jobs:
         run: |
           version="${{ needs.check.outputs.version }}"
           if [ "$HAVE_WINDOWS_CERT" = "true" ]; then
-            SIGNING="The installers are code-signed."
+            SIGNING="The Windows installers are code-signed."
           else
-            SIGNING="The installers are **unsigned** — Windows SmartScreen will warn on first run. Choose \"More info\" → \"Run anyway\"."
+            SIGNING="The Windows installers are **unsigned** — Windows SmartScreen will warn on first run. Choose \"More info\" → \"Run anyway\"."
+          fi
+          if [ "$HAVE_APPLE_CERT" = "true" ]; then
+            MAC_SIGNING="The macOS app is signed and notarized."
+          else
+            MAC_SIGNING="The macOS app is **not notarized**, so macOS blocks it the first time. Open it once, then go to System Settings → Privacy & Security and choose \"Open Anyway\"."
           fi
           BEGIN="<!-- installers:begin -->"
           END="<!-- installers:end -->"
           BLOCK=$(cat <<EOF
           $BEGIN
-          ### Windows downloads
+          ### Downloads
 
-          | File | For |
-          | --- | --- |
-          | \`LogiSheets-$version-en-x64.exe\` | English |
-          | \`LogiSheets-$version-zh-x64.exe\` | 中文 |
+          | | Windows | macOS (Apple Silicon and Intel) |
+          | --- | --- | --- |
+          | English | \`LogiSheets-$version-en-x64.exe\` | \`LogiSheets-$version-en-universal.dmg\` |
+          | 中文 | \`LogiSheets-$version-zh-x64.exe\` | \`LogiSheets-$version-zh-universal.dmg\` |
 
           Either build switches language at runtime (View → language); the
-          distribution decides the default and which crafts ship. \`.exe\` is the
-          ordinary installer, \`.msi\` is for deployment tooling.
+          distribution decides the default and which crafts ship. On Windows,
+          \`.exe\` is the ordinary installer and \`.msi\` is for deployment tooling.
 
           $SIGNING
+
+          $MAC_SIGNING
           $END
           EOF
           )
