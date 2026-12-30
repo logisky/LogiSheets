@@ -6,7 +6,7 @@
 **craft 交互**(可点击/拖拽的单元格)接收输入。游戏逻辑在
 [`factory-simulator-core`](../factory-simulator-core);本包是中文版的 UI 外壳。
 
-### ▶ [Play it live](https://www.logisheets.com/?craft=factory-simulator-zh)
+### ▶ [Play it live](https://app.logisheets.com/?craft=factory-simulator-zh)
 
 ## 构建
 
