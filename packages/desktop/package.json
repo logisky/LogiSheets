@@ -1,6 +1,6 @@
 {
   "name": "logisheets-desktop",
-  "version": "1.20.0",
+  "version": "1.21.1",
   "private": true,
   "description": "LogiSheets desktop app (Tauri host; reuses the web frontend)",
   "scripts": {
